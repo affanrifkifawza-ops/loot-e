@@ -30,7 +30,7 @@ $_sidebarMenuItems = [
     ['id' => 'toko',       'label' => 'Toko Saya',       'icon' => 'ph-storefront',        'href' => null, 'is_dropdown' => true],
     ['id' => 'notifikasi', 'label' => 'Notifikasi',      'icon' => 'ph-bell',              'href' => null],
     ['id' => 'alamat',     'label' => 'Alamat',          'icon' => 'ph-map-pin',           'href' => 'alamat_user.php'],
-    ['id' => 'keamanan',   'label' => 'Keamanan Akun',   'icon' => 'ph-shield-star',       'href' => null],
+    ['id' => 'keamanan',   'label' => 'Keamanan Akun',   'icon' => 'ph-shield-star',       'href' => 'keamanan_akun.php'],
 ];
 
 if (!$_isVerifiedUser) {
