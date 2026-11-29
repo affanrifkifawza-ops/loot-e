@@ -93,6 +93,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dibayar'
                 ");
                 $stmtShip->execute([$resi, $orderId, $userId]);
+                if (!isset($_SESSION['demo_shipped_at']) || !is_array($_SESSION['demo_shipped_at'])) {
+                    $_SESSION['demo_shipped_at'] = [];
+                }
+                $_SESSION['demo_shipped_at'][$orderId] = time();
                 echo json_encode(['success' => true, 'order_id' => $orderId, 'status' => 'dikirim', 'nomor_resi' => $resi]);
                 exit;
             }
@@ -132,7 +136,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!isset($_SESSION['demo_arrived_orders']) || !is_array($_SESSION['demo_arrived_orders'])) {
                 $_SESSION['demo_arrived_orders'] = [];
             }
+            if (!isset($_SESSION['demo_arrived_at']) || !is_array($_SESSION['demo_arrived_at'])) {
+                $_SESSION['demo_arrived_at'] = [];
+            }
             $_SESSION['demo_arrived_orders'][$orderId] = true;
+            $_SESSION['demo_arrived_at'][$orderId] = time();
 
             echo json_encode(['success' => true, 'order_id' => $orderId, 'arrived' => true]);
             exit;
@@ -538,16 +546,70 @@ $hasAnyOrders = !empty($orders);
         a:focus-visible,
         button:focus-visible,
         input:focus-visible,
-        select:focus-visible {
+        select:focus-visible,
+        .order-card:focus-visible {
             outline: 2px solid var(--brand-yellow);
             outline-offset: 2px;
         }
 
+        .order-card {
+            position: relative;
+            cursor: pointer;
+            transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 200ms ease-out,
+                border-color 200ms ease-out;
+        }
+
+        .order-card::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: var(--brand-yellow);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+            pointer-events: none;
+        }
+
+        .order-card:hover {
+            transform: translateY(-2px);
+            border-color: #D1D5DB;
+            box-shadow: 0 10px 22px -10px rgba(39, 39, 39, 0.12);
+        }
+
+        .order-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .order-card .order-hover-hint {
+            opacity: 0;
+            transform: translateY(6px);
+            transition: opacity 180ms ease-out, transform 180ms ease-out;
+        }
+
+        .order-card:hover .order-hover-hint,
+        .order-card:focus-visible .order-hover-hint {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
         @media (prefers-reduced-motion: reduce) {
-            * {
+            *,
+            .order-card,
+            .order-card::before,
+            .order-card .order-hover-hint {
                 scroll-behavior: auto !important;
                 transition-duration: 0.01ms !important;
                 animation-duration: 0.01ms !important;
+            }
+            .order-card:hover {
+                transform: none;
+            }
+            .order-card .order-hover-hint {
+                transform: none;
             }
         }
     </style>
@@ -657,6 +719,8 @@ $hasAnyOrders = !empty($orders);
                             }
                             ?>
                             <article class="order-card bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                                tabindex="0"
+                                title="Klik kartu untuk melihat detail pesanan <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?>"
                                 data-order-id="<?= (int)$order['id'] ?>"
                                 data-order-code="<?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?>"
                                 data-db-status="<?= htmlspecialchars($order['db_status'], ENT_QUOTES, 'UTF-8') ?>"
@@ -704,8 +768,10 @@ $hasAnyOrders = !empty($orders);
 
                                 <!-- Daftar Produk dalam Pesanan -->
                                 <div class="px-5 divide-y divide-gray-200/70">
-                                    <?php foreach ($order['items'] as $item): ?>
+                                    <?php $totalOrderItems = count($order['items']); ?>
+                                    <?php foreach ($order['items'] as $itemIdx => $item): ?>
                                         <?php
+                                        $isLastOrderItem = ($itemIdx === $totalOrderItems - 1);
                                         $isBaru = strtolower(trim($item['kondisi'])) === 'baru';
                                         // Selaras dengan warna tag kondisi di display (search.php & detail_produk.php), lembut dan mudah dibaca
                                         $kondisiClasses = $isBaru
@@ -715,7 +781,7 @@ $hasAnyOrders = !empty($orders);
                                         $catIcon = kategoriIcon($item['kategori']);
                                         $detailHref = 'detail_produk.php?id=' . (int)$item['id_produk'];
                                         ?>
-                                        <div class="py-4 flex items-start sm:items-center justify-between gap-3 sm:gap-4">
+                                        <div class="py-4 flex items-start justify-between gap-3 sm:gap-4">
                                             <div class="flex items-center gap-3.5 min-w-0">
                                                 <!-- Thumbnail Produk (Fallback Ikon Kategori) -->
                                                 <a href="<?= htmlspecialchars($detailHref, ENT_QUOTES, 'UTF-8') ?>"
@@ -750,11 +816,18 @@ $hasAnyOrders = !empty($orders);
                                                 </div>
                                             </div>
 
-                                            <!-- Harga Item -->
-                                            <div class="text-right shrink-0">
+                                            <!-- Harga Item & Hint Hover Lihat Detail -->
+                                            <div class="text-right shrink-0 flex flex-col items-end justify-between self-stretch gap-2">
                                                 <span class="text-sm font-bold text-[#272727] tabular-nums">
                                                     <?= htmlspecialchars(formatRupiah($itemSubtotal), ENT_QUOTES, 'UTF-8') ?>
                                                 </span>
+                                                <?php if ($isLastOrderItem): ?>
+                                                    <span aria-hidden="true"
+                                                        class="order-hover-hint pointer-events-none hidden sm:inline-flex items-center gap-1 bg-brand-yellow text-[#272727] text-[10px] font-semibold px-2.5 py-1 rounded-[2px] shadow-2xs">
+                                                        <span>Lihat Detail</span>
+                                                        <i class="ph ph-arrow-up-right text-[10px]" aria-hidden="true"></i>
+                                                    </span>
+                                                <?php endif; ?>
                                             </div>
                                         </div>
                                     <?php endforeach; ?>
@@ -802,20 +875,18 @@ $hasAnyOrders = !empty($orders);
                                                     <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
                                                     <span>Ajukan Pengembalian</span>
                                                 </button>
+                                                <a href="lacak_pesanan.php?id=<?= (int)$order['id'] ?>"
+                                                    class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                    <i class="ph ph-truck text-sm" aria-hidden="true"></i>
+                                                    <span>Lacak Pengiriman</span>
+                                                </a>
                                             <?php else: ?>
-                                                <button type="button"
-                                                    data-demo-toast="<?= htmlspecialchars($order['nomor_resi'] !== '' ? 'Demo: Halaman Lacak Pengiriman belum tersedia. Nomor Resi ' . $order['order_code'] . ': ' . $order['nomor_resi'] : 'Demo: Halaman Lacak Pengiriman untuk ' . $order['order_code'] . ' belum tersedia saat ini.', ENT_QUOTES, 'UTF-8') ?>"
+                                                <a href="lacak_pesanan.php?id=<?= (int)$order['id'] ?>"
                                                     class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
                                                     <i class="ph ph-truck text-sm" aria-hidden="true"></i>
                                                     <span>Lacak Pengiriman</span>
-                                                </button>
+                                                </a>
                                             <?php endif; ?>
-                                            <button type="button"
-                                                data-demo-toast="Demo: Halaman Detail Pesanan <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
-                                                class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                                                <i class="ph ph-receipt text-sm" aria-hidden="true"></i>
-                                                <span>Lihat Detail</span>
-                                            </button>
                                         <?php elseif ($order['db_status'] === 'menunggu_pembayaran'): ?>
                                             <button type="button"
                                                 data-demo-toast="Demo: Halaman pembayaran untuk <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
@@ -835,12 +906,28 @@ $hasAnyOrders = !empty($orders);
                                                 </button>
                                             </form>
                                         <?php elseif ($order['db_status'] === 'dibayar'): ?>
+                                            <a href="lacak_pesanan.php?id=<?= (int)$order['id'] ?>"
+                                                class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                <i class="ph ph-truck text-sm" aria-hidden="true"></i>
+                                                <span>Lacak Pengiriman</span>
+                                            </a>
+                                        <?php elseif ($order['db_status'] === 'selesai'): ?>
                                             <button type="button"
-                                                data-demo-toast="Demo: Halaman Detail Pesanan <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
-                                                class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                                                <i class="ph ph-receipt text-sm" aria-hidden="true"></i>
-                                                <span>Lihat Detail</span>
+                                                data-demo-toast="Demo: Halaman Beri Ulasan untuk <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
+                                                class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                <i class="ph-bold ph-star text-sm" aria-hidden="true"></i>
+                                                <span>Beri Ulasan</span>
                                             </button>
+                                            <form method="POST" action="pesanan.php" class="inline-block">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
+                                                <input type="hidden" name="action" value="beli_lagi" />
+                                                <input type="hidden" name="order_id" value="<?= (int)$order['id'] ?>" />
+                                                <button type="submit"
+                                                    class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                    <i class="ph ph-shopping-cart-simple text-sm" aria-hidden="true"></i>
+                                                    <span>Beli Lagi</span>
+                                                </button>
+                                            </form>
                                         <?php else: ?>
                                             <form method="POST" action="pesanan.php" class="inline-block">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
@@ -852,12 +939,6 @@ $hasAnyOrders = !empty($orders);
                                                     <span>Beli Lagi</span>
                                                 </button>
                                             </form>
-                                            <button type="button"
-                                                data-demo-toast="Demo: Halaman Detail Pesanan <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
-                                                class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                                                <i class="ph ph-receipt text-sm" aria-hidden="true"></i>
-                                                <span>Lihat Detail</span>
-                                            </button>
                                         <?php endif; ?>
                                     </div>
                                 </div>
@@ -1167,7 +1248,7 @@ $hasAnyOrders = !empty($orders);
                 });
             }
 
-            // Delegasi klik untuk demo toast & buka modal terima pesanan (mendukung elemen yang diupdate dinamis)
+            // Delegasi klik untuk demo toast, modal terima pesanan, dan klik kartu untuk Lihat Detail Pesanan
             document.addEventListener('click', function (e) {
                 const toastTrigger = e.target.closest('[data-demo-toast]');
                 if (toastTrigger) {
@@ -1183,6 +1264,26 @@ $hasAnyOrders = !empty($orders);
                         receiveTrigger.getAttribute('data-order-code'),
                         receiveTrigger.getAttribute('data-product-name')
                     );
+                    return;
+                }
+
+                // Klik area kartu pesanan (bukan tombol/tautan di dalamnya) -> Buka Detail Pesanan
+                const orderCard = e.target.closest('.order-card');
+                if (orderCard && !e.target.closest('a, button, form, input, select, label')) {
+                    const orderId = orderCard.dataset.orderId || '';
+                    if (orderId) {
+                        window.location.href = 'detail_pesanan.php?id=' + encodeURIComponent(orderId);
+                    }
+                }
+            });
+
+            document.addEventListener('keydown', function (e) {
+                if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('order-card')) {
+                    e.preventDefault();
+                    const orderId = e.target.dataset.orderId || '';
+                    if (orderId) {
+                        window.location.href = 'detail_pesanan.php?id=' + encodeURIComponent(orderId);
+                    }
                 }
             });
 
@@ -1206,7 +1307,25 @@ $hasAnyOrders = !empty($orders);
                 return btn;
             }
 
+            function createActionLink(href, classes, iconClass, label) {
+                const link = document.createElement('a');
+                link.href = href;
+                link.className = classes;
+
+                const icon = document.createElement('i');
+                icon.className = iconClass;
+                icon.setAttribute('aria-hidden', 'true');
+
+                const text = document.createElement('span');
+                text.textContent = label;
+
+                link.appendChild(icon);
+                link.appendChild(text);
+                return link;
+            }
+
             function transitionCardToShipped(card, nomorResi) {
+                const orderId = card.dataset.orderId || '';
                 const orderCode = card.dataset.orderCode || '';
                 card.dataset.dbStatus = 'dikirim';
                 card.dataset.status = 'dikirim';
@@ -1222,20 +1341,11 @@ $hasAnyOrders = !empty($orders);
                 const actionsWrap = card.querySelector('.order-actions-wrap');
                 if (actionsWrap) {
                     actionsWrap.innerHTML = '';
-                    const trackMsg = nomorResi
-                        ? 'Demo: Halaman Lacak Pengiriman belum tersedia. Nomor Resi ' + orderCode + ': ' + nomorResi
-                        : 'Demo: Halaman Lacak Pengiriman untuk ' + orderCode + ' belum tersedia saat ini.';
-                    actionsWrap.appendChild(createActionButton(
+                    actionsWrap.appendChild(createActionLink(
+                        'lacak_pesanan.php?id=' + encodeURIComponent(orderId),
                         'inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer',
                         'ph ph-truck text-sm',
-                        'Lacak Pengiriman',
-                        { 'data-demo-toast': trackMsg }
-                    ));
-                    actionsWrap.appendChild(createActionButton(
-                        'inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer',
-                        'ph ph-receipt text-sm',
-                        'Lihat Detail',
-                        { 'data-demo-toast': 'Demo: Halaman Detail Pesanan ' + orderCode + ' belum tersedia saat ini.' }
+                        'Lacak Pengiriman'
                     ));
                 }
 
@@ -1281,11 +1391,11 @@ $hasAnyOrders = !empty($orders);
                         'Ajukan Pengembalian',
                         { 'data-demo-toast': 'Demo: Halaman Ajukan Pengembalian untuk ' + orderCode + ' belum tersedia saat ini.' }
                     ));
-                    actionsWrap.appendChild(createActionButton(
+                    actionsWrap.appendChild(createActionLink(
+                        'lacak_pesanan.php?id=' + encodeURIComponent(orderId),
                         'inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer',
-                        'ph ph-receipt text-sm',
-                        'Lihat Detail',
-                        { 'data-demo-toast': 'Demo: Halaman Detail Pesanan ' + orderCode + ' belum tersedia saat ini.' }
+                        'ph ph-truck text-sm',
+                        'Lacak Pengiriman'
                     ));
                 }
 
@@ -1309,8 +1419,8 @@ $hasAnyOrders = !empty($orders);
             }
 
             // Timer latar belakang (tidak terlihat) untuk simulasi alur demo pengiriman
-            const DEMO_SHIP_DELAY_MS = 5000;
-            const DEMO_ARRIVE_DELAY_MS = 6000;
+            const DEMO_SHIP_DELAY_MS = 12000;
+            const DEMO_ARRIVE_DELAY_MS = 15000;
 
             function scheduleArriveDemo(card) {
                 const orderId = card.dataset.orderId;
