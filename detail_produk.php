@@ -10,6 +10,17 @@ if (!isLoggedIn()) {
 $currentUser = getCurrentUser();
 $navActivePage = 'categories';
 
+if (empty($_SESSION['csrf_checkout'])) {
+    $_SESSION['csrf_checkout'] = bin2hex(random_bytes(32));
+}
+$csrfCheckout = $_SESSION['csrf_checkout'];
+
+$checkoutFlashMessage = '';
+if (!empty($_SESSION['checkout_flash']) && is_array($_SESSION['checkout_flash'])) {
+    $checkoutFlashMessage = trim((string)($_SESSION['checkout_flash']['message'] ?? ''));
+    unset($_SESSION['checkout_flash']);
+}
+
 $productId = isset($_GET['id']) && is_numeric($_GET['id']) ? (int)$_GET['id'] : null;
 $produk = null;
 $idProduk = 0;
@@ -1512,33 +1523,37 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 btnBuy.addEventListener('click', function() {
                     const idProduk = this.getAttribute('data-id') || '<?= (int)$idProduk ?>';
                     const qty = getSelectedQty();
-                    const formData = new FormData();
-                    formData.append('action', 'add_to_cart');
-                    formData.append('produk_id', idProduk);
-                    formData.append('qty', String(qty));
-
                     btnBuy.disabled = true;
-                    fetch('cart.php', {
-                            method: 'POST',
-                            headers: {
-                                'X-Requested-With': 'XMLHttpRequest'
-                            },
-                            body: formData
-                        })
-                        .then(res => res.json())
-                        .then(data => {
-                            btnBuy.disabled = false;
-                            if (data.success) {
-                                window.location.href = 'cart.php';
-                            } else {
-                                showToast(data.message || 'Gagal memproses pembelian.');
-                            }
-                        })
-                        .catch(() => {
-                            btnBuy.disabled = false;
-                            showToast('Terjadi kesalahan saat memproses pembelian.');
-                        });
+
+                    const form = document.createElement('form');
+                    form.method = 'POST';
+                    form.action = 'checkout.php';
+                    form.className = 'hidden';
+
+                    const fields = {
+                        csrf_token: <?= json_encode($csrfCheckout, JSON_UNESCAPED_UNICODE) ?>,
+                        action: 'init_checkout',
+                        source: 'buy_now',
+                        produk_id: String(idProduk),
+                        qty: String(qty)
+                    };
+
+                    Object.keys(fields).forEach(function(key) {
+                        const input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = key;
+                        input.value = fields[key];
+                        form.appendChild(input);
+                    });
+
+                    document.body.appendChild(form);
+                    form.submit();
                 });
+            }
+
+            const initialCheckoutFlash = <?= json_encode($checkoutFlashMessage, JSON_UNESCAPED_UNICODE) ?>;
+            if (initialCheckoutFlash) {
+                showToast(initialCheckoutFlash);
             }
         });
     </script>

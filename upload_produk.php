@@ -11,9 +11,9 @@ if (!isLoggedIn()) {
 $db = getDbConnection();
 $userId = (int)$_SESSION['user_id'];
 
-// Sinkronkan session dengan data terbaru dari database & terapkan Guard BR-04
+// Sinkronkan session dengan data terbaru dari database & terapkan Guard BR-04 + cek alamat seller
 $stmtUser = $db->prepare("
-    SELECT id, nama, email, peran, is_verified
+    SELECT id, nama, email, peran, no_hp, alamat, is_verified
     FROM pengguna
     WHERE id = ?
     LIMIT 1
@@ -39,6 +39,12 @@ if ((int)$userRow['is_verified'] !== 1) {
     header("Location: verifikasi_akun.php");
     exit;
 }
+
+$sellerAddressParsed = parseAlamatPengguna($userRow['alamat'] ?? null, [
+    'nama'  => $userRow['nama'] ?? '',
+    'no_hp' => $userRow['no_hp'] ?? '',
+]);
+$hasSellerAddress = $sellerAddressParsed !== null;
 
 // Token CSRF khusus halaman upload produk
 if (empty($_SESSION['csrf_upload_produk'])) {
@@ -236,6 +242,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!hash_equals($csrfToken, $postedToken)) {
         $serverErrors[] = 'Sesi formulir tidak valid. Silakan muat ulang halaman dan coba lagi.';
+    } elseif (!$hasSellerAddress) {
+        $serverErrors[] = 'Alamat asal pengiriman toko wajib diisi terlebih dahulu sebelum mengunggah produk.';
     } else {
         // Validasi 5 field inti (wajib baik untuk Tayang maupun Simpan Draft sesuai constraint DB NOT NULL)
         if ($formValues['nama_produk'] === '') {
@@ -1147,6 +1155,64 @@ $initialSpecsJs = $formValues['spesifikasi'];
     </div>
 
     <!-- Modal Konfirmasi Reusable -->
+    <?php if (!$hasSellerAddress): ?>
+        <!-- Dialog Guard: Seller Wajib Mengisi Alamat Sebelum Upload Produk -->
+        <dialog id="seller-address-required-modal"
+            aria-labelledby="seller-address-modal-title"
+            class="bg-white border border-gray-200 p-6 max-w-md w-[calc(100%-2rem)] shadow-2xl m-auto">
+            <div class="text-center">
+                <div class="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto mb-3.5">
+                    <i class="ph-bold ph-map-pin-line text-2xl" aria-hidden="true"></i>
+                </div>
+                <h2 id="seller-address-modal-title" class="text-base sm:text-lg font-extrabold text-[#272727]">
+                    Lengkapi Alamat Toko Dulu
+                </h2>
+                <p class="text-xs sm:text-[13px] text-gray-600 leading-relaxed mt-2">
+                    Sebelum dapat mengunggah produk ke Loot-E, kamu perlu mengisi alamat asal pengiriman toko terlebih dahulu agar pembeli dan kurir dapat memproses pengiriman dengan akurat.
+                </p>
+
+                <div class="mt-6 flex flex-col-reverse sm:flex-row gap-2.5">
+                    <a href="katalog.php"
+                        class="flex-1 min-h-[44px] border border-gray-300 hover:bg-gray-50 text-gray-700 font-semibold text-xs sm:text-sm py-2.5 px-4 transition inline-flex items-center justify-center">
+                        Kembali ke Katalog
+                    </a>
+                    <a href="alamat_user.php?redirect=upload_produk.php&amp;state=tambah"
+                        class="flex-1 min-h-[44px] bg-brand-yellow hover:bg-yellow-400 active:bg-yellow-500 text-[#272727] font-bold text-xs sm:text-sm py-2.5 px-4 transition shadow-2xs inline-flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-map-pin text-sm" aria-hidden="true"></i>
+                        <span>Isi Alamat Sekarang</span>
+                    </a>
+                </div>
+            </div>
+        </dialog>
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {
+                const addrModal = document.getElementById('seller-address-required-modal');
+                const uploadForm = document.getElementById('product-upload-form');
+
+                function showAddrModal() {
+                    if (addrModal && typeof addrModal.showModal === 'function' && !addrModal.open) {
+                        addrModal.showModal();
+                    }
+                }
+
+                showAddrModal();
+
+                if (addrModal) {
+                    addrModal.addEventListener('cancel', function(e) {
+                        e.preventDefault();
+                    });
+                }
+
+                if (uploadForm) {
+                    uploadForm.addEventListener('submit', function(e) {
+                        e.preventDefault();
+                        showAddrModal();
+                    });
+                }
+            });
+        </script>
+    <?php endif; ?>
+
     <?php require_once 'components/confirm_modal.php'; ?>
 
     <script>

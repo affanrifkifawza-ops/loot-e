@@ -11,6 +11,17 @@ $currentUser = getCurrentUser();
 
 $navActivePage = 'cart';
 
+if (empty($_SESSION['csrf_checkout'])) {
+    $_SESSION['csrf_checkout'] = bin2hex(random_bytes(32));
+}
+$csrfCheckout = $_SESSION['csrf_checkout'];
+
+$checkoutFlash = null;
+if (!empty($_SESSION['checkout_flash']) && is_array($_SESSION['checkout_flash'])) {
+    $checkoutFlash = $_SESSION['checkout_flash'];
+    unset($_SESSION['checkout_flash']);
+}
+
 // Handle penambahan via tautan GET langsung
 if (isset($_GET['action']) && $_GET['action'] === 'add' && !empty($_GET['id'])) {
     $produkId = (int)$_GET['id'];
@@ -242,6 +253,13 @@ function formatHargaCart(int $nominal): string
                 <?= count($cartItems) ?> Produk dalam Keranjang
             </div>
         </div>
+
+        <?php if ($checkoutFlash): ?>
+            <div class="mb-5 px-4 py-3.5 text-xs sm:text-sm border flex items-start gap-2.5 <?= ($checkoutFlash['type'] ?? '') === 'error' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-emerald-50 border-emerald-200 text-emerald-800' ?>" role="alert">
+                <i class="ph-fill <?= ($checkoutFlash['type'] ?? '') === 'error' ? 'ph-warning-circle text-amber-600' : 'ph-check-circle text-emerald-600' ?> text-base shrink-0 mt-0.5" aria-hidden="true"></i>
+                <span><?= htmlspecialchars((string)($checkoutFlash['message'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
+            </div>
+        <?php endif; ?>
 
         <?php if (empty($cartItems)): ?>
             <!-- State Kosong -->
@@ -504,11 +522,18 @@ function formatHargaCart(int $nominal): string
                         </div>
 
                         <!-- Tombol Aksi -->
-                        <a href="#"
-                            class="w-full bg-brand-yellow hover:bg-yellow-400 active:bg-yellow-500 text-brand-dark font-bold py-3.5 px-4 flex items-center justify-center gap-2 transition shadow-xs disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]">
-                            <span>Lanjut ke Checkout</span>
-                            <i class="ph ph-arrow-right font-bold text-base"></i>
-                        </a>
+                        <form id="checkout-init-form" method="POST" action="checkout.php">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfCheckout, ENT_QUOTES, 'UTF-8') ?>" />
+                            <input type="hidden" name="action" value="init_checkout" />
+                            <input type="hidden" name="source" value="cart" />
+                            <input type="hidden" id="checkout-cart-ids" name="cart_ids" value="" />
+                            <button type="button"
+                                id="btn-checkout"
+                                class="w-full bg-brand-yellow hover:bg-yellow-400 active:bg-yellow-500 text-brand-dark font-bold py-3.5 px-4 flex items-center justify-center gap-2 transition shadow-xs disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] cursor-pointer">
+                                <span>Lanjut ke Checkout</span>
+                                <i class="ph ph-arrow-right font-bold text-base" aria-hidden="true"></i>
+                            </button>
+                        </form>
 
                         <a href="search.php"
                             class="w-full mt-3 border border-gray-300 hover:bg-gray-50 active:bg-gray-100 text-gray-800 font-semibold py-3 px-4 flex items-center justify-center transition text-sm min-h-[44px]">
@@ -833,18 +858,26 @@ function formatHargaCart(int $nominal): string
                 });
             }
 
-            // Lanjut ke Checkout
-            if (btnCheckout) {
+            // Lanjut ke Checkout (kirim keranjang_id terpilih via POST ke checkout.php)
+            const checkoutInitForm = document.getElementById('checkout-init-form');
+            const checkoutCartIdsInput = document.getElementById('checkout-cart-ids');
+            if (btnCheckout && checkoutInitForm && checkoutCartIdsInput) {
                 btnCheckout.addEventListener('click', function() {
                     const selectedCbs = document.querySelectorAll('.item-checkbox:checked');
                     if (selectedCbs.length === 0) {
                         showToast('Silakan pilih minimal satu produk untuk checkout');
                         return;
                     }
-                    showToast('Melanjutkan ke halaman pembayaran...');
-                    setTimeout(() => {
-                        window.location.href = 'checkout.php';
-                    }, 500);
+                    const selectedIds = Array.from(selectedCbs)
+                        .map(cb => cb.getAttribute('data-id'))
+                        .filter(Boolean);
+                    if (selectedIds.length === 0) {
+                        showToast('Silakan pilih minimal satu produk untuk checkout');
+                        return;
+                    }
+                    checkoutCartIdsInput.value = selectedIds.join(',');
+                    btnCheckout.disabled = true;
+                    checkoutInitForm.submit();
                 });
             }
 
