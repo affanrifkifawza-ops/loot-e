@@ -47,7 +47,7 @@ Loot-E menerapkan konsep **Single User Role** untuk pengguna umum. Tidak ada pem
 
 - **Registrasi & Login:** Satu pintu login (`login.php`) untuk semua peran. Sistem melakukan _redirect_ otomatis berdasarkan kolom `peran` (`admin` ke dashboard admin, `user` ke halaman utama).
 - **Seller Verification Gate:** Saat pengguna dengan `is_verified = 0` mengakses menu "Toko Saya" atau halaman seller, sistem mengarahkan pengguna ke halaman verifikasi (`verifikasi_akun.php`) yang memiliki state gate dan state formulir verifikasi. Data yang disimpan ke database hanya **NIK** (wajib, 16 digit angka unik sebagai syarat kepemilikan KTP/usia) dan **Info Rekening** (wajib, JSON terstruktur `nama_bank`, `nama_pemilik`, `nomor_rekening` pada kolom `TEXT` untuk pencairan dana _Escrow_), disertai persetujuan syarat verifikasi yang wajib dicentang; sedangkan field pendukung di formulir (nama sesuai KTP, tanggal lahir, jenis kelamin, foto KTP, selfie wajah) bersifat demo opsional di sisi _frontend_ dan tidak disimpan ke database. Untuk tahap fokus pengguna biasa saat ini, pengiriman formulir langsung mengubah `is_verified = 1` (sementara sebelum alur approval admin ditambahkan pada fase admin panel).
-- **Profil & Alamat Mandiri (Terpisah dari Verifikasi):** Kolom `no_hp` dan `alamat` bersifat opsional (default `NULL`) dan bukan syarat verifikasi seller; pengguna dapat mengisi atau memperbaruinya secara sukarela kapan saja melalui halaman `profile.php` dan `alamat_user.php`.
+- **Profil & Alamat Mandiri (Terpisah dari Verifikasi):** Kolom `no_hp` dan `alamat` bersifat opsional saat registrasi (default `NULL`) dan bukan syarat verifikasi seller; pengguna dapat mengisinya melalui `profile.php` dan `alamat_user.php`. Namun, **alamat wajib sudah diisi** sebelum pengguna melakukan _checkout_ sebagai pembeli maupun sebelum mengunggah produk sebagai seller (sistem menampilkan dialog pengarah ke `alamat_user.php` bila alamat masih kosong).
 
 ### 4.2 Manajemen Produk & Transparansi Kondisi
 
@@ -89,9 +89,11 @@ Loot-E menerapkan konsep **Single User Role** untuk pengguna umum. Tidak ada pem
 ### 4.6 Checkout, Escrow & Monetisasi (Biaya Layanan)
 
 - **Sistem Escrow (Rekber):** Dana yang dibayarkan pembeli ditahan oleh platform selama proses pengiriman hingga pembeli mengonfirmasi pesanan selesai (`selesai`).
-- **Monetisasi & Proteksi Garansi Retur:**
-  - Pada transaksi reguler (`beli_langsung` & `hasil_nego`) serta barter dengan tambahan dana, sistem menambahkan **Biaya Layanan / Proteksi Rekber** (`biaya_layanan`) ke dalam total pembayaran sebagai pendapatan platform sekaligus jaminan garansi retur jika barang terbukti cacat melalui video _unboxing_.
-  - **Khusus Barter Nilai Sama (`tambah_dana = 0`):** Pembeli diberikan kebebasan melalui _checkbox_ saat _checkout_ untuk memilih apakah ingin menggunakan **Biaya Proteksi Rekber** atau tidak (`biaya_layanan = 0`). Jika tidak dicentang, transaksi langsung diproses tanpa pembayaran dan risiko kerusakan barang ditanggung pribadi oleh kedua pihak.
+- **Monetisasi, Ongkir & Proteksi (Pembaruan Aturan Checkout):**
+  - Seluruh jalur transaksi (`beli_langsung`, `hasil_nego`, maupun `hasil_barter`) **wajib** menyertakan biaya pendukung berupa **Biaya Pengiriman (Kurir)**, **Biaya Layanan**, dan **Asuransi & Proteksi Rekber**.
+  - **Khusus Barter (`hasil_barter`):** Untuk barter murni tanpa tambah dana (`tambah_dana_deal = 0`), nominal produk dihitung `Rp0` namun pembeli **tetap wajib membayar biaya lainnya** (ongkir + biaya layanan + asuransi & proteksi) agar pengiriman dan keamanan rekber tetap terlindungi. Bila ada kesepakatan tambah dana (misal `+Rp200.000`), total tagihan adalah nominal tambah dana + ongkir + biaya layanan + asuransi & proteksi.
+  - **Multi-Penjual dari Keranjang:** Jika pembeli melakukan checkout beberapa produk dari penjual berbeda sekaligus, sistem otomatis memecah transaksi menjadi **1 baris `pesanan` per penjual** secara atomik agar setiap toko memiliki ongkir dan `nomor_resi` pengiriman masing-masing.
+  - **Proteksi Akses Halaman Checkout:** Halaman `checkout.php` dan `konfirmasi_order.php` dilindungi validasi sesi aksi beli di sisi server sehingga tidak dapat dibuka langsung melalui URL tanpa alur pembelian yang sah.
 
 ### 4.7 Pengiriman, Ulasan & Notifikasi
 

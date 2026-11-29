@@ -80,6 +80,11 @@ $formValues = null;
 $forcedState = null;
 $fieldErrors = [];
 
+// Allowlist tujuan redirect aman setelah menyimpan alamat (dari checkout / upload_produk)
+$allowedAddressRedirects = ['checkout.php', 'upload_produk.php'];
+$rawRedirectAfterSave = trim((string)($_POST['redirect'] ?? $_GET['redirect'] ?? ''));
+$redirectAfterSave = in_array($rawRedirectAfterSave, $allowedAddressRedirects, true) ? $rawRedirectAfterSave : '';
+
 // Proses simpan / ubah alamat (POST)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken    = (string)($_POST['csrf_token'] ?? '');
@@ -172,6 +177,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ? 'Perubahan alamat berhasil disimpan.'
                         : 'Alamat baru berhasil ditambahkan.',
                 ];
+                if ($redirectAfterSave !== '') {
+                    header("Location: " . $redirectAfterSave);
+                    exit;
+                }
                 header("Location: alamat_user.php");
                 exit;
             } catch (Throwable $e) {
@@ -464,10 +473,13 @@ if ($forcedState !== null) {
                         </div>
 
                         <!-- Form Isian Alamat -->
-                        <form id="form-alamat" method="POST" action="alamat_user.php" novalidate class="mt-6 space-y-4">
+                        <form id="form-alamat" method="POST" action="alamat_user.php<?= $redirectAfterSave !== '' ? '?redirect=' . urlencode($redirectAfterSave) : '' ?>" novalidate class="mt-6 space-y-4">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfAddress, ENT_QUOTES, 'UTF-8') ?>" />
                             <input type="hidden" id="form-mode" name="mode" value="<?= htmlspecialchars($formMode, ENT_QUOTES, 'UTF-8') ?>" />
                             <input type="hidden" id="form-address-id" name="address_id" value="<?= (int)($address['id'] ?? 0) ?>" />
+                            <?php if ($redirectAfterSave !== ''): ?>
+                                <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirectAfterSave, ENT_QUOTES, 'UTF-8') ?>" />
+                            <?php endif; ?>
 
                             <!-- 1. Nama Penerima -->
                             <div>
