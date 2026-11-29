@@ -279,7 +279,7 @@ $accountSidebarUser = [
                                 <div>
                                     <input type="tel" id="no_hp" name="no_hp" maxlength="20"
                                         value="<?= htmlspecialchars($formNoHp, ENT_QUOTES, 'UTF-8') ?>"
-                                        placeholder="Contoh: 081234567890 (Opsional)"
+                                        placeholder="Contoh: 081234567890"
                                         class="w-full h-10 px-3.5 bg-white border border-gray-300 rounded-[2px] text-sm text-[#272727] placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition" />
                                     <p class="mt-1.5 text-[11px] text-gray-500 leading-snug">
                                         Opsional. Nomor HP dapat kamu isi atau perbarui kapan saja untuk kebutuhan kontak transaksi.

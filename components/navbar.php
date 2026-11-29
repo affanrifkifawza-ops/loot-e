@@ -501,6 +501,7 @@ if ($_navUser && empty($_navNotifUpdates)) {
                 const isHidden = profileMenu.classList.toggle('hidden');
                 profileToggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
                 if (profileCaret) profileCaret.classList.toggle('rotate-180', !isHidden);
+                if (isHidden && e.detail > 0) profileToggle.blur();
                 syncMenuOpenState();
             });
         }
@@ -513,6 +514,7 @@ if ($_navUser && empty($_navNotifUpdates)) {
                 notifToggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
                 notifToggle.classList.toggle('text-brand-yellow', !isHidden);
                 notifToggle.classList.toggle('text-gray-300', isHidden);
+                if (isHidden && e.detail > 0) notifToggle.blur();
                 syncMenuOpenState();
             });
         }
@@ -565,6 +567,9 @@ if ($_navUser && empty($_navNotifUpdates)) {
             if (e.key === 'Escape') {
                 closeProfileMenu();
                 closeNotifMenu();
+                if (document.activeElement === profileToggle || document.activeElement === notifToggle) {
+                    document.activeElement.blur();
+                }
             }
         });
 
