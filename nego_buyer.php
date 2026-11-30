@@ -476,66 +476,70 @@ $filterTabs = [
 
                                 <!-- Body Kartu: Thumbnail, Info Produk -->
                                 <?php
-                                $isBaru = stripos($item['kondisi'], 'Baru') !== false;
+                                $isBaru = strtolower(trim($item['kondisi'])) === 'baru';
                                 $kondisiClasses = $isBaru
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
                                     : 'bg-[#FFF8E1] text-[#92400E] border border-amber-200/70';
                                 $catIcon = kategoriIcon($item['nama_kategori'] ?? '');
                                 $detailHref = htmlspecialchars($item['detail_url'], ENT_QUOTES, 'UTF-8');
                                 ?>
-                                <div class="px-5 divide-y divide-gray-200/70">
-                                    <div class="py-4 flex items-start justify-between gap-3 sm:gap-4">
-                                        <div class="flex items-center gap-3.5 min-w-0">
-                                            <!-- Thumbnail Produk -->
-                                            <a href="<?= $detailHref ?>"
-                                                aria-label="Lihat detail <?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>"
-                                                class="w-16 h-16 shrink-0 bg-[#F7F7F8] border border-gray-200/80 rounded-[2px] flex flex-col items-center justify-center p-1.5 overflow-hidden hover:border-gray-300 transition">
-                                                <?php if (!empty($item['foto']) && file_exists($item['foto'])): ?>
-                                                    <img src="<?= htmlspecialchars($item['foto'], ENT_QUOTES, 'UTF-8') ?>"
-                                                        alt="<?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>"
-                                                        width="64" height="64"
-                                                        class="w-full h-full object-contain" />
-                                                <?php else: ?>
-                                                    <i class="ph <?= htmlspecialchars($catIcon, ENT_QUOTES, 'UTF-8') ?> text-2xl text-gray-600" aria-hidden="true"></i>
-                                                    <span class="text-[9px] font-semibold text-gray-500 uppercase tracking-wide mt-0.5 leading-none truncate max-w-full">
-                                                        <?= htmlspecialchars($item['nama_kategori'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                                                    </span>
-                                                <?php endif; ?>
-                                            </a>
+                                <div class="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                    <div class="flex items-start gap-4 min-w-0 flex-1">
+                                        <!-- Thumbnail Produk -->
+                                        <a href="<?= $detailHref ?>"
+                                            aria-label="Lihat detail <?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>"
+                                            class="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 bg-[#F7F7F8] border border-gray-200/80 rounded-[2px] flex flex-col items-center justify-center p-1.5 overflow-hidden hover:border-gray-300 transition">
+                                            <?php if (!empty($item['foto']) && file_exists($item['foto'])): ?>
+                                                <img src="<?= htmlspecialchars($item['foto'], ENT_QUOTES, 'UTF-8') ?>"
+                                                    alt="<?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>"
+                                                    width="72" height="72"
+                                                    class="w-full h-full object-contain" />
+                                            <?php else: ?>
+                                                <i class="ph <?= htmlspecialchars($catIcon, ENT_QUOTES, 'UTF-8') ?> text-2xl text-gray-600" aria-hidden="true"></i>
+                                                <span class="text-[9px] font-semibold text-gray-500 uppercase tracking-wide mt-0.5 leading-none truncate max-w-full">
+                                                    <?= htmlspecialchars($item['nama_kategori'] ?? '', ENT_QUOTES, 'UTF-8') ?>
+                                                </span>
+                                            <?php endif; ?>
+                                        </a>
 
-                                            <!-- Detail Produk -->
-                                            <div class="min-w-0">
+                                        <!-- Detail Produk & Status Pengajuan -->
+                                        <div class="min-w-0 flex-1">
+                                            <div>
                                                 <span class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-[3px] leading-tight <?= $kondisiClasses ?>">
                                                     <?= htmlspecialchars($item['kondisi'], ENT_QUOTES, 'UTF-8') ?>
                                                 </span>
-                                                <h3 class="mt-1 text-sm font-bold text-[#272727] leading-snug">
-                                                    <a href="<?= $detailHref ?>" class="hover:underline">
-                                                        <?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>
-                                                    </a>
-                                                </h3>
-                                                <p class="mt-0.5 text-xs text-gray-500 tabular-nums">
-                                                    <?= htmlspecialchars($item['subteks'], ENT_QUOTES, 'UTF-8') ?> &bull; Harga asli: <span class="line-through"><?= htmlspecialchars($item['harga_asli'], ENT_QUOTES, 'UTF-8') ?></span>
-                                                </p>
+                                            </div>
+                                            <h3 class="mt-1 text-sm font-bold text-[#272727] leading-snug truncate">
+                                                <a href="<?= $detailHref ?>" class="hover:underline">
+                                                    <?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>
+                                                </a>
+                                            </h3>
+                                            <div class="flex items-center gap-1.5 text-xs text-gray-500 mt-1">
+                                                <i class="ph <?= htmlspecialchars($item['subteks_icon'], ENT_QUOTES, 'UTF-8') ?> text-gray-400 text-xs shrink-0" aria-hidden="true"></i>
+                                                <span><?= htmlspecialchars($item['subteks'], ENT_QUOTES, 'UTF-8') ?></span>
+                                            </div>
+                                            <div class="text-xs text-gray-500 mt-0.5">
+                                                <span>Harga Produk: </span>
+                                                <span class="line-through"><?= htmlspecialchars($item['harga_asli'], ENT_QUOTES, 'UTF-8') ?></span>
                                             </div>
                                         </div>
-
-                                        <!-- Harga Penawaran Terakhir -->
-                                        <div class="text-right shrink-0">
-                                            <span class="text-[11px] text-gray-500 block">Penawaran</span>
-                                            <span class="text-sm font-bold text-[#272727] tabular-nums">
-                                                <?= htmlspecialchars($item['penawaran_terakhir'], ENT_QUOTES, 'UTF-8') ?>
-                                            </span>
-                                        </div>
                                     </div>
-                                </div>
 
-                                <!-- Footer Kartu: Tombol Aksi -->
-                                <div class="px-5 py-3.5 border-t border-gray-200/80 flex items-center justify-end gap-2.5">
-                                    <a href="<?= $detailHref ?>"
-                                        class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                                        <i class="ph ph-file-text text-sm" aria-hidden="true"></i>
-                                        <span>Lihat Detail</span>
-                                    </a>
+                                    <!-- Kolom Harga Penawaran Terakhir & Tombol Lihat Detail -->
+                                    <div class="flex items-center justify-between md:justify-end gap-5 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-100">
+                                        <div class="text-left md:text-right">
+                                            <p class="text-xs text-gray-500">Penawaran Terakhir</p>
+                                            <p class="text-base font-extrabold text-[#272727] tabular-nums mt-0.5">
+                                                <?= htmlspecialchars($item['penawaran_terakhir'], ENT_QUOTES, 'UTF-8') ?>
+                                            </p>
+                                        </div>
+                                        <span aria-hidden="true" class="hidden md:block h-9 w-px bg-gray-200"></span>
+                                        <a href="<?= $detailHref ?>"
+                                            class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition shrink-0 cursor-pointer">
+                                            <i class="ph ph-file-text text-sm font-bold" aria-hidden="true"></i>
+                                            <span>Lihat Detail</span>
+                                        </a>
+                                    </div>
                                 </div>
                             </article>
                         <?php endforeach; ?>
