@@ -99,7 +99,17 @@ if ($db instanceof PDO) {
                        WHERE rn.id_negosiasi = n.id
                        ORDER BY rn.waktu DESC, rn.id DESC
                        LIMIT 1
-                   ) AS pengirim_terakhir
+                   ) AS pengirim_terakhir,
+                   EXISTS (
+                       SELECT 1
+                       FROM pesanan ps
+                       JOIN detail_pesanan dp ON dp.id_pesanan = ps.id
+                       WHERE ps.id_pembeli = n.id_pembeli
+                         AND dp.id_produk = n.id_produk
+                         AND ps.tipe_transaksi = 'hasil_nego'
+                         AND ps.status_pesanan <> 'dibatalkan'
+                         AND ps.created_at >= n.created_at
+                   ) AS sudah_checkout
             FROM negosiasi n
             JOIN produk p ON n.id_produk = p.id
             JOIN kategori k ON p.id_kategori = k.id
@@ -130,10 +140,17 @@ if ($db instanceof PDO) {
                     $statusColor = 'text-[#C86A2B]';
                     $statusIcon = 'ph-arrow-u-up-left';
                 } elseif ($statusDb === 'diterima') {
-                    $statusKey = 'diterima';
-                    $statusLabel = 'Diterima';
-                    $statusColor = 'text-[#16A34A]';
-                    $statusIcon = null;
+                    if (!empty($row['sudah_checkout'])) {
+                        $statusKey = 'selesai';
+                        $statusLabel = 'Selesai';
+                        $statusColor = 'text-[#16A34A]';
+                        $statusIcon = 'ph-check-circle';
+                    } else {
+                        $statusKey = 'diterima';
+                        $statusLabel = 'Diterima';
+                        $statusColor = 'text-[#16A34A]';
+                        $statusIcon = null;
+                    }
                 } elseif ($statusDb === 'ditolak') {
                     $statusKey = 'ditolak';
                     $statusLabel = 'Ditolak';
