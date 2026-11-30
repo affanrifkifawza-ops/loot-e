@@ -517,6 +517,18 @@ if ($_navUser && empty($_navNotifUpdates)) {
                 if (isHidden && e.detail > 0) notifToggle.blur();
                 syncMenuOpenState();
             });
+
+            window.openLooteNotifModal = function(e) {
+                if (e && typeof e.stopPropagation === 'function') {
+                    e.stopPropagation();
+                }
+                closeProfileMenu();
+                notifMenu.classList.remove('hidden');
+                notifToggle.setAttribute('aria-expanded', 'true');
+                notifToggle.classList.add('text-brand-yellow');
+                notifToggle.classList.remove('text-gray-300');
+                syncMenuOpenState();
+            };
         }
 
         function switchPopupNotifTab(tabName) {
