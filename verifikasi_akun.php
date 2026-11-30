@@ -111,18 +111,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
         $forcedState = 'form';
     } else {
+        if ($formValues['nama_ktp'] === '' || mb_strlen($formValues['nama_ktp']) > 100) {
+            $fieldErrors['nama_ktp'] = 'Nama lengkap wajib diisi (maksimal 100 karakter).';
+        }
+
         if (!preg_match('/^\d{16}$/', $formValues['nik'])) {
             $fieldErrors['nik'] = 'NIK harus terdiri dari tepat 16 digit angka.';
         }
 
-        $tglLahir = $formValues['tanggal_lahir'];
-        if ($tglLahir === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tglLahir)) {
-            $fieldErrors['tanggal_lahir'] = 'Tanggal lahir wajib diisi dengan format yang valid.';
+        if ($formValues['tanggal_lahir'] === '') {
+            $fieldErrors['tanggal_lahir'] = 'Tanggal lahir wajib diisi.';
         } else {
-            $tglLahirDt = DateTime::createFromFormat('Y-m-d', $tglLahir);
-            $batasUmur  = new DateTime('-18 years');
-            if (!$tglLahirDt || $tglLahirDt > $batasUmur) {
-                $fieldErrors['tanggal_lahir'] = 'Kamu harus berusia minimal 18 tahun untuk mendaftar sebagai penjual.';
+            $birthDate = DateTimeImmutable::createFromFormat('Y-m-d', $formValues['tanggal_lahir']);
+            $today = new DateTimeImmutable('today');
+            $minAllowedBirthDate = $today->modify('-18 years');
+
+            if (!$birthDate || $birthDate->format('Y-m-d') !== $formValues['tanggal_lahir']) {
+                $fieldErrors['tanggal_lahir'] = 'Format tanggal lahir tidak valid.';
+            } elseif ($birthDate > $today) {
+                $fieldErrors['tanggal_lahir'] = 'Tanggal lahir tidak boleh melebihi tanggal hari ini.';
+            } elseif ($birthDate > $minAllowedBirthDate) {
+                $fieldErrors['tanggal_lahir'] = 'Usia minimal untuk verifikasi akun adalah 18 tahun ke atas.';
             }
         }
 
@@ -423,11 +432,11 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                                         <label for="input-nama-ktp" class="block text-xs font-semibold text-[#272727] mb-1.5">
                                             Nama Lengkap sesuai KTP <span class="text-red-600">*</span>
                                         </label>
-                                        <input type="text" id="input-nama-ktp" name="nama_ktp" maxlength="100"
+                                        <input type="text" id="input-nama-ktp" name="nama_ktp" maxlength="100" required
                                             value="<?= htmlspecialchars($formValues['nama_ktp'], ENT_QUOTES, 'UTF-8') ?>"
-                                            placeholder="Masukkan nama lengkap"
-                                            class="w-full min-h-[44px] bg-white border border-gray-400/80 rounded-lg px-3.5 py-2 text-xs sm:text-[13px] text-[#272727] placeholder:text-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition" />
-                                        <p id="err-nama-ktp" class="hidden mt-1 text-xs font-medium text-red-600"></p>
+                                            <?= isset($fieldErrors['nama_ktp']) ? 'aria-invalid="true" ' : '' ?>placeholder="Masukkan nama lengkap"
+                                            class="w-full min-h-[44px] bg-white border border-gray-400/80 rounded-lg px-3.5 py-2 text-xs sm:text-[13px] text-[#272727] placeholder:text-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition<?= isset($fieldErrors['nama_ktp']) ? ' field-error' : '' ?>" />
+                                        <p id="err-nama-ktp" class="<?= isset($fieldErrors['nama_ktp']) ? '' : 'hidden ' ?>mt-1 text-xs font-medium text-red-600"><?= htmlspecialchars($fieldErrors['nama_ktp'] ?? '', ENT_QUOTES, 'UTF-8') ?></p>
                                     </div>
 
                                     <div>
@@ -448,16 +457,16 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                                             Tanggal Lahir <span class="text-red-600">*</span>
                                         </label>
                                         <div class="relative">
-                                            <input type="<?= $formValues['tanggal_lahir'] !== '' ? 'date' : 'text' ?>" id="input-tanggal-lahir" name="tanggal_lahir"
+                                            <input type="<?= $formValues['tanggal_lahir'] !== '' ? 'date' : 'text' ?>" id="input-tanggal-lahir" name="tanggal_lahir" required
                                                 value="<?= htmlspecialchars($formValues['tanggal_lahir'], ENT_QUOTES, 'UTF-8') ?>"
-                                                placeholder="Pilih tanggal lahir"
-                                                class="w-full min-h-[44px] bg-white border border-gray-400/80 rounded-lg pl-3.5 pr-11 py-2 text-xs sm:text-[13px] text-[#272727] placeholder:text-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition" />
+                                                <?= isset($fieldErrors['tanggal_lahir']) ? 'aria-invalid="true" ' : '' ?>placeholder="Pilih tanggal lahir"
+                                                class="w-full min-h-[44px] bg-white border border-gray-400/80 rounded-lg pl-3.5 pr-11 py-2 text-xs sm:text-[13px] text-[#272727] placeholder:text-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition<?= isset($fieldErrors['tanggal_lahir']) ? ' field-error' : '' ?>" />
                                             <button type="button" id="btn-picker-tanggal" aria-label="Pilih tanggal lahir"
                                                 class="absolute right-0 top-0 h-full w-11 flex items-center justify-center rounded-r-lg text-gray-600 hover:text-[#272727] hover:bg-gray-100 transition">
                                                 <i class="ph ph-calendar-blank text-base" aria-hidden="true"></i>
                                             </button>
                                         </div>
-                                        <p id="err-tanggal-lahir" class="hidden mt-1 text-xs font-medium text-red-600"></p>
+                                        <p id="err-tanggal-lahir" class="<?= isset($fieldErrors['tanggal_lahir']) ? '' : 'hidden ' ?>mt-1 text-xs font-medium text-red-600"><?= htmlspecialchars($fieldErrors['tanggal_lahir'] ?? '', ENT_QUOTES, 'UTF-8') ?></p>
                                     </div>
 
                                     <fieldset>
@@ -466,11 +475,11 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                                         </legend>
                                         <div class="flex flex-wrap items-center gap-5 min-h-[44px]">
                                             <label class="inline-flex items-center gap-2 min-h-[44px] text-xs sm:text-[13px] text-[#272727] cursor-pointer">
-                                                <input type="radio" name="jenis_kelamin" value="Laki-laki" class="w-4 h-4 accent-[#272727]"<?= $formValues['jenis_kelamin'] === 'Laki-laki' ? ' checked' : '' ?> />
+                                                <input type="radio" name="jenis_kelamin" value="Laki-laki" class="w-4 h-4 accent-[#272727]" <?= $formValues['jenis_kelamin'] === 'Laki-laki' ? ' checked' : '' ?> />
                                                 <span>Laki-laki</span>
                                             </label>
                                             <label class="inline-flex items-center gap-2 min-h-[44px] text-xs sm:text-[13px] text-[#272727] cursor-pointer">
-                                                <input type="radio" name="jenis_kelamin" value="Perempuan" class="w-4 h-4 accent-[#272727]"<?= $formValues['jenis_kelamin'] === 'Perempuan' ? ' checked' : '' ?> />
+                                                <input type="radio" name="jenis_kelamin" value="Perempuan" class="w-4 h-4 accent-[#272727]" <?= $formValues['jenis_kelamin'] === 'Perempuan' ? ' checked' : '' ?> />
                                                 <span>Perempuan</span>
                                             </label>
                                         </div>
@@ -613,7 +622,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                                                 <?= isset($fieldErrors['nama_bank']) ? 'aria-invalid="true" ' : '' ?>class="w-full min-h-[44px] bg-white border border-gray-400/80 rounded-lg pl-3.5 pr-9 py-2 text-xs sm:text-[13px] text-gray-500 appearance-none focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition<?= isset($fieldErrors['nama_bank']) ? ' field-error' : '' ?>">
                                                 <option value="" disabled<?= $formValues['nama_bank'] === '' ? ' selected' : '' ?>>Pilih nama bank</option>
                                                 <?php foreach ($bankOptions as $bankName): ?>
-                                                    <option value="<?= htmlspecialchars($bankName, ENT_QUOTES, 'UTF-8') ?>" class="text-[#272727]"<?= $formValues['nama_bank'] === $bankName ? ' selected' : '' ?>>
+                                                    <option value="<?= htmlspecialchars($bankName, ENT_QUOTES, 'UTF-8') ?>" class="text-[#272727]" <?= $formValues['nama_bank'] === $bankName ? ' selected' : '' ?>>
                                                         <?= htmlspecialchars($bankName, ENT_QUOTES, 'UTF-8') ?>
                                                     </option>
                                                 <?php endforeach; ?>
@@ -662,17 +671,17 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                                 <div class="mt-4 space-y-3">
                                     <label class="flex items-start gap-2.5 text-xs text-[#272727] leading-relaxed cursor-pointer">
                                         <input type="checkbox" id="chk-agree-1" name="persetujuan[]" value="1"
-                                            class="mt-0.5 w-4 h-4 rounded border-gray-400 accent-[#272727] shrink-0"<?= in_array('1', $formValues['persetujuan'], true) ? ' checked' : '' ?> />
+                                            class="mt-0.5 w-4 h-4 rounded border-gray-400 accent-[#272727] shrink-0" <?= in_array('1', $formValues['persetujuan'], true) ? ' checked' : '' ?> />
                                         <span>Saya memastikan data dan dokumen yang saya kirim adalah benar dan milik saya.</span>
                                     </label>
                                     <label class="flex items-start gap-2.5 text-xs text-[#272727] leading-relaxed cursor-pointer">
                                         <input type="checkbox" id="chk-agree-2" name="persetujuan[]" value="2"
-                                            class="mt-0.5 w-4 h-4 rounded border-gray-400 accent-[#272727] shrink-0"<?= in_array('2', $formValues['persetujuan'], true) ? ' checked' : '' ?> />
+                                            class="mt-0.5 w-4 h-4 rounded border-gray-400 accent-[#272727] shrink-0" <?= in_array('2', $formValues['persetujuan'], true) ? ' checked' : '' ?> />
                                         <span>Saya memahami bahwa akun harus diverifikasi sebelum dapat menjual produk di Loot-E.</span>
                                     </label>
                                     <label class="flex items-start gap-2.5 text-xs text-[#272727] leading-relaxed cursor-pointer">
                                         <input type="checkbox" id="chk-agree-3" name="persetujuan[]" value="3"
-                                            class="mt-0.5 w-4 h-4 rounded border-gray-400 accent-[#272727] shrink-0"<?= in_array('3', $formValues['persetujuan'], true) ? ' checked' : '' ?> />
+                                            class="mt-0.5 w-4 h-4 rounded border-gray-400 accent-[#272727] shrink-0" <?= in_array('3', $formValues['persetujuan'], true) ? ' checked' : '' ?> />
                                         <span>Saya menyetujui proses verifikasi identitas sesuai kebijakan Loot-E.</span>
                                     </label>
                                 </div>
@@ -753,7 +762,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
     <?php require_once 'components/footer.php'; ?>
 
     <script>
-        (function () {
+        (function() {
             const toast = document.getElementById('verifikasi-toast');
             const sectionUnverified = document.getElementById('section-unverified');
             const sectionForm = document.getElementById('section-form');
@@ -776,7 +785,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                     toast.classList.add('border-brand-yellow');
                 }
                 if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(function () {
+                toastTimer = setTimeout(function() {
                     toast.classList.add('hidden');
                 }, 4200);
             }
@@ -852,14 +861,17 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
             }
 
             if (btnVerifikasi && sectionUnverified && sectionForm) {
-                btnVerifikasi.addEventListener('click', function () {
+                btnVerifikasi.addEventListener('click', function() {
                     sectionUnverified.classList.add('hidden');
                     sectionForm.classList.remove('hidden');
                     if (mainContainer) {
-                        mainContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        mainContainer.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start'
+                        });
                     }
                     if (inputNamaKtp) {
-                        setTimeout(function () {
+                        setTimeout(function() {
                             inputNamaKtp.focus();
                         }, 120);
                     }
@@ -867,27 +879,62 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
             }
 
             if (btnBatal && sectionUnverified && sectionForm) {
-                btnBatal.addEventListener('click', function () {
+                btnBatal.addEventListener('click', function() {
                     clearAllErrors();
                     sectionForm.classList.add('hidden');
                     sectionUnverified.classList.remove('hidden');
                     if (mainContainer) {
-                        mainContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        mainContainer.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start'
+                        });
                     }
                     if (btnVerifikasi) {
-                        setTimeout(function () {
+                        setTimeout(function() {
                             btnVerifikasi.focus();
                         }, 120);
                     }
                 });
             }
 
+            function validateTanggalLahir(val) {
+                if (!val) {
+                    return 'Tanggal lahir wajib diisi.';
+                }
+                const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+                if (!match) {
+                    return 'Format tanggal lahir tidak valid.';
+                }
+                const year = Number(match[1]);
+                const month = Number(match[2]);
+                const day = Number(match[3]);
+                const birthDate = new Date(year, month - 1, day);
+                if (
+                    birthDate.getFullYear() !== year ||
+                    birthDate.getMonth() !== month - 1 ||
+                    birthDate.getDate() !== day
+                ) {
+                    return 'Format tanggal lahir tidak valid.';
+                }
+                const now = new Date();
+                const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                if (birthDate > today) {
+                    return 'Tanggal lahir tidak boleh melebihi tanggal hari ini.';
+                }
+                const minAllowedBirthDate = new Date(now.getFullYear() - 18, now.getMonth(), now.getDate());
+                if (birthDate > minAllowedBirthDate) {
+                    return 'Usia minimal untuk verifikasi akun adalah 18 tahun ke atas.';
+                }
+                return '';
+            }
+
             // Input Tanggal Lahir: tampilkan placeholder teks saat kosong, ganti ke date picker saat fokus/klik
             if (inputTanggalLahir) {
-                const maxDate = new Date();
-                maxDate.setFullYear(maxDate.getFullYear() - 18);
-                const maxIso = maxDate.toISOString().split('T')[0];
-                inputTanggalLahir.setAttribute('max', maxIso);
+                const nowLocal = new Date();
+                const todayIso = nowLocal.getFullYear() + '-' +
+                    String(nowLocal.getMonth() + 1).padStart(2, '0') + '-' +
+                    String(nowLocal.getDate()).padStart(2, '0');
+                inputTanggalLahir.setAttribute('max', todayIso);
 
                 function activateDateInput(openPicker) {
                     if (inputTanggalLahir.type !== 'date') {
@@ -902,28 +949,27 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                     }
                 }
 
-                inputTanggalLahir.addEventListener('focus', function () {
+                inputTanggalLahir.addEventListener('focus', function() {
                     activateDateInput(false);
                 });
 
-                inputTanggalLahir.addEventListener('click', function () {
+                inputTanggalLahir.addEventListener('click', function() {
                     activateDateInput(true);
                 });
 
-                inputTanggalLahir.addEventListener('blur', function () {
+                inputTanggalLahir.addEventListener('blur', function() {
                     if (!inputTanggalLahir.value) {
                         inputTanggalLahir.type = 'text';
                     }
                 });
 
-                inputTanggalLahir.addEventListener('change', function () {
-                    if (inputTanggalLahir.value) {
-                        setFieldError(inputTanggalLahir, errMap.tanggalLahir, '');
-                    }
+                inputTanggalLahir.addEventListener('change', function() {
+                    const msg = validateTanggalLahir(inputTanggalLahir.value.trim());
+                    setFieldError(inputTanggalLahir, errMap.tanggalLahir, msg);
                 });
 
                 if (btnPickerTanggal) {
-                    btnPickerTanggal.addEventListener('click', function () {
+                    btnPickerTanggal.addEventListener('click', function() {
                         inputTanggalLahir.focus();
                         activateDateInput(true);
                     });
@@ -933,7 +979,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
             // Filter input numerik untuk NIK dan Nomor Rekening
             function bindDigitsOnly(inputEl, maxLen, errorEl) {
                 if (!inputEl) return;
-                inputEl.addEventListener('input', function () {
+                inputEl.addEventListener('input', function() {
                     const digits = inputEl.value.replace(/\D/g, '').slice(0, maxLen);
                     if (inputEl.value !== digits) {
                         inputEl.value = digits;
@@ -946,7 +992,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
             bindDigitsOnly(inputNomorRekening, 25, errMap.nomorRekening);
 
             if (inputNamaKtp) {
-                inputNamaKtp.addEventListener('input', function () {
+                inputNamaKtp.addEventListener('input', function() {
                     if (inputNamaKtp.value.trim() !== '') {
                         setFieldError(inputNamaKtp, errMap.namaKtp, '');
                     }
@@ -954,7 +1000,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
             }
 
             if (inputNamaPemilik) {
-                inputNamaPemilik.addEventListener('input', function () {
+                inputNamaPemilik.addEventListener('input', function() {
                     if (inputNamaPemilik.value.trim() !== '') {
                         setFieldError(inputNamaPemilik, errMap.namaPemilik, '');
                     }
@@ -972,7 +1018,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                     }
                 }
                 syncBankSelectColor();
-                selectNamaBank.addEventListener('change', function () {
+                selectNamaBank.addEventListener('change', function() {
                     syncBankSelectColor();
                     if (selectNamaBank.value !== '') {
                         setFieldError(selectNamaBank, errMap.namaBank, '');
@@ -980,15 +1026,17 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                 });
             }
 
-            genderRadios.forEach(function (radio) {
-                radio.addEventListener('change', function () {
+            genderRadios.forEach(function(radio) {
+                radio.addEventListener('change', function() {
                     setFieldError(null, errMap.jenisKelamin, '');
                 });
             });
 
-            agreementCheckboxes.forEach(function (chk) {
-                chk.addEventListener('change', function () {
-                    if (agreementCheckboxes.every(function (box) { return box.checked; })) {
+            agreementCheckboxes.forEach(function(chk) {
+                chk.addEventListener('change', function() {
+                    if (agreementCheckboxes.every(function(box) {
+                            return box.checked;
+                        })) {
                         setFieldError(null, errMap.persetujuan, '');
                     }
                 });
@@ -1005,7 +1053,11 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                 const errorEl = config.errorEl;
 
                 if (!zone || !input || !previewImg || !titleEl || !metaEl || !btnRemove) {
-                    return { getFile: function () { return null; } };
+                    return {
+                        getFile: function() {
+                            return null;
+                        }
+                    };
                 }
 
                 let selectedFile = null;
@@ -1061,35 +1113,35 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                     setFieldError(zone, errorEl, '');
                 }
 
-                input.addEventListener('change', function () {
+                input.addEventListener('change', function() {
                     if (input.files && input.files[0]) {
                         handleSelectedFile(input.files[0]);
                     }
                 });
 
-                btnRemove.addEventListener('click', function (e) {
+                btnRemove.addEventListener('click', function(e) {
                     e.preventDefault();
                     e.stopPropagation();
                     resetZone();
                 });
 
-                ['dragenter', 'dragover'].forEach(function (evtName) {
-                    zone.addEventListener(evtName, function (e) {
+                ['dragenter', 'dragover'].forEach(function(evtName) {
+                    zone.addEventListener(evtName, function(e) {
                         e.preventDefault();
                         e.stopPropagation();
                         zone.classList.add('dropzone-active');
                     });
                 });
 
-                ['dragleave', 'drop'].forEach(function (evtName) {
-                    zone.addEventListener(evtName, function (e) {
+                ['dragleave', 'drop'].forEach(function(evtName) {
+                    zone.addEventListener(evtName, function(e) {
                         e.preventDefault();
                         e.stopPropagation();
                         zone.classList.remove('dropzone-active');
                     });
                 });
 
-                zone.addEventListener('drop', function (e) {
+                zone.addEventListener('drop', function(e) {
                     const files = e.dataTransfer && e.dataTransfer.files;
                     if (files && files[0]) {
                         handleSelectedFile(files[0]);
@@ -1097,7 +1149,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                 });
 
                 return {
-                    getFile: function () {
+                    getFile: function() {
                         return selectedFile;
                     },
                     zoneEl: zone,
@@ -1128,10 +1180,11 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
             });
 
             if (formVerifikasi) {
-                formVerifikasi.addEventListener('submit', function (e) {
+                formVerifikasi.addEventListener('submit', function(e) {
                     clearAllErrors();
 
                     let firstInvalidTarget = null;
+
                     function registerInvalid(scrollEl, focusEl) {
                         if (!firstInvalidTarget && (scrollEl || focusEl)) {
                             firstInvalidTarget = {
@@ -1141,6 +1194,12 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                         }
                     }
 
+                    const namaKtpVal = inputNamaKtp ? inputNamaKtp.value.trim() : '';
+                    if (!namaKtpVal) {
+                        setFieldError(inputNamaKtp, errMap.namaKtp, 'Nama lengkap sesuai KTP wajib diisi.');
+                        registerInvalid(inputNamaKtp);
+                    }
+
                     const nikVal = inputNik ? inputNik.value.trim() : '';
                     if (!/^\d{16}$/.test(nikVal)) {
                         setFieldError(inputNik, errMap.nik, 'NIK harus terdiri dari tepat 16 digit angka.');
@@ -1148,17 +1207,10 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                     }
 
                     const tglLahirVal = inputTanggalLahir ? inputTanggalLahir.value.trim() : '';
-                    if (!tglLahirVal) {
-                        setFieldError(inputTanggalLahir, errMap.tanggalLahir, 'Tanggal lahir wajib diisi.');
+                    const tglLahirErr = validateTanggalLahir(tglLahirVal);
+                    if (tglLahirErr) {
+                        setFieldError(inputTanggalLahir, errMap.tanggalLahir, tglLahirErr);
                         registerInvalid(inputTanggalLahir);
-                    } else {
-                        const tglLahirDate = new Date(tglLahirVal);
-                        const minAge = new Date();
-                        minAge.setFullYear(minAge.getFullYear() - 18);
-                        if (tglLahirDate > minAge) {
-                            setFieldError(inputTanggalLahir, errMap.tanggalLahir, 'Kamu harus berusia minimal 18 tahun untuk mendaftar sebagai penjual.');
-                            registerInvalid(inputTanggalLahir);
-                        }
                     }
 
                     const bankVal = selectNamaBank ? selectNamaBank.value.trim() : '';
@@ -1179,21 +1231,30 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                         registerInvalid(inputNomorRekening);
                     }
 
-                    const allAgreed = agreementCheckboxes.every(function (chk) { return chk.checked; });
+                    const allAgreed = agreementCheckboxes.every(function(chk) {
+                        return chk.checked;
+                    });
                     if (!allAgreed) {
                         setFieldError(null, errMap.persetujuan, 'Harap centang seluruh poin persetujuan sebelum mengirim verifikasi.');
-                        registerInvalid(agreementCheckboxes.find(function (chk) { return !chk.checked; }));
+                        registerInvalid(agreementCheckboxes.find(function(chk) {
+                            return !chk.checked;
+                        }));
                     }
 
                     if (firstInvalidTarget) {
                         e.preventDefault();
                         if (firstInvalidTarget.scrollEl && typeof firstInvalidTarget.scrollEl.scrollIntoView === 'function') {
-                            firstInvalidTarget.scrollEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            firstInvalidTarget.scrollEl.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'center'
+                            });
                         }
                         if (firstInvalidTarget.focusEl && typeof firstInvalidTarget.focusEl.focus === 'function') {
-                            firstInvalidTarget.focusEl.focus({ preventScroll: true });
+                            firstInvalidTarget.focusEl.focus({
+                                preventScroll: true
+                            });
                         }
-                        showToast('Lengkapi semua kolom wajib verifikasi (NIK, Rekening, dan Persetujuan).', 'error');
+                        showToast('Lengkapi semua kolom wajib verifikasi dengan benar (Nama KTP, NIK, Tanggal Lahir 18+, Rekening, dan Persetujuan).', 'error');
                         return;
                     }
 
@@ -1204,8 +1265,8 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                 });
             }
 
-            document.querySelectorAll('[data-demo-toast]').forEach(function (el) {
-                el.addEventListener('click', function () {
+            document.querySelectorAll('[data-demo-toast]').forEach(function(el) {
+                el.addEventListener('click', function() {
                     const msg = el.getAttribute('data-demo-toast');
                     if (msg) showToast(msg, 'info');
                 });
