@@ -119,7 +119,12 @@ if ($db instanceof PDO) {
                 $statusColor = 'text-[#C86A2B]';
                 $statusIcon = 'ph-clock';
 
-                if ($statusDb === 'counter_offer') {
+                if ($statusDb === 'pending') {
+                    $statusKey = 'menunggu_respons';
+                    $statusLabel = 'Menunggu Respons';
+                    $statusColor = 'text-[#C86A2B]';
+                    $statusIcon = 'ph-clock';
+                } elseif ($statusDb === 'counter_offer') {
                     $statusKey = 'penawaran_balik';
                     $statusLabel = 'Penawaran Balik';
                     $statusColor = 'text-[#C86A2B]';
@@ -139,6 +144,11 @@ if ($db instanceof PDO) {
                     $statusLabel = 'Kedaluwarsa';
                     $statusColor = 'text-gray-500';
                     $statusIcon = 'ph-clock';
+                } elseif ($statusDb === 'gagal') {
+                    $statusKey = 'ditolak';
+                    $statusLabel = 'Gagal';
+                    $statusColor = 'text-red-600';
+                    $statusIcon = 'ph-warning-circle';
                 }
 
                 $catSlug = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)$row['nama_kategori']), 0, 5) ?: 'ITEM');

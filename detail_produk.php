@@ -36,6 +36,158 @@ $sellerStats = [
 
 try {
     $db = getDbConnection();
+
+    // POST Handler: Ajukan Penawaran Harga (Negosiasi)
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'ajukan_nego') {
+        $postedToken = (string)($_POST['csrf_token'] ?? '');
+        $reqProdId   = isset($_POST['produk_id']) && is_numeric($_POST['produk_id']) ? (int)$_POST['produk_id'] : 0;
+        $nominal     = isset($_POST['nominal']) && is_numeric($_POST['nominal']) ? (int)$_POST['nominal'] : 0;
+        $qty         = isset($_POST['qty']) && is_numeric($_POST['qty']) ? max(1, (int)$_POST['qty']) : 1;
+        $userId      = (int)$currentUser['id'];
+        $redirectBack = 'detail_produk.php' . ($reqProdId > 0 ? '?id=' . $reqProdId : '');
+
+        if (!hash_equals($csrfCheckout, $postedToken)) {
+            $_SESSION['checkout_flash'] = ['message' => 'Sesi form tidak valid. Silakan muat ulang halaman.'];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        $stmtCheckProd = $db->prepare("
+            SELECT id, id_penjual, harga, stok, status_produk, bisa_nego
+            FROM produk
+            WHERE id = ?
+            LIMIT 1
+        ");
+        $stmtCheckProd->execute([$reqProdId]);
+        $prodRow = $stmtCheckProd->fetch();
+
+        if (!$prodRow) {
+            $_SESSION['checkout_flash'] = ['message' => 'Produk tidak ditemukan.'];
+            header('Location: search.php');
+            exit;
+        }
+        if ((int)$prodRow['id_penjual'] === $userId) {
+            $_SESSION['checkout_flash'] = ['message' => 'Anda tidak dapat menawar produk milik sendiri (BR-01).'];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+        if ((int)$prodRow['bisa_nego'] !== 1) {
+            $_SESSION['checkout_flash'] = ['message' => 'Produk ini tidak mengaktifkan fitur negosiasi.'];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+        if ((string)$prodRow['status_produk'] !== 'tersedia' || (int)$prodRow['stok'] <= 0) {
+            $_SESSION['checkout_flash'] = ['message' => 'Produk sedang tidak tersedia atau stok habis.'];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+        if ($qty > (int)$prodRow['stok']) {
+            $_SESSION['checkout_flash'] = ['message' => 'Jumlah unit melebihi sisa stok tersedia (' . (int)$prodRow['stok'] . ').'];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        $hargaAsliProd = (int)$prodRow['harga'];
+        $minWajar      = max(1000, (int)ceil($hargaAsliProd * 0.5));
+        if ($nominal < $minWajar || $nominal >= $hargaAsliProd) {
+            $_SESSION['checkout_flash'] = [
+                'message' => 'Nominal tawaran harus antara Rp ' . number_format($minWajar, 0, ',', '.') . ' hingga di bawah Rp ' . number_format($hargaAsliProd, 0, ',', '.') . '.'
+            ];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        // Cek sesi aktif (maks 1 sesi aktif per pembeli per produk)
+        $stmtActive = $db->prepare("
+            SELECT id
+            FROM negosiasi
+            WHERE id_pembeli = ? AND id_produk = ? AND status IN ('pending', 'counter_offer')
+            ORDER BY id DESC
+            LIMIT 1
+        ");
+        $stmtActive->execute([$userId, $reqProdId]);
+        $activeId = $stmtActive->fetchColumn();
+        if ($activeId) {
+            $_SESSION['nego_flash'] = ['message' => 'Kamu sudah memiliki sesi negosiasi aktif untuk produk ini.'];
+            header('Location: status_negosiasi.php?id=' . (int)$activeId);
+            exit;
+        }
+
+        // Cek batas harian (maks 3x per hari, status 'gagal' tidak memotong kuota)
+        $stmtDaily = $db->prepare("
+            SELECT COUNT(*)
+            FROM negosiasi
+            WHERE id_pembeli = ? AND id_produk = ? AND DATE(created_at) = CURDATE() AND status <> 'gagal'
+        ");
+        $stmtDaily->execute([$userId, $reqProdId]);
+        if ((int)$stmtDaily->fetchColumn() >= 3) {
+            $_SESSION['checkout_flash'] = ['message' => 'Batas maksimal 3x pengajuan negosiasi per hari untuk produk ini telah tercapai.'];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        // Cek cooldown 30 menit & kenaikan tawaran pasca 'ditolak'
+        $stmtRejected = $db->prepare("
+            SELECT n.updated_at,
+                   (
+                       SELECT rn.harga
+                       FROM riwayat_negosiasi rn
+                       WHERE rn.id_negosiasi = n.id AND rn.pengirim_tawaran = 'pembeli'
+                       ORDER BY rn.waktu DESC, rn.id DESC
+                       LIMIT 1
+                   ) AS last_buyer_offer
+            FROM negosiasi n
+            WHERE n.id_pembeli = ? AND n.id_produk = ? AND n.status = 'ditolak'
+            ORDER BY n.updated_at DESC, n.id DESC
+            LIMIT 1
+        ");
+        $stmtRejected->execute([$userId, $reqProdId]);
+        $rejectedRow = $stmtRejected->fetch();
+        if ($rejectedRow) {
+            $rejectedTs = strtotime((string)$rejectedRow['updated_at']);
+            if ($rejectedTs !== false && ($rejectedTs + 1800) > time()) {
+                $sisaMenit = max(1, (int)ceil((($rejectedTs + 1800) - time()) / 60));
+                $_SESSION['checkout_flash'] = ['message' => 'Penawaran sebelumnya baru ditolak. Tunggu ' . $sisaMenit . ' menit lagi sebelum menawar ulang.'];
+                header('Location: ' . $redirectBack);
+                exit;
+            }
+            $lastBuyerOffer = (int)($rejectedRow['last_buyer_offer'] ?? 0);
+            if ($lastBuyerOffer > 0 && $nominal <= $lastBuyerOffer) {
+                $_SESSION['checkout_flash'] = ['message' => 'Penawaran baru harus lebih tinggi dari tawaran terakhir yang ditolak (Rp ' . number_format($lastBuyerOffer, 0, ',', '.') . ').'];
+                header('Location: ' . $redirectBack);
+                exit;
+            }
+        }
+
+        $db->beginTransaction();
+        try {
+            $stmtInsertNego = $db->prepare("
+                INSERT INTO negosiasi (id_pembeli, id_produk, kuantitas, harga_deal, status, batas_waktu)
+                VALUES (?, ?, ?, NULL, 'pending', DATE_ADD(NOW(), INTERVAL 30 MINUTE))
+            ");
+            $stmtInsertNego->execute([$userId, $reqProdId, $qty]);
+            $newNegoId = (int)$db->lastInsertId();
+
+            $stmtInsertRiwayat = $db->prepare("
+                INSERT INTO riwayat_negosiasi (id_negosiasi, pengirim_tawaran, harga)
+                VALUES (?, 'pembeli', ?)
+            ");
+            $stmtInsertRiwayat->execute([$newNegoId, $nominal]);
+
+            $db->commit();
+            $_SESSION['nego_flash'] = ['message' => 'Penawaran harga berhasil dikirim ke penjual.'];
+            header('Location: status_negosiasi.php?id=' . $newNegoId);
+            exit;
+        } catch (Throwable $txErr) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $_SESSION['checkout_flash'] = ['message' => 'Gagal mengirim penawaran. Silakan coba lagi.'];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+    }
+
     $sqlBase = "
         SELECT p.*, k.nama_kategori, u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.is_verified AS penjual_verified
         FROM produk p
@@ -1102,14 +1254,18 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 Masukkan harga penawaranmu untuk unit <strong><?= htmlspecialchars($namaProduk) ?></strong>. Harga asli: <?= formatRupiah($hargaProduk) ?>.
             </p>
             <div>
+                <?php $minTawaran = max(1000, (int)ceil($hargaProduk * 0.5)); ?>
                 <label for="input-tawaran" class="block text-xs font-semibold text-gray-700 mb-1">Nominal Tawaran (Rp)</label>
                 <input
                     type="number"
                     id="input-tawaran"
                     placeholder="Contoh: <?= $defaultTawaran ?>"
-                    min="1000"
-                    max="<?= $hargaProduk ?>"
+                    min="<?= $minTawaran ?>"
+                    max="<?= max($minTawaran, $hargaProduk - 1) ?>"
                     class="w-full border border-gray-300 rounded-md p-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow" />
+                <p class="text-[11px] text-gray-500 mt-1">
+                    Minimal Rp <?= number_format($minTawaran, 0, ',', '.') ?> (50% harga) dan di bawah harga asli.
+                </p>
             </div>
             <p class="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-md p-2.5 leading-relaxed">
                 <strong>Catatan Penawaran:</strong> Pengajuan negosiasi tidak memotong stok barang. Pembeli lain tetap dapat membeli langsung atau mengajukan tawaran lain; tawaranmu otomatis gagal jika stok habis lebih dulu.
@@ -1416,14 +1572,38 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 submitTawaran.addEventListener('click', function() {
                     if (!inputTawaran) return;
                     const nominal = parseInt(inputTawaran.value, 10);
+                    const minHarga = parseInt(inputTawaran.getAttribute('min'), 10) || 1000;
                     const maxHarga = parseInt(inputTawaran.getAttribute('max'), 10);
-                    if (!nominal || nominal < 1000 || (maxHarga && nominal > maxHarga)) {
-                        alert('Masukkan nominal tawaran yang valid (maksimal Rp ' + maxHarga.toLocaleString('id-ID') + ').');
+                    if (!nominal || nominal < minHarga || (maxHarga && nominal > maxHarga)) {
+                        alert('Masukkan nominal tawaran yang valid (Rp ' + minHarga.toLocaleString('id-ID') + ' - Rp ' + maxHarga.toLocaleString('id-ID') + ').');
                         return;
                     }
+                    submitTawaran.disabled = true;
                     modalNego.close();
-                    inputTawaran.value = '';
-                    window.location.href = 'status_negosiasi.php?produk_id=<?= (int)$idProduk ?>&tawaran=' + encodeURIComponent(nominal);
+
+                    const form = document.createElement('form');
+                    form.method = 'POST';
+                    form.action = 'detail_produk.php?id=<?= (int)$idProduk ?>';
+                    form.className = 'hidden';
+
+                    const fields = {
+                        csrf_token: <?= json_encode($csrfCheckout, JSON_UNESCAPED_UNICODE) ?>,
+                        action: 'ajukan_nego',
+                        produk_id: '<?= (int)$idProduk ?>',
+                        nominal: String(nominal),
+                        qty: String(getSelectedQty())
+                    };
+
+                    Object.keys(fields).forEach(function(key) {
+                        const input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = key;
+                        input.value = fields[key];
+                        form.appendChild(input);
+                    });
+
+                    document.body.appendChild(form);
+                    form.submit();
                 });
             }
 

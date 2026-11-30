@@ -10,6 +10,17 @@ if (!isLoggedIn()) {
 $currentUser = getCurrentUser();
 $navActivePage = 'negosiasi';
 
+if (empty($_SESSION['csrf_nego'])) {
+    $_SESSION['csrf_nego'] = bin2hex(random_bytes(32));
+}
+$csrfNego = $_SESSION['csrf_nego'];
+
+$negoFlashMessage = '';
+if (!empty($_SESSION['nego_flash']) && is_array($_SESSION['nego_flash'])) {
+    $negoFlashMessage = trim((string)($_SESSION['nego_flash']['message'] ?? ''));
+    unset($_SESSION['nego_flash']);
+}
+
 $negoIdParam   = isset($_GET['id']) && is_numeric($_GET['id']) ? (int)$_GET['id'] : null;
 $produkIdParam = isset($_GET['produk_id']) && is_numeric($_GET['produk_id']) ? (int)$_GET['produk_id'] : null;
 $tawaranParam  = isset($_GET['tawaran']) && is_numeric($_GET['tawaran']) ? (int)$_GET['tawaran'] : null;
@@ -72,6 +83,144 @@ function ekstrakKota(?string $alamat): string
 
 try {
     $db = getDbConnection();
+
+    // POST Handler: Aksi Lanjutan Pembeli pada Negosiasi
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['ajukan_harga_baru', 'terima_tawaran', 'tolak_penawaran'], true)) {
+        $action      = (string)$_POST['action'];
+        $postedToken = (string)($_POST['csrf_token'] ?? '');
+        $reqNegoId   = isset($_POST['nego_id']) && is_numeric($_POST['nego_id']) ? (int)$_POST['nego_id'] : 0;
+        $userId      = (int)$currentUser['id'];
+        $redirectSelf = 'status_negosiasi.php' . ($reqNegoId > 0 ? '?id=' . $reqNegoId : '');
+
+        if (!hash_equals($csrfNego, $postedToken)) {
+            $_SESSION['nego_flash'] = ['message' => 'Sesi form tidak valid. Silakan muat ulang halaman.'];
+            header('Location: ' . $redirectSelf);
+            exit;
+        }
+
+        $stmtTarget = $db->prepare("
+            SELECT n.*, p.harga AS harga_asli, p.stok, p.status_produk, p.bisa_nego
+            FROM negosiasi n
+            JOIN produk p ON p.id = n.id_produk
+            WHERE n.id = ? AND n.id_pembeli = ?
+            LIMIT 1
+        ");
+        $stmtTarget->execute([$reqNegoId, $userId]);
+        $targetNego = $stmtTarget->fetch();
+
+        if (!$targetNego) {
+            $_SESSION['nego_flash'] = ['message' => 'Data negosiasi tidak ditemukan.'];
+            header('Location: nego_buyer.php');
+            exit;
+        }
+
+        $curStatus  = (string)$targetNego['status'];
+        $hargaAsliN = (int)$targetNego['harga_asli'];
+
+        if ($action === 'ajukan_harga_baru') {
+            $nominal = isset($_POST['nominal']) && is_numeric($_POST['nominal']) ? (int)$_POST['nominal'] : 0;
+            $minWajar = max(1000, (int)ceil($hargaAsliN * 0.5));
+            if ($curStatus !== 'counter_offer') {
+                $_SESSION['nego_flash'] = ['message' => 'Tawaran baru hanya dapat diajukan saat ada penawaran balik dari penjual.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+            if ($nominal < $minWajar || $nominal >= $hargaAsliN) {
+                $_SESSION['nego_flash'] = ['message' => 'Nominal tawaran harus antara Rp ' . number_format($minWajar, 0, ',', '.') . ' hingga di bawah Rp ' . number_format($hargaAsliN, 0, ',', '.') . '.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+
+            $db->beginTransaction();
+            try {
+                $stmtUpd = $db->prepare("
+                    UPDATE negosiasi
+                    SET status = 'pending', batas_waktu = DATE_ADD(NOW(), INTERVAL 30 MINUTE)
+                    WHERE id = ? AND id_pembeli = ?
+                ");
+                $stmtUpd->execute([$reqNegoId, $userId]);
+
+                $stmtInsRw = $db->prepare("
+                    INSERT INTO riwayat_negosiasi (id_negosiasi, pengirim_tawaran, harga)
+                    VALUES (?, 'pembeli', ?)
+                ");
+                $stmtInsRw->execute([$reqNegoId, $nominal]);
+
+                $db->commit();
+                $_SESSION['nego_flash'] = ['message' => 'Tawaran harga baru berhasil dikirim ke penjual.'];
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                $_SESSION['nego_flash'] = ['message' => 'Gagal mengirim tawaran baru. Silakan coba lagi.'];
+            }
+            header('Location: ' . $redirectSelf);
+            exit;
+        }
+
+        if ($action === 'terima_tawaran') {
+            $qtyN = max(1, (int)$targetNego['kuantitas']);
+            if ($curStatus !== 'counter_offer') {
+                $_SESSION['nego_flash'] = ['message' => 'Penawaran hanya dapat diterima saat status Penawaran Balik.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+            if ((string)$targetNego['status_produk'] !== 'tersedia' || (int)$targetNego['stok'] < $qtyN) {
+                $_SESSION['nego_flash'] = ['message' => 'Stok produk tidak mencukupi untuk melanjutkan negosiasi ini.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+
+            $stmtLastSeller = $db->prepare("
+                SELECT harga
+                FROM riwayat_negosiasi
+                WHERE id_negosiasi = ? AND pengirim_tawaran = 'penjual'
+                ORDER BY waktu DESC, id DESC
+                LIMIT 1
+            ");
+            $stmtLastSeller->execute([$reqNegoId]);
+            $sellerOffer = $stmtLastSeller->fetchColumn();
+            $hargaDeal = $sellerOffer !== false ? (int)$sellerOffer : (int)($targetNego['harga_deal'] ?? 0);
+
+            if ($hargaDeal <= 0) {
+                $_SESSION['nego_flash'] = ['message' => 'Nominal penawaran balik penjual tidak ditemukan.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+
+            $stmtAccept = $db->prepare("
+                UPDATE negosiasi
+                SET status = 'diterima', harga_deal = ?
+                WHERE id = ? AND id_pembeli = ?
+            ");
+            $stmtAccept->execute([$hargaDeal, $reqNegoId, $userId]);
+
+            $_SESSION['checkout_intent'] = [
+                'source'  => 'nego',
+                'nego_id' => $reqNegoId,
+            ];
+            header('Location: checkout.php');
+            exit;
+        }
+
+        if ($action === 'tolak_penawaran') {
+            if (!in_array($curStatus, ['pending', 'counter_offer'], true)) {
+                $_SESSION['nego_flash'] = ['message' => 'Sesi negosiasi ini sudah tidak aktif.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+            $stmtReject = $db->prepare("
+                UPDATE negosiasi
+                SET status = 'ditolak'
+                WHERE id = ? AND id_pembeli = ?
+            ");
+            $stmtReject->execute([$reqNegoId, $userId]);
+            $_SESSION['nego_flash'] = ['message' => 'Penawaran telah ditolak.'];
+            header('Location: ' . $redirectSelf);
+            exit;
+        }
+    }
+
     $sqlProdukBase = "
         SELECT p.*, k.nama_kategori,
                u.nama AS nama_penjual,
@@ -728,6 +877,42 @@ $penjual   = $negosiasi['penjual'];
                                 <i class="ph ph-magnifying-glass text-sm" aria-hidden="true"></i>
                                 Cari Produk Serupa
                             </a>
+                        <?php elseif ($statusKey === 'pending'): ?>
+                            <span class="bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold px-4 py-2.5 flex-1 inline-flex items-center justify-center gap-2">
+                                <i class="ph ph-clock text-sm" aria-hidden="true"></i>
+                                Menunggu Respons Penjual
+                            </span>
+                            <button type="button" id="btn-tolak-penawaran"
+                                class="bg-[#F00000] hover:bg-red-700 text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center transition active:scale-[0.99] cursor-pointer">
+                                Batalkan Penawaran
+                            </button>
+                        <?php elseif ($statusKey === 'diterima'): ?>
+                            <?php
+                            if (empty($_SESSION['csrf_checkout'])) {
+                                $_SESSION['csrf_checkout'] = bin2hex(random_bytes(32));
+                            }
+                            ?>
+                            <form method="POST" action="checkout.php" class="flex-1">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_checkout'], ENT_QUOTES, 'UTF-8') ?>" />
+                                <input type="hidden" name="action" value="init_checkout" />
+                                <input type="hidden" name="source" value="nego" />
+                                <input type="hidden" name="nego_id" value="<?= (int)($negoRow['id'] ?? 0) ?>" />
+                                <button type="submit"
+                                    class="w-full bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer">
+                                    <i class="ph ph-shopping-bag text-sm" aria-hidden="true"></i>
+                                    Lanjut ke Checkout (<?= formatRupiah((int)($negoRow['harga_deal'] ?? $penawaran['balik_penjual'])) ?>)
+                                </button>
+                            </form>
+                        <?php elseif (in_array($statusKey, ['ditolak', 'expired'], true)): ?>
+                            <a href="detail_produk.php?id=<?= (int)$produk['id'] ?>"
+                                class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                <i class="ph ph-tag text-sm" aria-hidden="true"></i>
+                                Ajukan Penawaran Baru
+                            </a>
+                            <a href="nego_buyer.php"
+                                class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                Kembali ke Daftar Nego
+                            </a>
                         <?php else: ?>
                             <button type="button" id="btn-ajukan-harga-baru"
                                 class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-4 py-2.5 inline-flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer">
@@ -1070,31 +1255,70 @@ $penjual   = $negosiasi['penjual'];
                 });
             });
 
+            function submitNegoAction(action, extraFields) {
+                const negoId = <?= (int)($negoRow['id'] ?? 0) ?>;
+                if (!negoId) {
+                    showToast('Sesi negosiasi belum tersimpan di database.');
+                    return;
+                }
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = 'status_negosiasi.php?id=' + negoId;
+                form.className = 'hidden';
+
+                const fields = Object.assign({
+                    csrf_token: <?= json_encode($csrfNego, JSON_UNESCAPED_UNICODE) ?>,
+                    action: action,
+                    nego_id: String(negoId)
+                }, extraFields || {});
+
+                Object.keys(fields).forEach(function(key) {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = key;
+                    input.value = fields[key];
+                    form.appendChild(input);
+                });
+
+                document.body.appendChild(form);
+                form.submit();
+            }
+
             if (submitHargaBaru && inputHargaBaru && modalHargaBaru) {
                 submitHargaBaru.addEventListener('click', function() {
                     const nominal = parseInt(inputHargaBaru.value, 10);
+                    const minHarga = Math.max(1000, Math.ceil(<?= (int)$hargaAsli ?> * 0.5));
                     const maxHarga = parseInt(inputHargaBaru.getAttribute('max'), 10);
-                    if (!nominal || nominal < 1000 || (maxHarga && nominal > maxHarga)) {
-                        alert('Masukkan nominal tawaran yang valid (maksimal Rp ' + maxHarga.toLocaleString('id-ID') + ').');
+                    if (!nominal || nominal < minHarga || (maxHarga && nominal >= <?= (int)$hargaAsli ?>)) {
+                        alert('Masukkan nominal tawaran yang valid (Rp ' + minHarga.toLocaleString('id-ID') + ' - Rp ' + (<?= (int)$hargaAsli ?> - 1).toLocaleString('id-ID') + ').');
                         return;
                     }
+                    submitHargaBaru.disabled = true;
                     modalHargaBaru.close();
-                    showToast('Simulasi UI: Tawaran baru Rp ' + nominal.toLocaleString('id-ID') + ' siap dikirim.');
-                    inputHargaBaru.value = '';
-                    if (inputCatatanBaru) inputCatatanBaru.value = '';
+                    submitNegoAction('ajukan_harga_baru', { nominal: String(nominal) });
                 });
             }
 
             if (btnTerima) {
                 btnTerima.addEventListener('click', function() {
-                    showToast('Simulasi UI: Penawaran diterima, mengarahkan ke halaman checkout.');
+                    btnTerima.disabled = true;
+                    submitNegoAction('terima_tawaran');
                 });
             }
 
             if (btnTolak) {
                 btnTolak.addEventListener('click', function() {
-                    showToast('Simulasi UI: Penawaran balik ditolak.');
+                    if (!confirm('Yakin ingin menolak/membatalkan penawaran ini?')) {
+                        return;
+                    }
+                    btnTolak.disabled = true;
+                    submitNegoAction('tolak_penawaran');
                 });
+            }
+
+            const initialNegoFlash = <?= json_encode($negoFlashMessage, JSON_UNESCAPED_UNICODE) ?>;
+            if (initialNegoFlash) {
+                showToast(initialNegoFlash);
             }
         })();
     </script>
