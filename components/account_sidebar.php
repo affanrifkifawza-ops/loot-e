@@ -28,7 +28,7 @@ $_sidebarMenuItems = [
     ['id' => 'negosiasi',  'label' => 'Negosiasi Saya',  'icon' => 'ph-chat-circle-text',  'href' => 'nego_buyer.php'],
     ['id' => 'barter',     'label' => 'Barter Saya',     'icon' => 'ph-arrows-left-right', 'href' => 'barter_buyer.php'],
     ['id' => 'toko',       'label' => 'Toko Saya',       'icon' => 'ph-storefront',        'href' => null, 'is_dropdown' => true],
-    ['id' => 'notifikasi', 'label' => 'Notifikasi',      'icon' => 'ph-bell',              'href' => null],
+    ['id' => 'notifikasi', 'label' => 'Notifikasi',      'icon' => 'ph-bell',              'href' => 'notifikasi_page.php'],
     ['id' => 'alamat',     'label' => 'Alamat',          'icon' => 'ph-map-pin',           'href' => 'alamat_user.php'],
     ['id' => 'keamanan',   'label' => 'Keamanan Akun',   'icon' => 'ph-shield-star',       'href' => 'keamanan_akun.php'],
 ];
