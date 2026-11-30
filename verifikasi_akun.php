@@ -115,6 +115,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $fieldErrors['nik'] = 'NIK harus terdiri dari tepat 16 digit angka.';
         }
 
+        $tglLahir = $formValues['tanggal_lahir'];
+        if ($tglLahir === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tglLahir)) {
+            $fieldErrors['tanggal_lahir'] = 'Tanggal lahir wajib diisi dengan format yang valid.';
+        } else {
+            $tglLahirDt = DateTime::createFromFormat('Y-m-d', $tglLahir);
+            $batasUmur  = new DateTime('-18 years');
+            if (!$tglLahirDt || $tglLahirDt > $batasUmur) {
+                $fieldErrors['tanggal_lahir'] = 'Kamu harus berusia minimal 18 tahun untuk mendaftar sebagai penjual.';
+            }
+        }
+
         if (!in_array($formValues['nama_bank'], $bankOptions, true)) {
             $fieldErrors['nama_bank'] = 'Pilih nama bank yang tersedia.';
         }
@@ -873,8 +884,10 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
 
             // Input Tanggal Lahir: tampilkan placeholder teks saat kosong, ganti ke date picker saat fokus/klik
             if (inputTanggalLahir) {
-                const todayIso = new Date().toISOString().split('T')[0];
-                inputTanggalLahir.setAttribute('max', todayIso);
+                const maxDate = new Date();
+                maxDate.setFullYear(maxDate.getFullYear() - 18);
+                const maxIso = maxDate.toISOString().split('T')[0];
+                inputTanggalLahir.setAttribute('max', maxIso);
 
                 function activateDateInput(openPicker) {
                     if (inputTanggalLahir.type !== 'date') {
@@ -1132,6 +1145,20 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                     if (!/^\d{16}$/.test(nikVal)) {
                         setFieldError(inputNik, errMap.nik, 'NIK harus terdiri dari tepat 16 digit angka.');
                         registerInvalid(inputNik);
+                    }
+
+                    const tglLahirVal = inputTanggalLahir ? inputTanggalLahir.value.trim() : '';
+                    if (!tglLahirVal) {
+                        setFieldError(inputTanggalLahir, errMap.tanggalLahir, 'Tanggal lahir wajib diisi.');
+                        registerInvalid(inputTanggalLahir);
+                    } else {
+                        const tglLahirDate = new Date(tglLahirVal);
+                        const minAge = new Date();
+                        minAge.setFullYear(minAge.getFullYear() - 18);
+                        if (tglLahirDate > minAge) {
+                            setFieldError(inputTanggalLahir, errMap.tanggalLahir, 'Kamu harus berusia minimal 18 tahun untuk mendaftar sebagai penjual.');
+                            registerInvalid(inputTanggalLahir);
+                        }
                     }
 
                     const bankVal = selectNamaBank ? selectNamaBank.value.trim() : '';
