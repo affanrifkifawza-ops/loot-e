@@ -14,7 +14,7 @@ $_isVerifiedUser  = isset($_sidebarUser['is_verified'])
 $_tokoSubmenuItems = [
     ['id' => 'toko_dashboard',  'label' => 'Dashboard',        'href' => 'dashboard_seller.php'],
     ['id' => 'toko_katalog',    'label' => 'Katalog',          'href' => 'katalog.php'],
-    ['id' => 'toko_nego',       'label' => 'Pengajuan Nego',   'href' => null],
+    ['id' => 'toko_nego',       'label' => 'Pengajuan Nego',   'href' => 'pengajuan_nego.php'],
     ['id' => 'toko_barter',     'label' => 'Pengajuan Barter', 'href' => null],
     ['id' => 'toko_pengiriman', 'label' => 'Pengiriman Saya',  'href' => null],
 ];
@@ -213,7 +213,7 @@ if (!$_isVerifiedUser) {
         toggleBtn.dataset.bound = '1';
 
         // Mainkan animasi turun sekali saat baru masuk ke area Toko Saya dari halaman lain
-        const tokoPages = ['dashboard_seller.php', 'katalog.php'];
+        const tokoPages = ['dashboard_seller.php', 'katalog.php', 'pengajuan_nego.php'];
         const cameFromToko = tokoPages.some(function(page) {
             return document.referrer.indexOf(page) !== -1;
         });
