@@ -109,7 +109,7 @@ if ($_navUser && function_exists('getDbConnection')) {
                     'title' => 'Negosiasi: ' . $_rowNego['nama_produk'],
                     'desc'  => $_desc,
                     'time'  => date('d M Y, H:i', strtotime($_rowNego['created_at'])) . ' WIB',
-                    'link'  => $_isBuyer ? ('status_negosiasi.php?id=' . (int)$_rowNego['id']) : ('detail_produk.php?id=' . (int)$_rowNego['id_produk']),
+                    'link'  => $_isBuyer ? ('status_negosiasi.php?id=' . (int)$_rowNego['id']) : 'pengajuan_nego.php',
                 ];
             }
         }

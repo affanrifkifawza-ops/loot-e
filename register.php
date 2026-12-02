@@ -3,7 +3,7 @@
 require_once "auth.php";
 
 $redirect = $_GET["redirect"] ?? $_POST["redirect"] ?? "index.php";
-$allowedRedirects = ["index.php", "categories.php", "search.php", "detail_produk.php", "cart.php", "notifikasi_page.php", "profile.php", "pesanan.php", "dashboard_seller.php", "katalog.php", "upload_produk.php", "verifikasi_akun.php", "alamat_user.php"];
+$allowedRedirects = ["index.php", "categories.php", "search.php", "detail_produk.php", "cart.php", "notifikasi_page.php", "profile.php", "pesanan.php", "nego_buyer.php", "barter_buyer.php", "status_negosiasi.php", "dashboard_seller.php", "katalog.php", "pengajuan_nego.php", "upload_produk.php", "verifikasi_akun.php", "alamat_user.php"];
 $redirectBase = parse_url($redirect, PHP_URL_PATH);
 if (!in_array($redirectBase, $allowedRedirects, true)) {
   $redirect = "index.php";

@@ -290,7 +290,7 @@ foreach ($stmtNego->fetchAll() as $row) {
         $isUnreadBuyer = !$isSeller && $status === 'counter_offer';
         $detailHref    = !$isSeller
             ? ('status_negosiasi.php?id=' . (int)$row['id'])
-            : ('detail_produk.php?id=' . (int)$row['id_produk']);
+            : 'pengajuan_nego.php';
 
         $notifications[] = [
             'id'             => 'nego-' . (int)$row['id'],
