@@ -201,6 +201,13 @@ if ($_navUser && empty($_navNotifUpdates)) {
             transition-duration: 0.01ms !important;
         }
     }
+#loote-floating-nav [data-nav-tip]:focus-visible{outline:2px solid #facc15;outline-offset:-2px}
+    #loote-floating-nav [data-nav-tip]:is(:hover,[aria-current="page"]){color:#facc15}
+    #loote-nav-tip{position:fixed;z-index:65;top:0;left:0;padding:5px 9px;border-radius:4px;background:#373737;color:#fffdfb;font:600 12px/1.4 "Plus Jakarta Sans",sans-serif;white-space:nowrap;opacity:0;visibility:hidden;pointer-events:none;transform:translate(-50%,-3px);transition:opacity .16s ease,transform .16s ease,visibility 0s .16s}
+    #loote-nav-tip[aria-hidden=false]{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto;transition-delay:0s}
+    #loote-nav-tip::before{content:"";position:absolute;bottom:100%;left:0;right:0;height:8px}
+    #loote-nav-tip::after{content:"";position:absolute;bottom:100%;left:50%;border:4px solid transparent;border-bottom-color:#373737;margin-left:-4px}
+    @media(prefers-reduced-motion:reduce){#loote-nav-tip{transition:none;transform:translateX(-50%)}}
 </style>
 
 <header class="sticky top-0 z-50 md:fixed md:top-3.5 md:left-0 md:right-0 md:flex md:justify-center md:px-4 md:pointer-events-none">
@@ -218,7 +225,7 @@ if ($_navUser && empty($_navNotifUpdates)) {
                 <!-- Search Bar (Desktop) -->
                 <form action="search.php" method="GET"
                     onsubmit="if(!this.q.value.trim()){ this.q.focus(); return false; }"
-                    class="hidden md:block relative flex-1 max-w-[390px] md:mx-auto">
+                    class="hidden md:block relative flex-1 max-w-[490px] md:mx-auto">
                     <label for="navbar-search-desktop" class="sr-only">Cari barang atau kategori</label>
                     <input type="text" id="navbar-search-desktop" name="q" required value="<?= $_navSearchValue ?>"
                         placeholder="Cari barang atau kategori..."
@@ -237,28 +244,29 @@ if ($_navUser && empty($_navNotifUpdates)) {
                         <div class="shrink-0" id="navbar-notif-wrapper">
                             <button type="button" id="navbar-notif-toggle"
                                 class="flex items-center justify-center w-10 h-10 md:w-9 md:h-9 rounded-full hover:bg-white/10 text-gray-300 hover:text-brand-yellow transition cursor-pointer shrink-0"
-                                title="Notifikasi" aria-label="Notifikasi" aria-expanded="false" aria-haspopup="true" aria-controls="navbar-notif-menu">
+                                data-nav-tip="Notifikasi" aria-label="Notifikasi" aria-expanded="false" aria-haspopup="true" aria-controls="navbar-notif-menu">
                                 <i class="ph ph-bell text-xl md:text-[19px]" aria-hidden="true"></i>
                             </button>
                         </div>
+                        <a href="pc-checker.php" aria-label="Anti-Bottleneck" data-nav-tip="Anti-Bottleneck" <?= ($navActivePage ?? '') === 'pc-checker' ? 'aria-current="page"' : '' ?>
+                            class="flex items-center justify-center w-10 h-10 md:w-9 md:h-9 shrink-0 transition rounded-full hover:bg-white/10 hover:text-brand-yellow <?= ($navActivePage ?? '') === 'pc-checker' ? 'text-brand-yellow' : 'text-gray-300' ?>">
+                            <i class="ph ph-cpu text-xl md:text-[19px]" aria-hidden="true"></i>
+                        </a>
                         <a href="cart.php"
                             class="flex items-center justify-center w-10 h-10 md:w-9 md:h-9 rounded-full hover:bg-white/10 <?= ($navActivePage ?? '') === 'cart' ? 'text-brand-yellow' : 'text-gray-300 hover:text-brand-yellow' ?> transition shrink-0"
-                            title="Keranjang" aria-label="Keranjang belanja">
+                            data-nav-tip="Keranjang" aria-label="Keranjang belanja">
                             <i class="ph ph-shopping-cart text-xl md:text-[19px]" aria-hidden="true"></i>
                         </a>
 
                         <!-- Trigger Dropdown Profil User -->
                         <div class="md:border-l md:border-gray-600/80 md:pl-2 md:ml-1 shrink-0" id="navbar-profile-wrapper">
-                            <button type="button" id="navbar-profile-toggle"
-                                class="flex items-center gap-2 rounded-full p-0.5 md:px-1.5 md:py-1 hover:bg-white/10 transition focus:outline-none cursor-pointer"
+                            <button type="button" id="navbar-profile-toggle" data-nav-tip="Profil Saya" aria-label="Profil Saya"
+                                class="flex items-center gap-1 text-gray-300 rounded-full p-0.5 md:px-1.5 md:py-1 hover:bg-white/10 transition focus:outline-none cursor-pointer"
                                 aria-expanded="false" aria-haspopup="true" aria-controls="navbar-profile-menu">
                                 <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shadow-sm shrink-0">
                                     <?= $_navInitials ?>
                                 </div>
-                                <span class="hidden lg:inline text-xs font-medium text-white leading-tight whitespace-nowrap max-w-[125px] truncate">
-                                    Halo, <?= $_navName ?>!
-                                </span>
-                                <i id="navbar-profile-caret" class="ph ph-caret-down hidden lg:inline text-xs text-gray-400 transition-transform duration-150" aria-hidden="true"></i>
+                                <i id="navbar-profile-caret" class="ph ph-caret-down text-xs text-current transition-transform duration-150" aria-hidden="true"></i>
                             </button>
                         </div>
                     <?php else: ?>
@@ -612,3 +620,6 @@ if ($_navUser && empty($_navNotifUpdates)) {
         syncNavOnScroll();
     })();
 </script>
+
+<span id="loote-nav-tip" role="tooltip" aria-hidden="true"></span>
+<script defer src="assets/nav-tooltip.js"></script>

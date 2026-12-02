@@ -1,0 +1,250 @@
+{
+  "ram-101": {
+    "model": "beast8",
+    "seller": "MemoryStore",
+    "condition": "Bekas",
+    "price": 250000,
+    "stock": 4,
+    "image": "assets/products/beast8.jpg"
+  },
+  "ram-102": {
+    "model": "beast8",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 325000,
+    "stock": 3,
+    "image": "assets/products/beast8.jpg"
+  },
+  "ram-103": {
+    "model": "veng16",
+    "seller": "TechParts Indonesia",
+    "condition": "Baru",
+    "price": 680000,
+    "stock": 3,
+    "image": "assets/ram.svg#lpx"
+  },
+  "ram-104": {
+    "model": "flare32",
+    "seller": "Prima Komputer",
+    "condition": "Baru",
+    "price": 1450000,
+    "stock": 2,
+    "image": "assets/ram.svg#flare"
+  },
+  "offer-r3600": {
+    "model": "r3600",
+    "seller": "Rakitan Jaya",
+    "condition": "Bekas",
+    "price": 950000,
+    "stock": 3,
+    "image": "assets/products/cpu-r3600.jpg"
+  },
+  "offer-r7600": {
+    "model": "r7600",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 2850000,
+    "stock": 3,
+    "image": "assets/products/cpu-r7600.jpg"
+  },
+  "offer-i33220": {
+    "model": "i33220",
+    "seller": "Rakitan Jaya",
+    "condition": "Bekas",
+    "price": 155000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-i510400f": {
+    "model": "i510400f",
+    "seller": "Rakitan Jaya",
+    "condition": "Bekas",
+    "price": 1100000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-i512400f": {
+    "model": "i512400f",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 1650000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-b550": {
+    "model": "b550",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 1600000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-h61": {
+    "model": "h61",
+    "seller": "Rakitan Jaya",
+    "condition": "Bekas",
+    "price": 385000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-h510": {
+    "model": "h510",
+    "seller": "Rakitan Jaya",
+    "condition": "Bekas",
+    "price": 850000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-b650": {
+    "model": "b650",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 2500000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-750ti": {
+    "model": "750ti",
+    "seller": "AskaTechStore",
+    "condition": "Bekas",
+    "price": 680000,
+    "stock": 3,
+    "image": "assets/products/750ti.jpg"
+  },
+  "offer-1050ti": {
+    "model": "1050ti",
+    "seller": "AskaTechStore",
+    "condition": "Bekas",
+    "price": 950000,
+    "stock": 3,
+    "image": "assets/products/1050ti.jpg"
+  },
+  "offer-rx580": {
+    "model": "rx580",
+    "seller": "AskaTechStore",
+    "condition": "Bekas",
+    "price": 1150000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-rtx4060": {
+    "model": "rtx4060",
+    "seller": "AskaTechStore",
+    "condition": "Baru",
+    "price": 4250000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-value8": {
+    "model": "value8",
+    "seller": "MemoryStore",
+    "condition": "Bekas",
+    "price": 150000,
+    "stock": 6,
+    "image": null
+  },
+  "offer-redux": {
+    "model": "redux",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 750000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-lf240": {
+    "model": "lf240",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 1200000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-cx550": {
+    "model": "cx550",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 750000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-rm750e": {
+    "model": "rm750e",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 1650000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-a400": {
+    "model": "a400",
+    "seller": "TechParts Indonesia",
+    "condition": "Baru",
+    "price": 300000,
+    "stock": 6,
+    "image": "assets/products/a400.jpg"
+  },
+  "offer-nv3": {
+    "model": "nv3",
+    "seller": "TechParts Indonesia",
+    "condition": "Baru",
+    "price": 850000,
+    "stock": 5,
+    "image": null
+  },
+  "offer-barracuda": {
+    "model": "barracuda",
+    "seller": "Prima Komputer",
+    "condition": "Bekas",
+    "price": null,
+    "stock": 2,
+    "image": null
+  },
+  "offer-4000d": {
+    "model": "4000d",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 1400000,
+    "stock": 3,
+    "image": "assets/products/4000d.jpg"
+  },
+  "offer-3000d": {
+    "model": "3000d",
+    "seller": "Rakitan Jaya",
+    "condition": "Baru",
+    "price": 1050000,
+    "stock": 3,
+    "image": null
+  },
+  "offer-b450": {
+    "model": "b450",
+    "seller": "Prima Komputer",
+    "condition": "Bekas",
+    "price": 990000,
+    "stock": 2,
+    "image": "assets/products/b450.jpg"
+  },
+  "offer-cx430": {
+    "model": "cx430",
+    "seller": "Prima Komputer",
+    "condition": "Bekas",
+    "price": 380000,
+    "stock": 2,
+    "image": "assets/products/cx430.jpg"
+  },
+  "offer-freezer13": {
+    "model": "freezer13",
+    "seller": "Prima Komputer",
+    "condition": "Bekas",
+    "price": 320000,
+    "stock": 2,
+    "image": "assets/products/freezer13.jpg"
+  },
+  "offer-veng-ddr3": {
+    "model": "veng-ddr3",
+    "seller": "Prima Komputer",
+    "condition": "Bekas",
+    "price": 340000,
+    "stock": 2,
+    "image": "assets/products/veng-ddr3.jpg"
+  }
+}
