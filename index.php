@@ -372,11 +372,11 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                                 Hindari salah beli atau performa tertahan. Cek keseimbangan komponen perangkat dan target penggunaanmu sebelum checkout atau barter.
                             </p>
                             <div class="mt-6 flex flex-wrap items-center gap-3">
-                                <button type="button" data-open-bottleneck
+                                <a href="pc-checker.php"
                                     class="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 bg-brand-yellow text-[#272727] text-xs sm:text-sm font-semibold hover:brightness-95 active:scale-[0.99] transition shadow-sm">
                                     <i class="ph ph-gauge text-base" aria-hidden="true"></i>
                                     <span>Cek Bottleneck Sekarang</span>
-                                </button>
+                                </a>
                             </div>
                         </div>
                     </div>
@@ -445,17 +445,17 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                             <span class="text-[11px] font-normal text-gray-300">Segera Hadir</span>
                         </div>
                         <h2 class="font-hd text-lg sm:text-[22px] font-bold text-white leading-snug">
-                            Anti-Bottleneck Checker: Cek Keseimbangan Setup
+                            Anti-Bottleneck: Cek Keseimbangan Setup
                         </h2>
                         <p class="text-xs sm:text-sm font-normal text-gray-300 mt-2 leading-relaxed">
                             Pastikan komponen yang kamu incar cocok dengan spesifikasi perangkatmu dan tidak saling menahan performa sebelum membeli, menawar, atau tukar tambah.
                         </p>
                         <div class="mt-5">
-                            <button type="button" data-open-bottleneck
+                            <a href="pc-checker.php"
                                 class="inline-flex items-center justify-center gap-2 min-h-[44px] bg-brand-yellow text-[#272727] px-5 py-2.5 rounded-md text-xs sm:text-sm font-semibold hover:brightness-95 active:scale-[0.99] transition shadow-sm">
                                 <i class="ph ph-gauge text-base" aria-hidden="true"></i>
                                 <span>Hitung Bottleneck</span>
-                            </button>
+                            </a>
                         </div>
                     </div>
                     <div class="parallax-item hidden sm:flex w-28 h-28 rounded-2xl bg-[#1D1D1D] border border-gray-700 flex-col items-center justify-center gap-1.5 shrink-0 text-center px-3" data-parallax-range="14">
@@ -878,15 +878,6 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
         <i class="ph-bold ph-arrow-up text-base" aria-hidden="true"></i>
     </button>
 
-    <!-- Toast Demo Fitur Anti-Bottleneck -->
-    <div id="loote-toast" role="status" aria-live="polite"
-        class="fixed bottom-6 left-6 z-50 hidden bg-[#272727] text-white border-l-4 border-brand-yellow px-4 py-3 rounded-md text-xs font-medium shadow-lg max-w-sm">
-        <div class="flex items-center gap-2">
-            <i class="ph ph-info text-brand-yellow text-base shrink-0" aria-hidden="true"></i>
-            <span id="loote-toast-text">Fitur Anti-Bottleneck Checker segera hadir.</span>
-        </div>
-    </div>
-
     <!-- Footer -->
     <?php require_once 'components/footer.php'; ?>
 
@@ -1260,28 +1251,6 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
 
                 renderExplorer(false);
             }
-
-            // 4. TOAST DEMO ANTI-BOTTLENECK CHECKER
-            // TODO: hubungkan tombol [data-open-bottleneck] ke fitur Anti-Bottleneck Checker saat sudah tersedia
-            const toastEl = document.getElementById('loote-toast');
-            const toastTextEl = document.getElementById('loote-toast-text');
-            let toastTimer = null;
-
-            function showDemoToast(message) {
-                if (!toastEl || !toastTextEl) return;
-                toastTextEl.textContent = message;
-                toastEl.classList.remove('hidden');
-                clearTimeout(toastTimer);
-                toastTimer = setTimeout(function() {
-                    toastEl.classList.add('hidden');
-                }, 3200);
-            }
-
-            document.addEventListener('click', function(e) {
-                if (e.target.closest('[data-open-bottleneck]')) {
-                    showDemoToast('Fitur Anti-Bottleneck Checker sedang dalam tahap pengembangan (Segera hadir).');
-                }
-            });
 
             // 5. SCROLL PARALLAX ENGINE (GPU translate3d)
             const parallaxBgs = Array.from(document.querySelectorAll('[data-parallax-bg]'));
