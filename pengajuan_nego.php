@@ -64,9 +64,18 @@ function formatTanggalPengajuanNego(?string $datetime): string
         return (string)$datetime;
     }
     static $bulan = [
-        1  => 'Jan', 2  => 'Feb', 3  => 'Mar', 4  => 'Apr',
-        5  => 'Mei', 6  => 'Jun', 7  => 'Jul', 8  => 'Agu',
-        9  => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        1  => 'Jan',
+        2  => 'Feb',
+        3  => 'Mar',
+        4  => 'Apr',
+        5  => 'Mei',
+        6  => 'Jun',
+        7  => 'Jul',
+        8  => 'Agu',
+        9  => 'Sep',
+        10 => 'Okt',
+        11 => 'Nov',
+        12 => 'Des',
     ];
     return date('j', $ts) . ' ' . ($bulan[(int)date('n', $ts)] ?? date('M', $ts)) . ' ' . date('Y, H:i', $ts) . ' WIB';
 }
@@ -557,6 +566,7 @@ $statusMetaMap = [
         }
 
         @media (prefers-reduced-motion: reduce) {
+
             *,
             #modal-tawar-balik[open],
             #modal-detail-nego[open] {
@@ -601,7 +611,7 @@ $statusMetaMap = [
                             role="tab"
                             data-nego-tab="<?= htmlspecialchars($tab['key'], ENT_QUOTES, 'UTF-8') ?>"
                             aria-selected="<?= $isActiveTab ? 'true' : 'false' ?>"
-                            class="nego-tab px-4 py-2 text-xs sm:text-[13px] rounded-[2px] border transition <?= $isActiveTab ? 'bg-brand-yellow text-[#272727] font-bold border-brand-yellow' : 'bg-white text-[#272727] font-medium border-[#D6D6D6] hover:bg-gray-50' ?>">
+                            class="nego-tab px-4 py-1.5 text-xs sm:text-[13px] rounded-[2px] border transition cursor-pointer <?= $isActiveTab ? 'bg-brand-yellow text-[#272727] font-semibold border-brand-yellow' : 'bg-white text-[#272727] font-medium border-gray-200/90 hover:bg-gray-50' ?>">
                             <?= htmlspecialchars($tab['label'], ENT_QUOTES, 'UTF-8') ?>
                         </button>
                     <?php endforeach; ?>
@@ -682,12 +692,13 @@ $statusMetaMap = [
                                             <!-- Informasi Produk & Meta Pembeli -->
                                             <div class="min-w-0 flex-1 py-0.5">
                                                 <!-- Badge Kondisi & Garansi -->
+                                                <?php $kondisiClasses = kondisiBadgeClasses($kondisi); ?>
                                                 <div class="flex flex-wrap items-center gap-1.5">
-                                                    <span class="inline-flex items-center px-2.5 py-1 rounded-[4px] bg-[#D8D8D8] text-[#272727] text-[10.5px] sm:text-[11px] font-semibold leading-none">
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight <?= htmlspecialchars($kondisiClasses, ENT_QUOTES, 'UTF-8') ?>">
                                                         <?= htmlspecialchars($kondisi, ENT_QUOTES, 'UTF-8') ?>
                                                     </span>
-                                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#373737] text-[#FFC914] text-[10.5px] sm:text-[11px] font-semibold leading-none">
-                                                        <i class="ph-fill ph-shield-check text-xs shrink-0" aria-hidden="true"></i>
+                                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#272727] text-brand-yellow border border-[#272727] text-[10px] font-semibold leading-tight">
+                                                        <i class="ph-fill ph-shield-check text-[11px] shrink-0" aria-hidden="true"></i>
                                                         <span><?= htmlspecialchars($garansi, ENT_QUOTES, 'UTF-8') ?></span>
                                                     </span>
                                                 </div>
@@ -964,9 +975,9 @@ $statusMetaMap = [
                 <div>
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div class="flex flex-wrap items-center gap-1.5">
-                            <span id="detail-nego-kondisi" class="inline-flex items-center px-2.5 py-1 rounded-[4px] bg-[#D8D8D8] text-[#272727] text-[11px] font-semibold leading-none"></span>
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#373737] text-[#FFC914] text-[11px] font-semibold leading-none">
-                                <i class="ph-fill ph-shield-check text-xs" aria-hidden="true"></i>
+                            <span id="detail-nego-kondisi" class="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight"></span>
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#272727] text-brand-yellow border border-[#272727] text-[10px] font-semibold leading-tight">
+                                <i class="ph-fill ph-shield-check text-[11px]" aria-hidden="true"></i>
                                 <span id="detail-nego-garansi"></span>
                             </span>
                         </div>
@@ -1038,7 +1049,7 @@ $statusMetaMap = [
     <?php require_once 'components/footer.php'; ?>
 
     <script>
-        (function () {
+        (function() {
             const PER_PAGE = 3;
             const cards = Array.from(document.querySelectorAll('[data-nego-card]'));
             const tabs = Array.from(document.querySelectorAll('[data-nego-tab]'));
@@ -1128,14 +1139,14 @@ $statusMetaMap = [
                 toast.classList.remove('hidden', 'border-brand-yellow', 'border-red-500');
                 toast.classList.add(type === 'error' ? 'border-red-500' : 'border-brand-yellow');
                 if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(function () {
+                toastTimer = setTimeout(function() {
                     toast.classList.add('hidden');
                 }, 4000);
             }
 
             function getFilteredCards() {
                 if (activeTab === 'semua') return cards;
-                return cards.filter(function (card) {
+                return cards.filter(function(card) {
                     return card.getAttribute('data-tab-group') === activeTab;
                 });
             }
@@ -1185,7 +1196,7 @@ $statusMetaMap = [
                 );
 
                 parts.push('<div class="flex items-center gap-1 sm:gap-2">');
-                pagesToShow.forEach(function (p) {
+                pagesToShow.forEach(function(p) {
                     if (p === '...') {
                         parts.push(
                             '<span class="w-6 sm:w-8 h-9 sm:h-10 text-[#373737] text-xs sm:text-sm font-bold flex items-center justify-center shrink-0">&hellip;</span>'
@@ -1229,7 +1240,7 @@ $statusMetaMap = [
                 const startIdx = (currentPage - 1) * PER_PAGE;
                 const visibleSet = new Set(matched.slice(startIdx, startIdx + PER_PAGE));
 
-                cards.forEach(function (card) {
+                cards.forEach(function(card) {
                     card.classList.toggle('hidden', !visibleSet.has(card));
                 });
 
@@ -1243,18 +1254,18 @@ $statusMetaMap = [
             function setActiveTab(tabKey) {
                 activeTab = tabKey;
                 currentPage = 1;
-                tabs.forEach(function (tab) {
+                tabs.forEach(function(tab) {
                     const isSelected = tab.getAttribute('data-nego-tab') === tabKey;
                     tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
                     tab.classList.toggle('bg-brand-yellow', isSelected);
                     tab.classList.toggle('border-brand-yellow', isSelected);
-                    tab.classList.toggle('font-bold', isSelected);
+                    tab.classList.toggle('font-semibold', isSelected);
                     tab.classList.toggle('bg-white', !isSelected);
-                    tab.classList.toggle('border-[#D6D6D6]', !isSelected);
+                    tab.classList.toggle('border-gray-200/90', !isSelected);
                     tab.classList.toggle('font-medium', !isSelected);
                     tab.classList.toggle('hover:bg-gray-50', !isSelected);
                 });
-                returnTabInputs.forEach(function (inp) {
+                returnTabInputs.forEach(function(inp) {
                     inp.value = tabKey;
                 });
                 render();
@@ -1278,9 +1289,9 @@ $statusMetaMap = [
                 const step = hargaAsli - penawaran >= 2000 ? 1000 : 1;
                 const minNominal = penawaran + step;
                 const mid = Math.round(((hargaAsli + penawaran) / 2) / 1000) * 1000;
-                const suggested = (existingTB > penawaran && existingTB <= hargaAsli)
-                    ? existingTB
-                    : Math.min(hargaAsli, Math.max(minNominal, mid));
+                const suggested = (existingTB > penawaran && existingTB <= hargaAsli) ?
+                    existingTB :
+                    Math.min(hargaAsli, Math.max(minNominal, mid));
 
                 if (inputNegoIdTB) inputNegoIdTB.value = negoId;
                 if (tbProdukNama) tbProdukNama.textContent = namaProduk;
@@ -1345,7 +1356,14 @@ $statusMetaMap = [
                 const meta = statusMeta[statusKey] || statusMeta.pending;
 
                 if (detailWaktu) detailWaktu.textContent = 'Diajukan pada ' + waktu;
-                if (detailKondisi) detailKondisi.textContent = kondisi;
+                if (detailKondisi) {
+                    const isBaru = kondisi.trim().toLowerCase() === 'baru';
+                    detailKondisi.textContent = kondisi;
+                    detailKondisi.className = 'inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight ' +
+                        (isBaru ?
+                            'bg-emerald-50 text-emerald-700 border border-emerald-200/70' :
+                            'bg-[#FFF8E1] text-[#92400E] border border-amber-200/70');
+                }
                 if (detailGaransi) detailGaransi.textContent = garansi;
                 if (detailProduk) detailProduk.textContent = namaProduk;
                 if (detailPembeli) {
@@ -1387,7 +1405,7 @@ $statusMetaMap = [
                     }
 
                     if (Array.isArray(riwayatArr) && riwayatArr.length > 0) {
-                        riwayatArr.forEach(function (rw) {
+                        riwayatArr.forEach(function(rw) {
                             const li = document.createElement('li');
                             li.className = 'flex items-center justify-between gap-2 text-xs';
 
@@ -1425,21 +1443,21 @@ $statusMetaMap = [
             }
 
             // Event: Klik Tab Filter
-            tabs.forEach(function (tab) {
-                tab.addEventListener('click', function () {
+            tabs.forEach(function(tab) {
+                tab.addEventListener('click', function() {
                     setActiveTab(tab.getAttribute('data-nego-tab') || 'semua');
                 });
             });
 
             if (resetFilterBtn) {
-                resetFilterBtn.addEventListener('click', function () {
+                resetFilterBtn.addEventListener('click', function() {
                     setActiveTab('semua');
                 });
             }
 
             // Event: Klik Pagination
             if (paginationNav) {
-                paginationNav.addEventListener('click', function (e) {
+                paginationNav.addEventListener('click', function(e) {
                     const btn = e.target.closest('button[data-page]');
                     if (!btn || btn.disabled) return;
                     const targetPage = parseInt(btn.getAttribute('data-page') || '1', 10);
@@ -1451,7 +1469,7 @@ $statusMetaMap = [
             }
 
             // Event: Tombol Tawar Balik & Lihat Detail pada Kartu
-            document.addEventListener('click', function (e) {
+            document.addEventListener('click', function(e) {
                 const actionBtn = e.target.closest('[data-action]');
                 if (!actionBtn || actionBtn.disabled) return;
 
@@ -1468,7 +1486,7 @@ $statusMetaMap = [
 
             // Validasi Client-side sebelum Submit Form Tawar Balik ke Backend PHP
             if (formTawarBalik) {
-                formTawarBalik.addEventListener('submit', function (e) {
+                formTawarBalik.addEventListener('submit', function(e) {
                     if (!activeCardEl || !inputNominalTB) {
                         e.preventDefault();
                         return;
@@ -1495,16 +1513,16 @@ $statusMetaMap = [
             }
 
             // Tutup Modal Tawar Balik & Detail (Tombol & Backdrop)
-            document.querySelectorAll('[data-close-tawar-balik]').forEach(function (btn) {
+            document.querySelectorAll('[data-close-tawar-balik]').forEach(function(btn) {
                 btn.addEventListener('click', closeTawarBalikModal);
             });
 
-            document.querySelectorAll('[data-close-detail-nego]').forEach(function (btn) {
+            document.querySelectorAll('[data-close-detail-nego]').forEach(function(btn) {
                 btn.addEventListener('click', closeDetailModal);
             });
 
             if (detailTriggerTB) {
-                detailTriggerTB.addEventListener('click', function () {
+                detailTriggerTB.addEventListener('click', function() {
                     const targetCard = activeCardEl;
                     closeDetailModal();
                     if (targetCard) openTawarBalikModal(targetCard);
@@ -1512,19 +1530,19 @@ $statusMetaMap = [
             }
 
             if (modalTawarBalik) {
-                modalTawarBalik.addEventListener('click', function (e) {
+                modalTawarBalik.addEventListener('click', function(e) {
                     if (e.target === modalTawarBalik) closeTawarBalikModal();
                 });
             }
 
             if (modalDetail) {
-                modalDetail.addEventListener('click', function (e) {
+                modalDetail.addEventListener('click', function(e) {
                     if (e.target === modalDetail) closeDetailModal();
                 });
             }
 
-            document.querySelectorAll('[data-demo-toast]').forEach(function (el) {
-                el.addEventListener('click', function () {
+            document.querySelectorAll('[data-demo-toast]').forEach(function(el) {
+                el.addEventListener('click', function() {
                     const msg = el.getAttribute('data-demo-toast');
                     if (msg) showToast(msg, 'info');
                 });
