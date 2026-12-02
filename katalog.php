@@ -650,9 +650,9 @@ $filterTabs = [
                             </button>
                         </div>
 
-                        <!-- Pagination Kanan Bawah -->
+                        <!-- Pagination Tengah Bawah (Sesuai Halaman Pencarian) -->
                         <nav id="katalog-pagination" aria-label="Navigasi halaman katalog"
-                            class="mt-5 flex items-center justify-end gap-1.5">
+                            class="flex items-center justify-center gap-1.5 sm:gap-3 mt-6 select-none">
                         </nav>
                     <?php else: ?>
                         <!-- Empty State Awal (Seller belum memiliki produk sama sekali) -->
@@ -734,43 +734,67 @@ $filterTabs = [
                 }
                 paginationNav.classList.remove('hidden');
 
-                const parts = [];
+                const pagesToShow = [];
+                if (totalPages <= 7) {
+                    for (let i = 1; i <= totalPages; i++) pagesToShow.push(i);
+                } else {
+                    pagesToShow.push(1);
+                    let start = Math.max(2, currentPage - 1);
+                    let end = Math.min(totalPages - 1, currentPage + 1);
+                    if (currentPage <= 3) {
+                        start = 2;
+                        end = 4;
+                    } else if (currentPage >= totalPages - 2) {
+                        start = totalPages - 3;
+                        end = totalPages - 1;
+                    }
+                    if (start > 2) pagesToShow.push('...');
+                    for (let i = start; i <= end; i++) pagesToShow.push(i);
+                    if (end < totalPages - 1) pagesToShow.push('...');
+                    pagesToShow.push(totalPages);
+                }
 
+                const parts = [];
                 const prevDisabled = currentPage <= 1;
                 parts.push(
                     '<button type="button" data-page="' + (currentPage - 1) + '"' +
-                    (prevDisabled ? ' disabled' : '') +
-                    ' aria-label="Halaman sebelumnya"' +
-                    ' class="w-8 h-8 rounded-[6px] flex items-center justify-center text-xs transition ' +
-                    (prevDisabled
-                        ? 'bg-white/50 text-gray-400 cursor-not-allowed'
-                        : 'bg-white/80 hover:bg-white text-gray-700 cursor-pointer') +
-                    '"><i class="ph ph-caret-left text-xs" aria-hidden="true"></i></button>'
+                    (prevDisabled ? ' disabled aria-disabled="true"' : '') +
+                    ' aria-label="Halaman Sebelumnya"' +
+                    ' class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl border-2 border-[#373737] bg-[#F5FAFE] flex items-center justify-center text-[#373737] transition shadow-2xs shrink-0 ' +
+                    (prevDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:bg-white active:scale-95 cursor-pointer') +
+                    '"><i class="ph-bold ph-caret-left text-sm sm:text-base" aria-hidden="true"></i></button>'
                 );
 
-                for (let p = 1; p <= totalPages; p++) {
-                    const isCurrent = p === currentPage;
-                    parts.push(
-                        '<button type="button" data-page="' + p + '"' +
-                        (isCurrent ? ' aria-current="page"' : '') +
-                        ' class="w-8 h-8 rounded-[6px] flex items-center justify-center text-xs transition cursor-pointer ' +
-                        (isCurrent
-                            ? 'bg-[#272727] text-white font-bold'
-                            : 'text-[#272727] hover:bg-white/80 font-medium') +
-                        '">' + p + '</button>'
-                    );
-                }
+                parts.push('<div class="flex items-center gap-1 sm:gap-2">');
+                pagesToShow.forEach(function (p) {
+                    if (p === '...') {
+                        parts.push(
+                            '<span class="w-6 sm:w-8 h-9 sm:h-10 text-[#373737] text-xs sm:text-sm font-bold flex items-center justify-center shrink-0">&hellip;</span>'
+                        );
+                    } else if (p === currentPage) {
+                        parts.push(
+                            '<button type="button" data-page="' + p + '" aria-current="page"' +
+                            ' class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#373737] text-[#F5FAFE] text-xs sm:text-sm font-bold flex items-center justify-center shadow-xs shrink-0">' +
+                            p + '</button>'
+                        );
+                    } else {
+                        parts.push(
+                            '<button type="button" data-page="' + p + '"' +
+                            ' class="w-7 h-7 sm:w-8 sm:h-8 text-[#373737] hover:text-black hover:bg-gray-100/60 rounded-full text-xs sm:text-sm font-bold flex items-center justify-center transition shrink-0 cursor-pointer">' +
+                            p + '</button>'
+                        );
+                    }
+                });
+                parts.push('</div>');
 
                 const nextDisabled = currentPage >= totalPages;
                 parts.push(
                     '<button type="button" data-page="' + (currentPage + 1) + '"' +
-                    (nextDisabled ? ' disabled' : '') +
-                    ' aria-label="Halaman berikutnya"' +
-                    ' class="w-8 h-8 rounded-[6px] flex items-center justify-center text-xs transition ' +
-                    (nextDisabled
-                        ? 'bg-white/50 text-gray-400 cursor-not-allowed'
-                        : 'bg-white/80 hover:bg-white text-gray-700 cursor-pointer') +
-                    '"><i class="ph ph-caret-right text-xs" aria-hidden="true"></i></button>'
+                    (nextDisabled ? ' disabled aria-disabled="true"' : '') +
+                    ' aria-label="Halaman Berikutnya"' +
+                    ' class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl border-2 border-[#373737] bg-[#F5FAFE] flex items-center justify-center text-[#373737] transition shadow-2xs shrink-0 ' +
+                    (nextDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:bg-white active:scale-95 cursor-pointer') +
+                    '"><i class="ph-bold ph-caret-right text-sm sm:text-base" aria-hidden="true"></i></button>'
                 );
 
                 paginationNav.innerHTML = parts.join('');
