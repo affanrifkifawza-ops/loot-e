@@ -77,6 +77,7 @@ if (!$_isVerifiedUser) {
     }
 
     @media (prefers-reduced-motion: reduce) {
+
         .sidebar-submenu,
         .sidebar-submenu-item,
         .sidebar-toko-caret {
@@ -205,7 +206,7 @@ if (!$_isVerifiedUser) {
 </aside>
 
 <script>
-    (function () {
+    (function() {
         const toggleBtn = document.getElementById('sidebar-toko-toggle');
         const submenu = document.getElementById('sidebar-toko-submenu');
         if (!toggleBtn || !submenu || toggleBtn.dataset.bound === '1') return;
@@ -213,7 +214,7 @@ if (!$_isVerifiedUser) {
 
         // Mainkan animasi turun sekali saat baru masuk ke area Toko Saya dari halaman lain
         const tokoPages = ['dashboard_seller.php', 'katalog.php'];
-        const cameFromToko = tokoPages.some(function (page) {
+        const cameFromToko = tokoPages.some(function(page) {
             return document.referrer.indexOf(page) !== -1;
         });
         const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -224,13 +225,13 @@ if (!$_isVerifiedUser) {
             toggleBtn.setAttribute('aria-expanded', 'false');
             void submenu.offsetHeight;
             submenu.style.transition = '';
-            requestAnimationFrame(function () {
+            requestAnimationFrame(function() {
                 submenu.setAttribute('data-open', 'true');
                 toggleBtn.setAttribute('aria-expanded', 'true');
             });
         }
 
-        toggleBtn.addEventListener('click', function () {
+        toggleBtn.addEventListener('click', function() {
             const isOpen = submenu.getAttribute('data-open') === 'true';
             const nextOpen = !isOpen;
             submenu.setAttribute('data-open', nextOpen ? 'true' : 'false');
