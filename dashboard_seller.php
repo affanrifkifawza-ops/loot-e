@@ -197,9 +197,18 @@ function buildSellerSalesPeriod(PDO $db, int $userId, string $key, string $label
     }
 
     $bulanShort = [
-        1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
-        5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
-        9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        1 => 'Jan',
+        2 => 'Feb',
+        3 => 'Mar',
+        4 => 'Apr',
+        5 => 'Mei',
+        6 => 'Jun',
+        7 => 'Jul',
+        8 => 'Agu',
+        9 => 'Sep',
+        10 => 'Okt',
+        11 => 'Nov',
+        12 => 'Des',
     ];
 
     $labels = [];
@@ -354,6 +363,23 @@ $defaultStatistik = $statistikPeriode['7d'];
             stroke-width: 3;
         }
 
+        @keyframes dashboardSectionIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .dashboard-section-reveal {
+            animation: dashboardSectionIn 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+            animation-delay: var(--section-delay, 0ms);
+        }
+
         .chart-guide-line {
             transition: opacity 150ms ease;
         }
@@ -394,18 +420,19 @@ $defaultStatistik = $statistikPeriode['7d'];
 
                     <!-- Section 1: Ringkasan Toko -->
                     <section aria-labelledby="heading-ringkasan-toko"
-                        class="bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
+                        style="--section-delay: 0ms;"
+                        class="dashboard-section-reveal bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
                         <h2 id="heading-ringkasan-toko" class="text-sm sm:text-[15px] font-bold text-[#272727] mb-3.5">
                             Ringkasan Toko
                         </h2>
                         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                             <?php foreach ($ringkasanToko as $item): ?>
-                                <div class="bg-[#F4F4F4] px-4 py-3.5 flex items-center gap-3.5">
-                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0">
+                                <div class="group bg-[#F4F4F4] hover:bg-[#ECECEC] hover:-translate-y-0.5 transition-all duration-150 px-4 py-3.5 flex items-center gap-3.5">
+                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
                                         <i class="ph <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?> text-[21px] text-[#FFC914]" aria-hidden="true"></i>
                                     </div>
                                     <div class="min-w-0">
-                                        <p class="text-[19px] font-extrabold text-[#272727] leading-tight">
+                                        <p data-kpi-countup class="text-[19px] font-extrabold text-[#272727] leading-tight">
                                             <?= htmlspecialchars($item['value'], ENT_QUOTES, 'UTF-8') ?>
                                         </p>
                                         <p class="text-[11px] font-medium text-[#52525B] mt-0.5 truncate">
@@ -419,7 +446,8 @@ $defaultStatistik = $statistikPeriode['7d'];
 
                     <!-- Section 2: Statistik Penjualan -->
                     <section aria-labelledby="heading-statistik-penjualan"
-                        class="bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
+                        style="--section-delay: 70ms;"
+                        class="dashboard-section-reveal bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
                         <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
                             <div>
                                 <h2 id="heading-statistik-penjualan" class="text-sm sm:text-[15px] font-bold text-[#272727]">
@@ -447,8 +475,8 @@ $defaultStatistik = $statistikPeriode['7d'];
                         <!-- 3 KPI Penjualan -->
                         <div id="sales-kpi-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-5">
                             <?php foreach ($defaultStatistik['kpis'] as $idx => $kpi): ?>
-                                <div class="bg-[#F4F4F4] px-4 py-3.5 flex items-center gap-3.5">
-                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0">
+                                <div class="group bg-[#F4F4F4] hover:bg-[#ECECEC] hover:-translate-y-0.5 transition-all duration-150 px-4 py-3.5 flex items-center gap-3.5">
+                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
                                         <i class="ph <?= htmlspecialchars($kpi['icon'], ENT_QUOTES, 'UTF-8') ?> text-[21px] text-[#FFC914]" aria-hidden="true"></i>
                                     </div>
                                     <div class="min-w-0">
@@ -487,18 +515,19 @@ $defaultStatistik = $statistikPeriode['7d'];
 
                     <!-- Section 3: Status Produk -->
                     <section aria-labelledby="heading-status-produk"
-                        class="bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
+                        style="--section-delay: 140ms;"
+                        class="dashboard-section-reveal bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
                         <h2 id="heading-status-produk" class="text-sm sm:text-[15px] font-bold text-[#272727] mb-3.5">
                             Status Produk
                         </h2>
                         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                             <?php foreach ($statusProduk as $item): ?>
-                                <div class="bg-[#F4F4F4] px-4 py-3.5 flex items-center gap-3.5">
-                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0">
+                                <div class="group bg-[#F4F4F4] hover:bg-[#ECECEC] hover:-translate-y-0.5 transition-all duration-150 px-4 py-3.5 flex items-center gap-3.5">
+                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
                                         <i class="ph <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?> text-[21px] text-[#FFC914]" aria-hidden="true"></i>
                                     </div>
                                     <div class="min-w-0">
-                                        <p class="text-[19px] font-extrabold text-[#272727] leading-tight">
+                                        <p data-kpi-countup class="text-[19px] font-extrabold text-[#272727] leading-tight">
                                             <?= htmlspecialchars($item['value'], ENT_QUOTES, 'UTF-8') ?>
                                         </p>
                                         <p class="text-[11px] font-medium text-[#52525B] mt-0.5 truncate">
@@ -512,18 +541,19 @@ $defaultStatistik = $statistikPeriode['7d'];
 
                     <!-- Section 4: Ringkasan Performa -->
                     <section aria-labelledby="heading-ringkasan-performa"
-                        class="bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
+                        style="--section-delay: 210ms;"
+                        class="dashboard-section-reveal bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-5 sm:p-6">
                         <h2 id="heading-ringkasan-performa" class="text-sm sm:text-[15px] font-bold text-[#272727] mb-3.5">
                             Ringkasan Performa
                         </h2>
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                             <?php foreach ($ringkasanPerforma as $item): ?>
-                                <div class="bg-[#F4F4F4] px-4 py-3.5 flex items-center gap-3.5">
-                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0">
+                                <div class="group bg-[#F4F4F4] hover:bg-[#ECECEC] hover:-translate-y-0.5 transition-all duration-150 px-4 py-3.5 flex items-center gap-3.5">
+                                    <div class="w-11 h-11 rounded-[4px] bg-[#272727] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
                                         <i class="ph <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?> text-[21px] text-[#FFC914]" aria-hidden="true"></i>
                                     </div>
                                     <div class="min-w-0">
-                                        <p class="text-[19px] font-extrabold text-[#272727] leading-tight">
+                                        <p data-kpi-countup class="text-[19px] font-extrabold text-[#272727] leading-tight">
                                             <?= htmlspecialchars($item['value'], ENT_QUOTES, 'UTF-8') ?>
                                         </p>
                                         <p class="text-[11px] font-medium text-[#52525B] mt-0.5 truncate">
@@ -587,39 +617,38 @@ $defaultStatistik = $statistikPeriode['7d'];
             function parseKpiValue(raw) {
                 const str = String(raw || '').trim();
                 const isRupiah = str.startsWith('Rp');
-                const numeric = parseInt(str.replace(/[^0-9]/g, ''), 10);
+                const isDecimal = !isRupiah && /^\d+\.\d+$/.test(str);
+                const numeric = isDecimal ?
+                    parseFloat(str) :
+                    parseInt(str.replace(/[^0-9]/g, ''), 10);
                 return {
                     isRupiah: isRupiah,
+                    isDecimal: isDecimal,
                     target: Number.isNaN(numeric) ? 0 : numeric,
                     raw: str
                 };
             }
 
-            function formatKpiNumber(num, isRupiah) {
+            function formatKpiNumber(num, isRupiah, isDecimal) {
+                if (isDecimal) {
+                    return num.toFixed(1);
+                }
                 const formatted = Math.round(num).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
                 return isRupiah ? 'Rp ' + formatted : formatted;
             }
 
-            function animateSalesKpis(kpis) {
-                if (kpiAnimationFrame) {
-                    cancelAnimationFrame(kpiAnimationFrame);
-                    kpiAnimationFrame = null;
+            function animateKpiElements(elementsWithTargets, frameSetter, frameGetter) {
+                const existingFrame = frameGetter ? frameGetter() : null;
+                if (existingFrame) {
+                    cancelAnimationFrame(existingFrame);
+                    frameSetter(null);
                 }
 
-                const items = kpis.map(function(kpi, idx) {
-                    const el = document.querySelector('[data-sales-kpi-value="' + idx + '"]');
-                    const parsed = parseKpiValue(kpi.value);
-                    return {
-                        el: el,
-                        isRupiah: parsed.isRupiah,
-                        target: parsed.target,
-                        raw: parsed.raw
-                    };
-                }).filter(function(item) {
+                const items = elementsWithTargets.filter(function(item) {
                     return item.el !== null;
                 });
 
-                if (prefersReducedMotion) {
+                if (prefersReducedMotion || items.length === 0) {
                     items.forEach(function(item) {
                         item.el.textContent = item.raw;
                     });
@@ -638,17 +667,63 @@ $defaultStatistik = $statistikPeriode['7d'];
                         if (progress >= 1) {
                             item.el.textContent = item.raw;
                         } else {
-                            item.el.textContent = formatKpiNumber(item.target * eased, item.isRupiah);
+                            item.el.textContent = formatKpiNumber(item.target * eased, item.isRupiah, item.isDecimal);
                         }
                     });
 
-                    if (progress < 1) {
-                        kpiAnimationFrame = requestAnimationFrame(tick);
+                    if (progress < 1 && frameSetter) {
+                        frameSetter(requestAnimationFrame(tick));
                     }
                 }
 
-                kpiAnimationFrame = requestAnimationFrame(tick);
+                const frameId = requestAnimationFrame(tick);
+                if (frameSetter) frameSetter(frameId);
             }
+
+            function animateSalesKpis(kpis) {
+                const items = kpis.map(function(kpi, idx) {
+                    const el = document.querySelector('[data-sales-kpi-value="' + idx + '"]');
+                    const parsed = parseKpiValue(kpi.value);
+                    return {
+                        el: el,
+                        isRupiah: parsed.isRupiah,
+                        isDecimal: parsed.isDecimal,
+                        target: parsed.target,
+                        raw: parsed.raw
+                    };
+                });
+
+                animateKpiElements(
+                    items,
+                    function(id) {
+                        kpiAnimationFrame = id;
+                    },
+                    function() {
+                        return kpiAnimationFrame;
+                    }
+                );
+            }
+
+            let staticKpiFrame = null;
+            const staticKpiItems = Array.prototype.slice.call(document.querySelectorAll('[data-kpi-countup]')).map(function(el) {
+                const parsed = parseKpiValue(el.textContent);
+                return {
+                    el: el,
+                    isRupiah: parsed.isRupiah,
+                    isDecimal: parsed.isDecimal,
+                    target: parsed.target,
+                    raw: parsed.raw
+                };
+            });
+            animateKpiElements(
+                staticKpiItems,
+                function(id) {
+                    staticKpiFrame = id;
+                },
+                function() {
+                    return staticKpiFrame;
+                }
+            );
 
             function renderSalesChart(periodKey) {
                 const data = salesPeriods[periodKey];
