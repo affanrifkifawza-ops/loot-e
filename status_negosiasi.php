@@ -234,7 +234,9 @@ try {
     // 1. Jika akses dengan ?id=<negosiasi.id>, muat negosiasi beserta produknya
     if ($negoIdParam !== null) {
         $stmtNego = $db->prepare("
-            SELECT n.*
+            SELECT n.*,
+                   TIMESTAMPDIFF(SECOND, NOW(), n.batas_waktu) AS sisa_batas_detik,
+                   TIMESTAMPDIFF(SECOND, n.updated_at, NOW()) AS elapsed_since_update_detik
             FROM negosiasi n
             WHERE n.id = ? AND (n.id_pembeli = ? OR ? = 'admin')
             LIMIT 1
@@ -257,7 +259,9 @@ try {
 
         if ($produkRow) {
             $stmtNego = $db->prepare("
-                SELECT n.*
+                SELECT n.*,
+                       TIMESTAMPDIFF(SECOND, NOW(), n.batas_waktu) AS sisa_batas_detik,
+                       TIMESTAMPDIFF(SECOND, n.updated_at, NOW()) AS elapsed_since_update_detik
                 FROM negosiasi n
                 WHERE n.id_produk = ? AND n.id_pembeli = ?
                 ORDER BY n.created_at DESC, n.id DESC
@@ -271,7 +275,9 @@ try {
     // 3. Fallback jika tanpa parameter: cari negosiasi terbaru user atau produk bisa_nego pertama
     if (!$produkRow && $negoIdParam === null && $produkIdParam === null) {
         $stmtLastNego = $db->prepare("
-            SELECT n.*
+            SELECT n.*,
+                   TIMESTAMPDIFF(SECOND, NOW(), n.batas_waktu) AS sisa_batas_detik,
+                   TIMESTAMPDIFF(SECOND, n.updated_at, NOW()) AS elapsed_since_update_detik
             FROM negosiasi n
             JOIN produk p ON n.id_produk = p.id
             WHERE n.id_pembeli = ? AND p.bisa_nego = 1
@@ -473,13 +479,31 @@ $statusMap = [
 ];
 $statusMeta = $statusMap[$statusKey] ?? $statusMap['counter_offer'];
 
-// Hitung countdown dari batas_waktu DB jika ada, atau default 30 menit (sesuai kolom batas_waktu)
-$countdownStr = '00:30:00';
-if ($negoRow && !empty($negoRow['batas_waktu'])) {
-    $sisaDetik = max(0, strtotime($negoRow['batas_waktu']) - time());
-    $h = str_pad((string)floor($sisaDetik / 3600), 2, '0', STR_PAD_LEFT);
-    $m = str_pad((string)floor(($sisaDetik % 3600) / 60), 2, '0', STR_PAD_LEFT);
-    $s = str_pad((string)($sisaDetik % 60), 2, '0', STR_PAD_LEFT);
+// Hitung countdown dari batas_waktu DB (untuk aktif) atau masa jeda 30 menit pasca 'ditolak'
+// Gunakan selisih waktu langsung dari MySQL (TIMESTAMPDIFF) agar bebas selisih timezone PHP vs MySQL
+$cooldownDetik = 0;
+if ($statusKey === 'ditolak' && $negoRow && isset($negoRow['elapsed_since_update_detik'])) {
+    $elapsedSec = max(0, (int)$negoRow['elapsed_since_update_detik']);
+    $cooldownDetik = min(1800, max(0, 1800 - $elapsedSec));
+}
+
+$countdownLabel = 'Berakhir dalam:';
+$countdownStr   = '00:00:00';
+if (in_array($statusKey, ['pending', 'counter_offer'], true)) {
+    if ($negoRow && isset($negoRow['sisa_batas_detik'])) {
+        $sisaDetik = max(0, (int)$negoRow['sisa_batas_detik']);
+        $h = str_pad((string)floor($sisaDetik / 3600), 2, '0', STR_PAD_LEFT);
+        $m = str_pad((string)floor(($sisaDetik % 3600) / 60), 2, '0', STR_PAD_LEFT);
+        $s = str_pad((string)($sisaDetik % 60), 2, '0', STR_PAD_LEFT);
+        $countdownStr = "{$h}:{$m}:{$s}";
+    } else {
+        $countdownStr = '00:30:00';
+    }
+} elseif ($statusKey === 'ditolak' && $cooldownDetik > 0) {
+    $countdownLabel = 'Dapat ajukan lagi dalam:';
+    $h = str_pad((string)floor($cooldownDetik / 3600), 2, '0', STR_PAD_LEFT);
+    $m = str_pad((string)floor(($cooldownDetik % 3600) / 60), 2, '0', STR_PAD_LEFT);
+    $s = str_pad((string)($cooldownDetik % 60), 2, '0', STR_PAD_LEFT);
     $countdownStr = "{$h}:{$m}:{$s}";
 }
 
@@ -822,7 +846,7 @@ $penjual   = $negosiasi['penjual'];
                             <?= htmlspecialchars($negosiasi['status_label']) ?>
                         </span>
                         <p class="text-[11px] text-gray-500">
-                            Berakhir dalam:
+                            <?= htmlspecialchars($countdownLabel) ?>
                             <span id="nego-countdown" class="font-bold text-red-600 tabular-nums"><?= htmlspecialchars($negosiasi['berakhir_dalam']) ?></span>
                         </p>
                     </div>
@@ -904,11 +928,20 @@ $penjual   = $negosiasi['penjual'];
                                 </button>
                             </form>
                         <?php elseif (in_array($statusKey, ['ditolak', 'expired'], true)): ?>
-                            <a href="detail_produk.php?id=<?= (int)$produk['id'] ?>"
-                                class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
-                                <i class="ph ph-tag text-sm" aria-hidden="true"></i>
-                                Ajukan Penawaran Baru
-                            </a>
+                            <?php if ($statusKey === 'ditolak' && $cooldownDetik > 0): ?>
+                                <button type="button" id="btn-nego-cooldown" disabled
+                                    data-reoffer-url="detail_produk.php?id=<?= (int)$produk['id'] ?>"
+                                    class="bg-gray-200 text-[#52525B] text-xs font-bold px-5 py-2.5 flex-1 inline-flex items-center justify-center gap-2 opacity-80 cursor-not-allowed">
+                                    <i class="ph ph-clock text-sm" aria-hidden="true"></i>
+                                    <span>Tunggu Masa Jeda (<span id="nego-cooldown-btn-timer" class="tabular-nums"><?= htmlspecialchars(substr($countdownStr, 3)) ?></span>)</span>
+                                </button>
+                            <?php else: ?>
+                                <a href="detail_produk.php?id=<?= (int)$produk['id'] ?>"
+                                    class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                    <i class="ph ph-tag text-sm" aria-hidden="true"></i>
+                                    Ajukan Penawaran Baru
+                                </a>
+                            <?php endif; ?>
                             <a href="nego_buyer.php"
                                 class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
                                 Kembali ke Daftar Nego
@@ -1206,18 +1239,35 @@ $penjual   = $negosiasi['penjual'];
     <script>
         (function() {
             const countdownEl = document.getElementById('nego-countdown');
+            const cooldownBtn = document.getElementById('btn-nego-cooldown');
+            const cooldownBtnTimer = document.getElementById('nego-cooldown-btn-timer');
             if (countdownEl) {
                 const parts = countdownEl.textContent.trim().split(':').map(Number);
                 if (parts.length === 3 && parts.every(function(n) { return !isNaN(n); })) {
                     let remaining = parts[0] * 3600 + parts[1] * 60 + parts[2];
-                    setInterval(function() {
-                        if (remaining <= 0) return;
-                        remaining -= 1;
-                        const h = String(Math.floor(remaining / 3600)).padStart(2, '0');
-                        const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
-                        const s = String(remaining % 60).padStart(2, '0');
-                        countdownEl.textContent = h + ':' + m + ':' + s;
-                    }, 1000);
+                    if (remaining > 0) {
+                        const timerHandle = setInterval(function() {
+                            if (remaining <= 0) {
+                                clearInterval(timerHandle);
+                                return;
+                            }
+                            remaining -= 1;
+                            const h = String(Math.floor(remaining / 3600)).padStart(2, '0');
+                            const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
+                            const s = String(remaining % 60).padStart(2, '0');
+                            countdownEl.textContent = h + ':' + m + ':' + s;
+                            if (cooldownBtnTimer) {
+                                cooldownBtnTimer.textContent = m + ':' + s;
+                            }
+                            if (remaining === 0 && cooldownBtn) {
+                                const link = document.createElement('a');
+                                link.href = cooldownBtn.getAttribute('data-reoffer-url') || 'nego_buyer.php';
+                                link.className = 'bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]';
+                                link.innerHTML = '<i class="ph ph-tag text-sm" aria-hidden="true"></i> Ajukan Penawaran Baru';
+                                cooldownBtn.replaceWith(link);
+                            }
+                        }, 1000);
+                    }
                 }
             }
 
