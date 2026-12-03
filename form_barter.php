@@ -237,10 +237,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             LIMIT 1
         ");
         $stmtActiveBarter->execute([$userId, $targetIdPost]);
-        if ($stmtActiveBarter->fetchColumn()) {
+        $existingActiveId = $stmtActiveBarter->fetchColumn();
+        if ($existingActiveId) {
             $db->rollBack();
-            header('Location: barter_buyer.php');
+            header('Location: status_barter.php?id=' . (int)$existingActiveId);
             exit;
+        }
+
+        // Cek cooldown 30 menit & aturan kenaikan tawaran pasca 'ditolak' (PRD Bagian 5)
+        // Hitung selisih waktu langsung di MySQL agar bebas perbedaan timezone PHP vs MySQL
+        $stmtRejected = $db->prepare("
+            SELECT TIMESTAMPDIFF(SECOND, b.updated_at, NOW()) AS elapsed_detik,
+                   b.id_produk_ditawarkan,
+                   (
+                       SELECT rb.tambah_dana
+                       FROM riwayat_barter rb
+                       WHERE rb.id_barter = b.id AND rb.pengirim_tawaran = 'pembeli'
+                       ORDER BY rb.waktu DESC, rb.id DESC
+                       LIMIT 1
+                   ) AS last_buyer_dana
+            FROM barter b
+            WHERE b.id_pembeli = ?
+              AND b.id_produk_diincar = ?
+              AND b.status = 'ditolak'
+            ORDER BY b.updated_at DESC, b.id DESC
+            LIMIT 1
+        ");
+        $stmtRejected->execute([$userId, $targetIdPost]);
+        $rejectedRow = $stmtRejected->fetch();
+        if ($rejectedRow) {
+            $elapsedSec = max(0, (int)($rejectedRow['elapsed_detik'] ?? 1800));
+            $sisaDetik  = min(1800, max(0, 1800 - $elapsedSec));
+            if ($sisaDetik > 0) {
+                $sisaMenit = max(1, min(30, (int)ceil($sisaDetik / 60)));
+                throw new RuntimeException('Pengajuan barter sebelumnya baru ditolak. Tunggu ' . $sisaMenit . ' menit lagi sebelum mengajukan barter ulang.');
+            }
+            $lastBuyerDana = (int)($rejectedRow['last_buyer_dana'] ?? 0);
+            if ((int)$rejectedRow['id_produk_ditawarkan'] === $offeredIdPost && $nominalTambahan <= $lastBuyerDana) {
+                throw new RuntimeException('Penawaran barter ulang dengan barang yang sama wajib menaikkan tambahan uang di atas Rp ' . number_format($lastBuyerDana, 0, ',', '.') . ', atau ganti dengan barang tukaran lain.');
+            }
         }
 
         // Simpan pengajuan barter baru (tanpa memotong stok sampai deal - BR-02)
@@ -266,7 +301,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $db->commit();
 
-        header('Location: barter_buyer.php');
+        $_SESSION['barter_flash'] = ['message' => 'Pengajuan barter berhasil dikirim ke penjual.'];
+        header('Location: status_barter.php?id=' . $barterId);
         exit;
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
@@ -421,6 +457,27 @@ $initialNominal = array_key_exists('nominal_tambahan', $oldInput)
 
 $defaultCatatan = isset($oldInput['catatan_penjual']) ? (string)$oldInput['catatan_penjual'] : '';
 $totalPenawaranAwal = $selectedEstimasi + ($initialTipe === 'tambah_uang' ? $initialNominal : 0);
+
+// Cek apakah pembeli sedang dalam masa jeda 30 menit pasca barter ditolak pada produk ini
+$cooldownBarterMenit = 0;
+$stmtCooldownInfo = $db->prepare("
+    SELECT TIMESTAMPDIFF(SECOND, updated_at, NOW()) AS elapsed_detik
+    FROM barter
+    WHERE id_pembeli = ?
+      AND id_produk_diincar = ?
+      AND status = 'ditolak'
+    ORDER BY updated_at DESC, id DESC
+    LIMIT 1
+");
+$stmtCooldownInfo->execute([$userId, $targetProduk['id']]);
+$elapsedCol = $stmtCooldownInfo->fetchColumn();
+if ($elapsedCol !== false) {
+    $elapsedSec = max(0, (int)$elapsedCol);
+    $sisaDetik  = min(1800, max(0, 1800 - $elapsedSec));
+    if ($sisaDetik > 0) {
+        $cooldownBarterMenit = max(1, min(30, (int)ceil($sisaDetik / 60)));
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="id" class="scroll-smooth">
@@ -552,6 +609,11 @@ $totalPenawaranAwal = $selectedEstimasi + ($initialTipe === 'tambah_uang' ? $ini
             <div role="alert" class="mb-5 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-sm text-xs sm:text-sm font-medium flex items-start gap-2.5">
                 <i class="ph-fill ph-warning-circle text-base shrink-0 mt-0.5" aria-hidden="true"></i>
                 <span><?= htmlspecialchars((string)$flash['message'], ENT_QUOTES, 'UTF-8') ?></span>
+            </div>
+        <?php elseif ($cooldownBarterMenit > 0): ?>
+            <div role="status" class="mb-5 bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 rounded-sm text-xs sm:text-sm font-medium flex items-start gap-2.5">
+                <i class="ph-fill ph-clock text-base shrink-0 mt-0.5" aria-hidden="true"></i>
+                <span>Pengajuan barter sebelumnya untuk produk ini baru ditolak. Tunggu <?= (int)$cooldownBarterMenit ?> menit lagi sebelum mengirim pengajuan barter baru.</span>
             </div>
         <?php endif; ?>
 
