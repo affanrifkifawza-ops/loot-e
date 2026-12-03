@@ -847,12 +847,12 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                         <?php endif; ?>
 
                         <?php if ($bisaBarter): ?>
-                            <button
-                                type="button"
+                            <a
+                                href="form_barter.php?id=<?= (int)$idProduk ?>"
                                 id="btn-barter"
-                                class="min-h-[44px] px-3 py-2.5 bg-white hover:bg-amber-50 text-amber-800 font-bold text-xs uppercase tracking-wide transition border border-amber-400 cursor-pointer">
+                                class="min-h-[44px] px-3 py-2.5 bg-white hover:bg-amber-50 text-amber-800 font-bold text-xs uppercase tracking-wide transition border border-amber-400 flex items-center justify-center cursor-pointer">
                                 Ajukan Barter
-                            </button>
+                            </a>
                         <?php endif; ?>
 
                         <button
@@ -1281,40 +1281,6 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
         </div>
     </dialog>
 
-    <!-- Dialog Modal: Ajukan Barter -->
-    <dialog id="modal-barter" class="p-6 bg-white rounded-xl border border-gray-300 shadow-2xl w-full max-w-md backdrop:bg-black/40">
-        <div class="space-y-4">
-            <div class="flex items-center justify-between border-b border-gray-200 pb-2">
-                <h3 class="text-base font-bold text-gray-900">Ajukan Barter Barang</h3>
-                <button type="button" class="close-dialog text-gray-500 hover:text-gray-900 p-1 font-bold text-lg cursor-pointer" aria-label="Tutup dialog">
-                    <i class="ph ph-x" aria-hidden="true"></i>
-                </button>
-            </div>
-            <p class="text-xs text-gray-600">
-                Tuliskan deskripsi barang elektronik milikmu yang ingin ditukar tambah dengan <strong><?= htmlspecialchars($namaProduk) ?></strong>.
-            </p>
-            <div>
-                <label for="input-barter-item" class="block text-xs font-semibold text-gray-700 mb-1">Barang yang Ditawarkan</label>
-                <textarea
-                    id="input-barter-item"
-                    rows="3"
-                    placeholder="Contoh: RAM Corsair Vengeance 2x8GB DDR4 + Tambah dana Rp 200rb"
-                    class="w-full border border-gray-300 rounded-md p-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow"></textarea>
-            </div>
-            <p class="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-md p-2.5 leading-relaxed">
-                <strong>Catatan Penawaran:</strong> Pengajuan barter tidak memotong stok barang hingga kesepakatan disetujui dan pesanan dibuat. Tawaran otomatis gagal jika salah satu produk habis terjual lebih dulu.
-            </p>
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" class="close-dialog px-4 py-2 border border-gray-300 rounded-md text-xs font-bold text-gray-700 hover:bg-gray-100 cursor-pointer">
-                    Batal
-                </button>
-                <button type="button" id="submit-barter" class="px-4 py-2 bg-brand-yellow rounded-md text-brand-dark text-xs font-bold hover:bg-yellow-400 cursor-pointer">
-                    Kirim Pengajuan
-                </button>
-            </div>
-        </div>
-    </dialog>
-
     <!-- Notifikasi Toast Interaktif -->
     <div id="toast-msg" class="fixed bottom-6 left-6 z-50 hidden bg-brand-dark text-white border-l-4 border-brand-yellow px-4 py-3 rounded-md text-xs font-medium shadow-lg max-w-sm" role="status" aria-live="polite">
         <div class="flex items-center gap-2">
@@ -1523,11 +1489,9 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 });
             }
 
-            // Logika Dialog Modal dan Tombol Nego / Barter
+            // Logika Dialog Modal dan Tombol Nego
             const modalNego = document.getElementById('modal-nego');
-            const modalBarter = document.getElementById('modal-barter');
             const btnNego = document.getElementById('btn-nego');
-            const btnBarter = document.getElementById('btn-barter');
             const closeDialogButtons = document.querySelectorAll('.close-dialog');
             const toast = document.getElementById('toast-msg');
             const toastText = document.getElementById('toast-text');
@@ -1547,23 +1511,14 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 });
             }
 
-            if (btnBarter && modalBarter) {
-                btnBarter.addEventListener('click', function() {
-                    modalBarter.showModal();
-                });
-            }
-
-            // Auto-open modal bila diakses melalui hash #nego atau #barter dari search.php
+            // Auto-open modal nego bila diakses melalui hash #nego dari search.php
             if (window.location.hash === '#nego' && btnNego && modalNego) {
                 modalNego.showModal();
-            } else if (window.location.hash === '#barter' && btnBarter && modalBarter) {
-                modalBarter.showModal();
             }
 
             closeDialogButtons.forEach(function(btn) {
                 btn.addEventListener('click', function() {
                     if (modalNego && modalNego.open) modalNego.close();
-                    if (modalBarter && modalBarter.open) modalBarter.close();
                 });
             });
 
@@ -1604,20 +1559,6 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
 
                     document.body.appendChild(form);
                     form.submit();
-                });
-            }
-
-            const submitBarter = document.getElementById('submit-barter');
-            if (submitBarter) {
-                submitBarter.addEventListener('click', function() {
-                    const inputBarter = document.getElementById('input-barter-item');
-                    if (inputBarter && inputBarter.value.trim()) {
-                        modalBarter.close();
-                        showToast('Pengajuan barter untuk ' + namaProduk + ' siap diproses.');
-                        inputBarter.value = '';
-                    } else {
-                        alert('Silakan jelaskan barang yang kamu tawarkan.');
-                    }
                 });
             }
 
