@@ -96,7 +96,17 @@ if ($db instanceof PDO) {
                        WHERE rb.id_barter = b.id
                        ORDER BY rb.waktu DESC, rb.id DESC
                        LIMIT 1
-                   ) AS tambah_dana_terakhir
+                   ) AS tambah_dana_terakhir,
+                   EXISTS (
+                       SELECT 1
+                       FROM pesanan ps
+                       JOIN detail_pesanan dp ON dp.id_pesanan = ps.id
+                       WHERE ps.id_pembeli = b.id_pembeli
+                         AND dp.id_produk = b.id_produk_diincar
+                         AND ps.tipe_transaksi = 'hasil_barter'
+                         AND ps.status_pesanan <> 'dibatalkan'
+                         AND ps.created_at >= b.created_at
+                   ) AS sudah_checkout
             FROM barter b
             JOIN produk p_incar ON b.id_produk_diincar = p_incar.id
             JOIN kategori k_incar ON p_incar.id_kategori = k_incar.id
@@ -122,10 +132,17 @@ if ($db instanceof PDO) {
                     $statusColor = 'text-[#C86A2B]';
                     $statusIcon = 'ph-arrow-u-up-left';
                 } elseif ($statusDb === 'diterima') {
-                    $statusKey = 'diterima';
-                    $statusLabel = 'Diterima';
-                    $statusColor = 'text-[#16A34A]';
-                    $statusIcon = null;
+                    if (!empty($row['sudah_checkout'])) {
+                        $statusKey = 'selesai';
+                        $statusLabel = 'Selesai';
+                        $statusColor = 'text-[#16A34A]';
+                        $statusIcon = 'ph-check-circle';
+                    } else {
+                        $statusKey = 'diterima';
+                        $statusLabel = 'Diterima';
+                        $statusColor = 'text-[#16A34A]';
+                        $statusIcon = null;
+                    }
                 } elseif ($statusDb === 'ditolak') {
                     $statusKey = 'ditolak';
                     $statusLabel = 'Ditolak';
@@ -136,6 +153,11 @@ if ($db instanceof PDO) {
                     $statusLabel = 'Kedaluwarsa';
                     $statusColor = 'text-gray-500';
                     $statusIcon = 'ph-clock';
+                } elseif ($statusDb === 'gagal') {
+                    $statusKey = 'ditolak';
+                    $statusLabel = 'Gagal';
+                    $statusColor = 'text-red-600';
+                    $statusIcon = 'ph-warning-circle';
                 }
 
                 $catSlug = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)$row['nama_kategori_diincar']), 0, 5) ?: 'ITEM');
@@ -154,6 +176,7 @@ if ($db instanceof PDO) {
                 $barterItems[] = [
                     'id'                 => (int)$row['id'],
                     'code'               => $code,
+                    'detail_url'         => 'status_barter.php?id=' . (int)$row['id'],
                     'timestamp'          => $ts,
                     'nominal_harga'      => $lastOfferNominal,
                     'waktu'              => formatTanggalBarter((string)$row['created_at']),
@@ -163,8 +186,9 @@ if ($db instanceof PDO) {
                     'status_color'       => $statusColor,
                     'status_icon'        => $statusIcon,
                     'nama_produk'        => (string)$row['nama_produk_diincar'],
+                    'nama_kategori'      => (string)$row['nama_kategori_diincar'],
                     'kondisi'            => $kondisi,
-                    'kondisi_badge_bg'   => $isBaru ? 'bg-brand-yellow text-[#272727]' : 'bg-[#272727] text-white',
+                    'kondisi_classes'    => kondisiBadgeClasses($kondisi),
                     'tipe_arah'          => 'keluar',
                     'subteks'            => 'Kamu mengajukan barter',
                     'subteks_icon'       => 'ph-user',
@@ -235,16 +259,55 @@ $filterTabs = [
         a:focus-visible,
         button:focus-visible,
         input:focus-visible,
-        select:focus-visible {
+        select:focus-visible,
+        .barter-card:focus-visible {
             outline: 2px solid var(--brand-yellow);
             outline-offset: 2px;
         }
 
+        .barter-card {
+            position: relative;
+            cursor: pointer;
+            transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 200ms ease-out,
+                border-color 200ms ease-out;
+        }
+
+        .barter-card::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: var(--brand-yellow);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+            pointer-events: none;
+        }
+
+        .barter-card:hover {
+            transform: translateY(-2px);
+            border-color: #D1D5DB;
+            box-shadow: 0 10px 22px -10px rgba(39, 39, 39, 0.12);
+        }
+
+        .barter-card:hover::before {
+            transform: scaleX(1);
+        }
+
         @media (prefers-reduced-motion: reduce) {
-            * {
+            *,
+            .barter-card,
+            .barter-card::before {
                 scroll-behavior: auto !important;
                 transition-duration: 0.01ms !important;
                 animation-duration: 0.01ms !important;
+            }
+
+            .barter-card:hover {
+                transform: none;
             }
         }
     </style>
@@ -359,7 +422,14 @@ $filterTabs = [
                         </div>
                     <?php else: ?>
                         <?php foreach ($barterItems as $item): ?>
+                            <?php
+                            $catIcon = kategoriIcon($item['nama_kategori'] ?? '');
+                            $detailHref = htmlspecialchars($item['detail_url'], ENT_QUOTES, 'UTF-8');
+                            ?>
                             <article class="barter-card bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                                tabindex="0"
+                                title="Klik kartu untuk melihat detail barter <?= htmlspecialchars($item['code'], ENT_QUOTES, 'UTF-8') ?>"
+                                data-detail-url="<?= $detailHref ?>"
                                 data-status="<?= htmlspecialchars($item['status_key'], ENT_QUOTES, 'UTF-8') ?>"
                                 data-timestamp="<?= (int)$item['timestamp'] ?>"
                                 data-price="<?= (int)$item['nominal_harga'] ?>"
@@ -406,26 +476,34 @@ $filterTabs = [
                                 <!-- Body Kartu: Gambar, Info Produk, Penawaran Terakhir, Tombol Aksi -->
                                 <div class="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                                     <div class="flex items-start gap-4 min-w-0 flex-1">
-                                        <!-- Foto Produk / Placeholder Box -->
-                                        <div class="w-16 h-16 sm:w-[72px] sm:h-[72px] bg-[#F4F4F4] border border-gray-200/60 rounded-[2px] shrink-0 overflow-hidden flex items-center justify-center">
+                                        <!-- Thumbnail Produk -->
+                                        <a href="<?= $detailHref ?>"
+                                            aria-label="Lihat detail <?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>"
+                                            class="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 bg-[#F7F7F8] border border-gray-200/80 rounded-[2px] flex flex-col items-center justify-center p-1.5 overflow-hidden hover:border-gray-300 transition">
                                             <?php if (!empty($item['foto']) && file_exists($item['foto'])): ?>
                                                 <img src="<?= htmlspecialchars($item['foto'], ENT_QUOTES, 'UTF-8') ?>"
                                                     alt="<?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>"
-                                                    class="w-full h-full object-cover" />
+                                                    width="72" height="72"
+                                                    class="w-full h-full object-contain" />
                                             <?php else: ?>
-                                                <div class="w-full h-full bg-[#EFEFEF]"></div>
+                                                <i class="ph <?= htmlspecialchars($catIcon, ENT_QUOTES, 'UTF-8') ?> text-2xl text-gray-600" aria-hidden="true"></i>
+                                                <span class="text-[9px] font-semibold text-gray-500 uppercase tracking-wide mt-0.5 leading-none truncate max-w-full">
+                                                    <?= htmlspecialchars($item['nama_kategori'] ?? '', ENT_QUOTES, 'UTF-8') ?>
+                                                </span>
                                             <?php endif; ?>
-                                        </div>
+                                        </a>
 
                                         <!-- Detail Produk & Status Pengajuan -->
                                         <div class="min-w-0 flex-1">
                                             <div>
-                                                <span class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-[3px] leading-tight <?= htmlspecialchars($item['kondisi_badge_bg'], ENT_QUOTES, 'UTF-8') ?>">
+                                                <span class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-[3px] leading-tight <?= htmlspecialchars($item['kondisi_classes'], ENT_QUOTES, 'UTF-8') ?>">
                                                     <?= htmlspecialchars($item['kondisi'], ENT_QUOTES, 'UTF-8') ?>
                                                 </span>
                                             </div>
                                             <h3 class="mt-1 text-sm font-bold text-[#272727] leading-snug truncate">
-                                                <?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>
+                                                <a href="<?= $detailHref ?>" class="hover:underline">
+                                                    <?= htmlspecialchars($item['nama_produk'], ENT_QUOTES, 'UTF-8') ?>
+                                                </a>
                                             </h3>
                                             <div class="flex items-center gap-1.5 text-xs text-gray-500 mt-1">
                                                 <i class="ph <?= htmlspecialchars($item['subteks_icon'], ENT_QUOTES, 'UTF-8') ?> text-gray-400 text-xs shrink-0" aria-hidden="true"></i>
@@ -438,20 +516,20 @@ $filterTabs = [
                                         </div>
                                     </div>
 
-                                    <!-- Kolom Harga Penawaran Terakhir & Tombol Lihat Detail (Demo Toast) -->
-                                    <div class="flex items-center justify-between md:justify-end gap-6 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-100">
+                                    <!-- Kolom Harga Penawaran Terakhir & Tombol Lihat Detail -->
+                                    <div class="flex items-center justify-between md:justify-end gap-5 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-100">
                                         <div class="text-left md:text-right">
                                             <p class="text-xs text-gray-500">Penawaran Terakhir</p>
                                             <p class="text-base font-extrabold text-[#272727] tabular-nums mt-0.5">
                                                 <?= htmlspecialchars($item['penawaran_terakhir'], ENT_QUOTES, 'UTF-8') ?>
                                             </p>
                                         </div>
-                                        <button type="button"
-                                            data-demo-toast="Halaman detail barter belum tersedia saat ini (halaman ajukan barter belum ada)."
+                                        <span aria-hidden="true" class="hidden md:block h-9 w-px bg-gray-200"></span>
+                                        <a href="<?= $detailHref ?>"
                                             class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition shrink-0 cursor-pointer">
                                             <i class="ph ph-file-text text-sm font-bold" aria-hidden="true"></i>
                                             <span>Lihat Detail</span>
-                                        </button>
+                                        </a>
                                     </div>
                                 </div>
                             </article>
@@ -647,6 +725,28 @@ $filterTabs = [
                     const msg = this.getAttribute('data-demo-toast') || 'Fitur belum tersedia.';
                     showToast(msg);
                 });
+            });
+
+            // Klik area kartu (bukan tombol/tautan di dalamnya) -> Buka Detail Barter
+            document.addEventListener('click', function(e) {
+                const card = e.target.closest('.barter-card');
+                if (card && !e.target.closest('a, button, form, input, select, label')) {
+                    const url = card.dataset.detailUrl || '';
+                    if (url) {
+                        window.location.href = url;
+                    }
+                }
+            });
+
+            // Keyboard Enter / Space pada kartu fokus
+            document.addEventListener('keydown', function(e) {
+                if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('barter-card')) {
+                    e.preventDefault();
+                    const url = e.target.dataset.detailUrl || '';
+                    if (url) {
+                        window.location.href = url;
+                    }
+                }
             });
         })();
     </script>
