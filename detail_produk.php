@@ -127,8 +127,9 @@ try {
         }
 
         // Cek cooldown 30 menit & kenaikan tawaran pasca 'ditolak'
+        // Hitung selisih waktu langsung di MySQL agar bebas perbedaan timezone PHP vs MySQL
         $stmtRejected = $db->prepare("
-            SELECT n.updated_at,
+            SELECT TIMESTAMPDIFF(SECOND, n.updated_at, NOW()) AS elapsed_detik,
                    (
                        SELECT rn.harga
                        FROM riwayat_negosiasi rn
@@ -144,9 +145,10 @@ try {
         $stmtRejected->execute([$userId, $reqProdId]);
         $rejectedRow = $stmtRejected->fetch();
         if ($rejectedRow) {
-            $rejectedTs = strtotime((string)$rejectedRow['updated_at']);
-            if ($rejectedTs !== false && ($rejectedTs + 1800) > time()) {
-                $sisaMenit = max(1, (int)ceil((($rejectedTs + 1800) - time()) / 60));
+            $elapsedSec = max(0, (int)($rejectedRow['elapsed_detik'] ?? 1800));
+            $sisaDetik  = min(1800, max(0, 1800 - $elapsedSec));
+            if ($sisaDetik > 0) {
+                $sisaMenit = max(1, min(30, (int)ceil($sisaDetik / 60)));
                 $_SESSION['checkout_flash'] = ['message' => 'Penawaran sebelumnya baru ditolak. Tunggu ' . $sisaMenit . ' menit lagi sebelum menawar ulang.'];
                 header('Location: ' . $redirectBack);
                 exit;
