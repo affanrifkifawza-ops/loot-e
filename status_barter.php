@@ -97,22 +97,6 @@ function ekstrakKotaBarter(?string $alamat): string
     return $kota !== '' ? $kota : 'Indonesia';
 }
 
-function ekstrakGaransiStatusBarter(?string $rawDeskripsi, string $kondisi): string
-{
-    $parsed = parseDeskripsiProduk($rawDeskripsi);
-    if (!empty($parsed['spesifikasi']) && is_array($parsed['spesifikasi'])) {
-        foreach ($parsed['spesifikasi'] as $spec) {
-            $label = strtolower(trim((string)($spec['label'] ?? '')));
-            $nilai = trim((string)($spec['nilai'] ?? ''));
-            if ($nilai !== '' && str_contains($label, 'garansi')) {
-                return mb_strlen($nilai) > 32 ? mb_substr($nilai, 0, 29) . '...' : $nilai;
-            }
-        }
-    }
-
-    return stripos($kondisi, 'Baru') !== false ? 'Garansi Resmi 1 Tahun' : 'Garansi Toko 7 Hari';
-}
-
 function ringkasNamaProdukBarter(string $nama, int $maxLen = 32): string
 {
     $clean = trim($nama);
@@ -123,11 +107,11 @@ function ringkasNamaProdukBarter(string $nama, int $maxLen = 32): string
 }
 
 // ==========================================================
-// POST HANDLER: Ajukan Barter Baru | Terima Barter | Tolak Penawaran
+// POST HANDLER: Ajukan Barter Baru | Terima Barter | Batalkan | Tolak Penawaran
 // ==========================================================
 if (
     $_SERVER['REQUEST_METHOD'] === 'POST'
-    && in_array($_POST['action'] ?? '', ['ajukan_barter_baru', 'terima_barter', 'tolak_penawaran'], true)
+    && in_array($_POST['action'] ?? '', ['ajukan_barter_baru', 'terima_barter', 'batalkan_penawaran', 'tolak_penawaran'], true)
 ) {
     $action       = (string)$_POST['action'];
     $postedToken  = (string)($_POST['csrf_token'] ?? '');
@@ -309,9 +293,27 @@ if (
             exit;
         }
 
+        if ($action === 'batalkan_penawaran') {
+            if ($curStatus !== 'pending') {
+                throw new RuntimeException('Penawaran barter tidak dapat dibatalkan karena penjual sudah merespons atau sesi sudah berakhir.');
+            }
+
+            $targetProdukId = (int)$targetBarter['id_produk_diincar'];
+            $stmtCancel = $db->prepare("
+                DELETE FROM barter
+                WHERE id = ? AND id_pembeli = ? AND status = 'pending'
+            ");
+            $stmtCancel->execute([$reqBarterId, $userId]);
+
+            $db->commit();
+            $_SESSION['checkout_flash'] = ['message' => 'Penawaran barter berhasil dibatalkan. Kamu dapat langsung mengajukan barter baru.'];
+            header('Location: detail_produk.php?id=' . $targetProdukId);
+            exit;
+        }
+
         if ($action === 'tolak_penawaran') {
-            if (!in_array($curStatus, ['pending', 'counter_offer'], true)) {
-                throw new RuntimeException('Sesi barter ini sudah tidak aktif.');
+            if ($curStatus !== 'counter_offer') {
+                throw new RuntimeException('Penawaran barter hanya dapat ditolak saat ada penawaran balik dari penjual.');
             }
 
             $stmtReject = $db->prepare("
@@ -725,7 +727,6 @@ $produkTujuan = [
     'nama_ringkas'  => ringkasNamaProdukBarter((string)$barterRow['inc_nama']),
     'kategori'      => (string)$barterRow['inc_kategori'],
     'kondisi_badge' => (string)$barterRow['inc_kondisi'],
-    'garansi_badge' => ekstrakGaransiStatusBarter($barterRow['inc_deskripsi'] ?? null, (string)$barterRow['inc_kondisi']),
     'toko'          => $namaPenjual,
     'kota'          => $kotaPenjual,
     'harga_asli'    => $nilaiProdukTujuan,
@@ -950,10 +951,6 @@ $tahapan = [
                                 <span class="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight <?= htmlspecialchars(kondisiBadgeClasses($produkTujuan['kondisi_badge']), ENT_QUOTES, 'UTF-8') ?>">
                                     <?= htmlspecialchars($produkTujuan['kondisi_badge'], ENT_QUOTES, 'UTF-8') ?>
                                 </span>
-                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#272727] text-brand-yellow border border-[#272727] text-[10px] font-semibold leading-tight">
-                                    <i class="ph-fill ph-shield-check text-[11px] shrink-0" aria-hidden="true"></i>
-                                    <span><?= htmlspecialchars($produkTujuan['garansi_badge'], ENT_QUOTES, 'UTF-8') ?></span>
-                                </span>
                             </div>
 
                             <h2 class="text-sm sm:text-[15px] font-bold text-[#272727] leading-snug">
@@ -1120,7 +1117,7 @@ $tahapan = [
                                 <i class="ph ph-clock text-sm" aria-hidden="true"></i>
                                 <span>Menunggu Respons Penjual</span>
                             </span>
-                            <button type="button" id="btn-tolak-penawaran"
+                            <button type="button" id="btn-batalkan-penawaran"
                                 class="bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center transition active:scale-[0.99]">
                                 Batalkan Penawaran
                             </button>
@@ -1558,6 +1555,7 @@ $tahapan = [
 
             const btnAjukanBaru = document.getElementById('btn-ajukan-barter-baru');
             const btnTerima = document.getElementById('btn-terima-checkout');
+            const btnBatalkan = document.getElementById('btn-batalkan-penawaran');
             const btnTolak = document.getElementById('btn-tolak-penawaran');
 
             const toast = document.getElementById('toast-msg');
@@ -1652,11 +1650,24 @@ $tahapan = [
                 });
             }
 
+            if (btnBatalkan && modalKonfirmasi) {
+                btnBatalkan.addEventListener('click', function() {
+                    pendingConfirmAction = 'batalkan_penawaran';
+                    if (modalKonfirmasiTitle) modalKonfirmasiTitle.textContent = 'Batalkan Penawaran Barter';
+                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Yakin ingin membatalkan penawaran barter ini? Kamu dapat langsung mengajukan barter baru setelahnya tanpa masa jeda.';
+                    if (btnKonfirmasiYa) {
+                        btnKonfirmasiYa.textContent = 'Ya, Batalkan Penawaran';
+                        btnKonfirmasiYa.className = 'px-4 py-2 min-h-[40px] bg-[#DC2626] rounded-sm text-white text-xs font-bold hover:bg-[#B91C1C] transition';
+                    }
+                    modalKonfirmasi.showModal();
+                });
+            }
+
             if (btnTolak && modalKonfirmasi) {
                 btnTolak.addEventListener('click', function() {
                     pendingConfirmAction = 'tolak_penawaran';
                     if (modalKonfirmasiTitle) modalKonfirmasiTitle.textContent = 'Tolak Penawaran Barter';
-                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Yakin ingin menolak atau membatalkan sesi barter ini?';
+                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Yakin ingin menolak penawaran balik barter dari penjual ini?';
                     if (btnKonfirmasiYa) {
                         btnKonfirmasiYa.textContent = 'Ya, Tolak Penawaran';
                         btnKonfirmasiYa.className = 'px-4 py-2 min-h-[40px] bg-[#DC2626] rounded-sm text-white text-xs font-bold hover:bg-[#B91C1C] transition';

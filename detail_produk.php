@@ -33,6 +33,9 @@ $sellerStats = [
     'rating_toko'       => null,
     'total_ulasan_toko' => 0,
 ];
+$negoDailyUsed         = 0;
+$negoLastRejectedOffer = 0;
+$negoCooldownMin       = 0;
 
 try {
     $db = getDbConnection();
@@ -88,10 +91,21 @@ try {
         }
 
         $hargaAsliProd = (int)$prodRow['harga'];
-        $minWajar      = max(1000, (int)ceil($hargaAsliProd * 0.5));
-        if ($nominal < $minWajar || $nominal >= $hargaAsliProd) {
+        $baseNegoRules = hitungAturanNego($hargaAsliProd);
+        $negoStep      = (int)$baseNegoRules['step'];
+        $minWajar      = (int)$baseNegoRules['base_min'];
+        $maxWajar      = (int)$baseNegoRules['max_valid'];
+
+        if ($nominal < $minWajar || $nominal > $maxWajar || $nominal >= $hargaAsliProd) {
             $_SESSION['checkout_flash'] = [
-                'message' => 'Nominal tawaran harus antara Rp ' . number_format($minWajar, 0, ',', '.') . ' hingga di bawah Rp ' . number_format($hargaAsliProd, 0, ',', '.') . '.'
+                'message' => 'Nominal tawaran harus antara ' . formatRupiah($minWajar) . ' hingga ' . formatRupiah($maxWajar) . '.'
+            ];
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+        if ($nominal % $negoStep !== 0) {
+            $_SESSION['checkout_flash'] = [
+                'message' => 'Nominal tawaran tidak sesuai opsi harga yang tersedia. Pilih nominal melalui pemilih harga.'
             ];
             header('Location: ' . $redirectBack);
             exit;
@@ -154,10 +168,22 @@ try {
                 exit;
             }
             $lastBuyerOffer = (int)($rejectedRow['last_buyer_offer'] ?? 0);
-            if ($lastBuyerOffer > 0 && $nominal <= $lastBuyerOffer) {
-                $_SESSION['checkout_flash'] = ['message' => 'Penawaran baru harus lebih tinggi dari tawaran terakhir yang ditolak (Rp ' . number_format($lastBuyerOffer, 0, ',', '.') . ').'];
-                header('Location: ' . $redirectBack);
-                exit;
+            if ($lastBuyerOffer > 0) {
+                $afterRejectRules = hitungAturanNego($hargaAsliProd, $lastBuyerOffer);
+                if (!$afterRejectRules['can_offer']) {
+                    $_SESSION['checkout_flash'] = [
+                        'message' => 'Tawaran sebelumnya (' . formatRupiah($lastBuyerOffer) . ') sudah mendekati harga asli dan tidak dapat dinaikkan lagi di bawah harga produk. Silakan beli langsung.'
+                    ];
+                    header('Location: ' . $redirectBack);
+                    exit;
+                }
+                if ($nominal < (int)$afterRejectRules['effective_min']) {
+                    $_SESSION['checkout_flash'] = [
+                        'message' => 'Tawaran baru pasca penolakan minimal ' . formatRupiah((int)$afterRejectRules['effective_min']) . ' (naik minimal ' . formatRupiah((int)$afterRejectRules['min_raise']) . ' dari tawaran sebelumnya ' . formatRupiah($lastBuyerOffer) . ').'
+                    ];
+                    header('Location: ' . $redirectBack);
+                    exit;
+                }
             }
         }
 
@@ -275,6 +301,41 @@ try {
         ");
         $stmtSeller->execute([$idPenjual, $idPenjual, $idPenjual, $idPenjual]);
         $sellerStats = $stmtSeller->fetch() ?: $sellerStats;
+
+        if ((int)$currentUser['id'] !== $idPenjual && (int)$produk['bisa_nego'] === 1) {
+            $stmtNegoDailyView = $db->prepare("
+                SELECT COUNT(*)
+                FROM negosiasi
+                WHERE id_pembeli = ? AND id_produk = ? AND DATE(created_at) = CURDATE() AND status <> 'gagal'
+            ");
+            $stmtNegoDailyView->execute([(int)$currentUser['id'], $idProduk]);
+            $negoDailyUsed = (int)$stmtNegoDailyView->fetchColumn();
+
+            $stmtNegoRejView = $db->prepare("
+                SELECT TIMESTAMPDIFF(SECOND, n.updated_at, NOW()) AS elapsed_detik,
+                       (
+                           SELECT rn.harga
+                           FROM riwayat_negosiasi rn
+                           WHERE rn.id_negosiasi = n.id AND rn.pengirim_tawaran = 'pembeli'
+                           ORDER BY rn.waktu DESC, rn.id DESC
+                           LIMIT 1
+                       ) AS last_buyer_offer
+                FROM negosiasi n
+                WHERE n.id_pembeli = ? AND n.id_produk = ? AND n.status = 'ditolak'
+                ORDER BY n.updated_at DESC, n.id DESC
+                LIMIT 1
+            ");
+            $stmtNegoRejView->execute([(int)$currentUser['id'], $idProduk]);
+            $rejViewRow = $stmtNegoRejView->fetch();
+            if ($rejViewRow) {
+                $negoLastRejectedOffer = (int)($rejViewRow['last_buyer_offer'] ?? 0);
+                $elapsedSecView = max(0, (int)($rejViewRow['elapsed_detik'] ?? 1800));
+                $sisaDetikView  = min(1800, max(0, 1800 - $elapsedSecView));
+                if ($sisaDetikView > 0) {
+                    $negoCooldownMin = max(1, min(30, (int)ceil($sisaDetikView / 60)));
+                }
+            }
+        }
     }
 } catch (PDOException $e) {
     $produk = null;
@@ -323,7 +384,9 @@ if ($hargaProduk < $refHargaMin) {
     $marketStatusClass = 'bg-emerald-100 text-emerald-800';
 }
 
-$defaultTawaran = min($hargaProduk, max(1000, (int)(round(($hargaProduk * 0.9) / 1000) * 1000)));
+$negoRemainingQuota = max(0, 3 - $negoDailyUsed);
+$negoRules          = hitungAturanNego($hargaProduk, $negoLastRejectedOffer);
+$defaultTawaran     = (int)$negoRules['default_offer'];
 
 $totalUlasan = count($reviews);
 $avgRating   = $totalUlasan > 0 ? array_sum(array_column($reviews, 'rating')) / $totalUlasan : 0.0;
@@ -500,6 +563,100 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
         .loote-card:hover .card-hover-hint {
             opacity: 1;
             transform: translateY(0);
+        }
+
+        /* Wheel Picker Modal Nego (selaras confirm_modal.php) */
+        #modal-nego::backdrop {
+            background: rgba(39, 39, 39, 0.55);
+            backdrop-filter: blur(2px);
+        }
+
+        #modal-nego[open] {
+            animation: negoModalIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes negoModalIn {
+            from {
+                opacity: 0;
+                transform: translateY(8px) scale(0.98);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        .nego-drum-wrap {
+            --nego-row-h: 44px;
+            --nego-visible-rows: 5;
+            height: calc(var(--nego-row-h) * var(--nego-visible-rows));
+            perspective: 820px;
+        }
+
+        .nego-drum-viewport {
+            height: 100%;
+            mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 18%, #000 36%, #000 64%, rgba(0, 0, 0, 0.45) 82%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 18%, #000 36%, #000 64%, rgba(0, 0, 0, 0.45) 82%, transparent 100%);
+            scrollbar-width: none;
+            transform-style: preserve-3d;
+        }
+
+        .nego-drum-viewport::-webkit-scrollbar {
+            display: none;
+        }
+
+        .nego-drum-viewport.is-dragging {
+            cursor: grabbing !important;
+            user-select: none;
+            scroll-snap-type: none !important;
+        }
+
+        .nego-drum-spacer {
+            height: calc(var(--nego-row-h) * 2);
+            flex: 0 0 auto;
+        }
+
+        .nego-drum-item {
+            height: var(--nego-row-h);
+            flex: 0 0 var(--nego-row-h);
+            box-sizing: border-box;
+            will-change: transform, opacity;
+            transform-origin: center center;
+        }
+
+        .nego-drum-highlight {
+            top: calc(var(--nego-row-h) * 2);
+            height: var(--nego-row-h);
+        }
+
+        @keyframes negoTickSettle {
+            0% { transform: scale(1); }
+            45% { transform: scale(1.03); }
+            100% { transform: scale(1); }
+        }
+
+        .nego-tick-settle {
+            animation: negoTickSettle 150ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        @keyframes negoBarPulse {
+            0% { transform: translateY(-50%) scaleY(0.75); opacity: 0.7; }
+            50% { transform: translateY(-50%) scaleY(1.18); opacity: 1; }
+            100% { transform: translateY(-50%) scaleY(1); opacity: 1; }
+        }
+
+        .nego-bar-hit {
+            animation: negoBarPulse 180ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .nego-gauge-blocked {
+            background-image: repeating-linear-gradient(
+                -45deg,
+                rgba(225, 29, 72, 0.2),
+                rgba(225, 29, 72, 0.2) 4px,
+                rgba(225, 29, 72, 0.06) 4px,
+                rgba(225, 29, 72, 0.06) 8px
+            );
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -1243,45 +1400,167 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
 
     </main>
 
-    <!-- Dialog Modal: Ajukan Penawaran Harga (Nego) -->
-    <dialog id="modal-nego" class="p-6 bg-white rounded-xl border border-gray-300 shadow-2xl w-full max-w-md backdrop:bg-black/40">
-        <div class="space-y-4">
-            <div class="flex items-center justify-between border-b border-gray-200 pb-2">
-                <h3 class="text-base font-bold text-gray-900">Ajukan Penawaran Harga</h3>
-                <button type="button" class="close-dialog text-gray-500 hover:text-gray-900 p-1 font-bold text-lg cursor-pointer" aria-label="Tutup dialog">
-                    <i class="ph ph-x" aria-hidden="true"></i>
+    <!-- Dialog Modal: Ajukan Penawaran Harga (Wheel Picker Opsi A) -->
+    <?php
+    $negoCanSubmitNow = $negoRules['can_offer'] && $negoRemainingQuota > 0 && $negoCooldownMin <= 0;
+    ?>
+    <dialog
+        id="modal-nego"
+        aria-labelledby="modal-nego-title"
+        class="p-0 bg-transparent max-w-[420px] w-[calc(100%-2rem)] m-auto overflow-visible">
+        <div class="bg-white text-[#272727] rounded-lg border border-gray-200/90 shadow-xl p-5 space-y-3.5 text-left">
+            <!-- Header Modal -->
+            <div class="flex items-start justify-between gap-3 border-b border-gray-200 pb-3">
+                <div class="min-w-0">
+                    <h3 id="modal-nego-title" class="text-[15px] font-extrabold text-[#111827] tracking-tight leading-snug">
+                        Ajukan Penawaran Harga
+                    </h3>
+                    <p class="text-xs text-gray-500 mt-0.5 truncate">
+                        <span class="font-semibold text-gray-700"><?= htmlspecialchars($namaProduk) ?></span>
+                        <span class="mx-1 text-gray-300" aria-hidden="true">&bull;</span>
+                        Asli <span class="font-bold text-gray-800 tabular-nums"><?= formatRupiah($hargaProduk) ?></span>
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="close-dialog w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-400 hover:text-[#111827] hover:bg-gray-100 rounded-md transition shrink-0 cursor-pointer"
+                    aria-label="Tutup dialog">
+                    <i class="ph-bold ph-x text-base" aria-hidden="true"></i>
                 </button>
             </div>
-            <p class="text-xs text-gray-600">
-                Masukkan harga penawaranmu untuk unit <strong><?= htmlspecialchars($namaProduk) ?></strong>. Harga asli: <?= formatRupiah($hargaProduk) ?>.
+
+            <!-- Info Guard Harian / Cooldown / Pasca Ditolak -->
+            <?php if ($negoRemainingQuota <= 0): ?>
+                <div class="rounded-md bg-rose-50 border border-rose-200/90 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
+                    <i class="ph-bold ph-prohibit text-sm text-rose-600 shrink-0 mt-0.5" aria-hidden="true"></i>
+                    <p class="leading-snug">
+                        Batas maksimal <strong>3x pengajuan negosiasi hari ini</strong> untuk produk ini sudah tercapai.
+                    </p>
+                </div>
+            <?php elseif ($negoCooldownMin > 0): ?>
+                <div class="rounded-md bg-rose-50 border border-rose-200/90 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
+                    <i class="ph-bold ph-clock text-sm text-rose-600 shrink-0 mt-0.5" aria-hidden="true"></i>
+                    <p class="leading-snug">
+                        Penawaran sebelumnya ditolak. Tunggu <strong><?= (int)$negoCooldownMin ?> menit</strong> lagi sebelum menawar ulang.
+                    </p>
+                </div>
+            <?php elseif (!$negoRules['can_offer']): ?>
+                <div class="rounded-md bg-amber-50 border border-amber-200/90 px-3 py-2 text-xs text-amber-900 flex items-start gap-2">
+                    <i class="ph-bold ph-info text-sm text-amber-700 shrink-0 mt-0.5" aria-hidden="true"></i>
+                    <p class="leading-snug">
+                        Tawaran terakhirmu (<strong><?= formatRupiah($negoLastRejectedOffer) ?></strong>) sudah mendekati harga asli dan tidak dapat dinaikkan lagi di bawah harga produk. Gunakan tombol <strong>Beli Sekarang</strong>.
+                    </p>
+                </div>
+            <?php elseif ($negoLastRejectedOffer > 0): ?>
+                <div class="rounded-md bg-rose-50 border border-rose-200/90 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
+                    <i class="ph-bold ph-lock-simple text-sm text-rose-600 shrink-0 mt-0.5" aria-hidden="true"></i>
+                    <p class="leading-snug">
+                        Tawaran <strong class="tabular-nums"><?= formatRupiah($negoLastRejectedOffer) ?></strong> ditolak. Minimal baru <strong class="tabular-nums"><?= formatRupiah((int)$negoRules['effective_min']) ?></strong>.
+                    </p>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($negoRules['can_offer']): ?>
+                <!-- Ringkasan Nominal + Stepper - / + -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <button
+                            type="button"
+                            id="nego-step-down"
+                            aria-label="Turunkan tawaran"
+                            class="w-9 h-9 rounded-md border border-gray-300 bg-white hover:bg-gray-50 hover:border-gray-400 active:scale-95 disabled:opacity-35 text-gray-700 flex items-center justify-center shrink-0 transition cursor-pointer">
+                            <i class="ph-bold ph-minus text-xs" aria-hidden="true"></i>
+                        </button>
+
+                        <div class="text-center min-w-0 flex-1">
+                            <output
+                                id="nego-offer-readout"
+                                aria-live="polite"
+                                class="block text-xl sm:text-2xl font-extrabold text-[#111827] tabular-nums tracking-tight leading-tight">
+                                <?= formatRupiah($defaultTawaran) ?>
+                            </output>
+                            <div class="mt-0.5 flex items-center justify-center gap-1.5 text-xs">
+                                <span id="nego-zone-badge" class="font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 tabular-nums transition-colors duration-200">
+                                    -10%
+                                </span>
+                                <span id="nego-savings-label" class="text-gray-500 tabular-nums">
+                                    Hemat <?= formatRupiah(max(0, $hargaProduk - $defaultTawaran)) ?>
+                                </span>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            id="nego-step-up"
+                            aria-label="Naikkan tawaran"
+                            class="w-9 h-9 rounded-md border border-gray-300 bg-white hover:bg-gray-50 hover:border-gray-400 active:scale-95 disabled:opacity-35 text-gray-700 flex items-center justify-center shrink-0 transition cursor-pointer">
+                            <i class="ph-bold ph-plus text-xs" aria-hidden="true"></i>
+                        </button>
+                    </div>
+
+                    <!-- Gauge Rentang Harga -->
+                    <div class="space-y-1">
+                        <div class="relative h-1.5 rounded-full bg-gray-200/90 overflow-hidden">
+                            <div id="nego-gauge-locked" class="hidden absolute left-0 top-0 bottom-0 nego-gauge-blocked border-r border-rose-500 transition-all duration-200"></div>
+                            <div id="nego-gauge-fill" class="absolute top-0 bottom-0 rounded-full transition-all duration-200 ease-out bg-emerald-500" style="left: 0%; width: 50%;"></div>
+                        </div>
+                        <div class="flex items-center justify-between text-[11px] text-gray-500 tabular-nums">
+                            <span>Min <?= formatRupiah((int)$negoRules['base_min']) ?></span>
+                            <span id="nego-zone-desc" class="font-medium text-gray-600">Dekat harga asli</span>
+                            <span>Asli <?= formatRupiah($hargaProduk) ?></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3D Cylindrical Wheel Picker -->
+                <div class="rounded-lg bg-[#F4F5F7] border border-gray-200/90 p-2 select-none">
+                    <div class="nego-drum-wrap relative overflow-hidden">
+                        <div
+                            class="nego-drum-highlight pointer-events-none absolute left-0 right-0 rounded-md bg-white border border-gray-300/90 shadow-xs"
+                            aria-hidden="true">
+                            <span id="nego-bar-left" class="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-[#FFC914]"></span>
+                            <span id="nego-bar-right" class="absolute right-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-l-full bg-[#FFC914]"></span>
+                        </div>
+
+                        <div
+                            id="nego-wheel-drum"
+                            role="listbox"
+                            tabindex="0"
+                            aria-label="Putar untuk memilih nominal penawaran"
+                            class="nego-drum-viewport relative z-10 w-full overflow-y-auto overscroll-y-contain snap-y snap-mandatory cursor-grab rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-yellow touch-pan-y">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pilih Cepat -->
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs text-gray-500 shrink-0">Pilih cepat</span>
+                    <div id="nego-quick-chips" class="flex flex-wrap justify-end gap-1.5"></div>
+                </div>
+            <?php endif; ?>
+
+            <p class="text-[11px] bg-[#FFFDF5] border border-amber-200/80 text-amber-900/90 rounded-md px-3 py-2 leading-relaxed">
+                <strong>Catatan:</strong> Pengajuan negosiasi tidak memotong stok. Tawaran otomatis batal jika stok habis dibeli pembeli lain lebih dulu.
             </p>
-            <div>
-                <?php $minTawaran = max(1000, (int)ceil($hargaProduk * 0.5)); ?>
-                <label for="input-tawaran" class="block text-xs font-semibold text-gray-700 mb-1">Nominal Tawaran (Rp)</label>
-                <input
-                    type="number"
-                    id="input-tawaran"
-                    placeholder="Contoh: <?= $defaultTawaran ?>"
-                    min="<?= $minTawaran ?>"
-                    max="<?= max($minTawaran, $hargaProduk - 1) ?>"
-                    class="w-full border border-gray-300 rounded-md p-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow" />
-                <p class="text-[11px] text-gray-500 mt-1">
-                    Minimal Rp <?= number_format($minTawaran, 0, ',', '.') ?> (50% harga) dan di bawah harga asli.
-                </p>
-            </div>
-            <p class="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-md p-2.5 leading-relaxed">
-                <strong>Catatan Penawaran:</strong> Pengajuan negosiasi tidak memotong stok barang. Pembeli lain tetap dapat membeli langsung atau mengajukan tawaran lain; tawaranmu otomatis gagal jika stok habis lebih dulu.
-            </p>
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" class="close-dialog px-4 py-2 border border-gray-300 rounded-md text-xs font-bold text-gray-700 hover:bg-gray-100 cursor-pointer">
+
+            <div class="pt-3 border-t border-gray-200 flex items-center justify-end gap-2">
+                <button
+                    type="button"
+                    class="close-dialog min-h-[40px] px-4 py-2 text-xs font-bold text-[#272727] bg-white hover:bg-gray-100 border border-gray-300 rounded-md transition cursor-pointer">
                     Batal
                 </button>
-                <button type="button" id="submit-tawaran" class="px-4 py-2 bg-brand-yellow rounded-md text-brand-dark text-xs font-bold hover:bg-yellow-400 cursor-pointer">
+                <button
+                    type="button"
+                    id="submit-tawaran"
+                    <?= $negoCanSubmitNow ? '' : 'disabled' ?>
+                    class="min-h-[40px] px-4 py-2 text-xs font-bold text-[#272727] bg-brand-yellow hover:brightness-95 active:scale-[0.98] disabled:opacity-45 rounded-md transition cursor-pointer">
                     Kirim Tawaran
                 </button>
             </div>
         </div>
     </dialog>
+
+    <?php require_once 'components/confirm_modal.php'; ?>
 
     <!-- Notifikasi Toast Interaktif -->
     <div id="toast-msg" class="fixed bottom-6 left-6 z-50 hidden bg-brand-dark text-white border-l-4 border-brand-yellow px-4 py-3 rounded-md text-xs font-medium shadow-lg max-w-sm" role="status" aria-live="polite">
@@ -1481,17 +1760,23 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 });
             }
 
-            // Default nominal tawaran mengikuti 90% harga listing produk
-            const inputTawaran = document.getElementById('input-tawaran');
-            const defaultTawaran = <?= (int)$defaultTawaran ?>;
-            if (inputTawaran && !inputTawaran.dataset.userEdited) {
-                inputTawaran.value = defaultTawaran;
-                inputTawaran.addEventListener('input', function() {
-                    this.dataset.userEdited = 'true';
-                });
-            }
+            // Konfigurasi & Wheel Picker Negosiasi (Single Source of Truth dari PHP)
+            const negoConfig = <?= json_encode([
+                'hargaAsli'        => (int)$negoRules['harga_asli'],
+                'step'             => (int)$negoRules['step'],
+                'baseMin'          => (int)$negoRules['base_min'],
+                'effectiveMin'     => (int)$negoRules['effective_min'],
+                'maxValid'         => (int)$negoRules['max_valid'],
+                'defaultOffer'     => (int)$negoRules['default_offer'],
+                'lastRejected'     => (int)$negoRules['last_rejected'],
+                'canOffer'         => (bool)$negoRules['can_offer'],
+                'canSubmitNow'     => (bool)$negoCanSubmitNow,
+                'remainingQuota'   => (int)$negoRemainingQuota,
+                'severeDiscountGt' => (int)$negoRules['severe_discount_gt'],
+                'options'          => $negoRules['options'],
+            ], JSON_UNESCAPED_UNICODE) ?>;
 
-            // Logika Dialog Modal dan Tombol Nego
+            // Logika Dialog Modal dan Wheel Picker Nego
             const modalNego = document.getElementById('modal-nego');
             const btnNego = document.getElementById('btn-nego');
             const closeDialogButtons = document.querySelectorAll('.close-dialog');
@@ -1507,15 +1792,418 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 }, 3500);
             }
 
+            const fmtRpNego = function(n) {
+                return 'Rp ' + Math.round(n).toLocaleString('id-ID');
+            };
+
+            const wheelDrum = document.getElementById('nego-wheel-drum');
+            const offerReadout = document.getElementById('nego-offer-readout');
+            const zoneBadge = document.getElementById('nego-zone-badge');
+            const savingsLabel = document.getElementById('nego-savings-label');
+            const gaugeLocked = document.getElementById('nego-gauge-locked');
+            const gaugeFill = document.getElementById('nego-gauge-fill');
+            const zoneDesc = document.getElementById('nego-zone-desc');
+            const quickChipsWrap = document.getElementById('nego-quick-chips');
+            const btnStepDown = document.getElementById('nego-step-down');
+            const btnStepUp = document.getElementById('nego-step-up');
+            const barLeft = document.getElementById('nego-bar-left');
+            const barRight = document.getElementById('nego-bar-right');
+
+            const negoOptions = Array.isArray(negoConfig.options) ? negoConfig.options : [];
+            let activeNegoIdx = Math.max(0, negoOptions.indexOf(negoConfig.defaultOffer));
+            let lastTickedIdx = -1;
+            let displayedOfferVal = negoOptions[activeNegoIdx] || negoConfig.defaultOffer;
+            let offerAnimFrame = null;
+            let negoAudioCtx = null;
+
+            function playNegoTick() {
+                try {
+                    if (navigator.vibrate) navigator.vibrate(4);
+                    if (!negoAudioCtx) {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (!AudioCtx) return;
+                        negoAudioCtx = new AudioCtx();
+                    }
+                    if (negoAudioCtx.state === 'suspended') negoAudioCtx.resume();
+                    const now = negoAudioCtx.currentTime;
+                    const osc = negoAudioCtx.createOscillator();
+                    const gain = negoAudioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(860, now);
+                    osc.frequency.exponentialRampToValueAtTime(300, now + 0.016);
+                    gain.gain.setValueAtTime(0.03, now);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.018);
+                    osc.connect(gain);
+                    gain.connect(negoAudioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.02);
+                } catch (_) {}
+            }
+
+            function negoRowHeight() {
+                if (!wheelDrum) return 44;
+                const wrap = wheelDrum.closest('.nego-drum-wrap');
+                return wrap ? (parseFloat(getComputedStyle(wrap).getPropertyValue('--nego-row-h')) || 44) : 44;
+            }
+
+            function pulseNegoBars() {
+                [barLeft, barRight].forEach(function(bar) {
+                    if (!bar) return;
+                    bar.classList.remove('nego-bar-hit');
+                    void bar.offsetWidth;
+                    bar.classList.add('nego-bar-hit');
+                });
+            }
+
+            function animateNegoReadout(target) {
+                if (!offerReadout) return;
+                if (offerAnimFrame) cancelAnimationFrame(offerAnimFrame);
+                const start = displayedOfferVal || target;
+                if (Math.abs(target - start) === 0) {
+                    offerReadout.textContent = fmtRpNego(target);
+                    displayedOfferVal = target;
+                    return;
+                }
+                const duration = 120;
+                const t0 = performance.now();
+                function stepFrame(now) {
+                    const p = Math.min(1, (now - t0) / duration);
+                    const eased = 1 - Math.pow(1 - p, 3);
+                    const val = Math.round(start + (target - start) * eased);
+                    offerReadout.textContent = fmtRpNego(val);
+                    if (p < 1) {
+                        offerAnimFrame = requestAnimationFrame(stepFrame);
+                    } else {
+                        displayedOfferVal = target;
+                        offerReadout.textContent = fmtRpNego(target);
+                    }
+                }
+                offerAnimFrame = requestAnimationFrame(stepFrame);
+            }
+
+            function updateNegoUI(amount, animate) {
+                const hargaAsli = negoConfig.hargaAsli;
+                const diff = Math.max(0, hargaAsli - amount);
+                const discountPct = Math.max(1, Math.round((diff / hargaAsli) * 100));
+
+                if (offerReadout) {
+                    if (animate) {
+                        animateNegoReadout(amount);
+                        offerReadout.classList.remove('nego-tick-settle');
+                        void offerReadout.offsetWidth;
+                        offerReadout.classList.add('nego-tick-settle');
+                    } else {
+                        displayedOfferVal = amount;
+                        offerReadout.textContent = fmtRpNego(amount);
+                    }
+                }
+
+                if (savingsLabel) savingsLabel.textContent = 'Hemat ' + fmtRpNego(diff);
+
+                let badgeCls = 'bg-emerald-50 text-emerald-700';
+                let fillCls = 'bg-emerald-500';
+                let zoneText = 'Dekat harga asli';
+                if (discountPct > negoConfig.severeDiscountGt) {
+                    badgeCls = 'bg-orange-50 text-orange-800';
+                    fillCls = 'bg-orange-400';
+                    zoneText = 'Potongan besar';
+                } else if (discountPct > 12) {
+                    badgeCls = 'bg-amber-50 text-amber-800';
+                    fillCls = 'bg-[#FFC914]';
+                    zoneText = 'Tawaran menengah';
+                }
+
+                if (zoneBadge) {
+                    zoneBadge.textContent = '-' + discountPct + '%';
+                    zoneBadge.className = 'font-semibold px-1.5 py-0.5 rounded tabular-nums transition-colors duration-200 ' + badgeCls;
+                }
+                if (zoneDesc) zoneDesc.textContent = zoneText;
+
+                const span = Math.max(1, hargaAsli - negoConfig.baseMin);
+                const hasRejectedLock = negoConfig.lastRejected > 0 && negoConfig.effectiveMin > negoConfig.baseMin;
+                const lockedPct = hasRejectedLock
+                    ? Math.max(0, Math.min(95, ((negoConfig.effectiveMin - negoConfig.baseMin) / span) * 100))
+                    : 0;
+                const currentPct = Math.max(lockedPct + 2, Math.min(100, ((amount - negoConfig.baseMin) / span) * 100));
+
+                if (gaugeLocked) {
+                    gaugeLocked.classList.toggle('hidden', !hasRejectedLock || lockedPct <= 0);
+                    gaugeLocked.style.width = lockedPct.toFixed(1) + '%';
+                }
+                if (gaugeFill) {
+                    gaugeFill.className = 'absolute top-0 bottom-0 rounded-full transition-all duration-200 ease-out ' + fillCls;
+                    gaugeFill.style.left = lockedPct.toFixed(1) + '%';
+                    gaugeFill.style.width = Math.max(3, currentPct - lockedPct).toFixed(1) + '%';
+                }
+
+                if (btnStepDown) btnStepDown.disabled = activeNegoIdx <= 0;
+                if (btnStepUp) btnStepUp.disabled = activeNegoIdx >= negoOptions.length - 1;
+
+                if (quickChipsWrap) {
+                    quickChipsWrap.querySelectorAll('button[data-amount]').forEach(function(chip) {
+                        const isMatch = Number(chip.dataset.amount) === amount;
+                        chip.className = 'min-h-[30px] px-2.5 py-1 rounded border text-xs font-semibold tabular-nums transition active:scale-95 cursor-pointer ' + (
+                            isMatch
+                                ? 'bg-[#272727] text-[#FFC914] border-[#272727]'
+                                : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400 hover:text-gray-900'
+                        );
+                    });
+                }
+            }
+
+            function scrollNegoToIndex(idx, smooth) {
+                if (!wheelDrum || negoOptions.length === 0) return;
+                const clamped = Math.max(0, Math.min(negoOptions.length - 1, idx));
+                wheelDrum.scrollTo({ top: clamped * negoRowHeight(), behavior: smooth ? 'smooth' : 'auto' });
+            }
+
+            function applyNegoDrum3D() {
+                if (!wheelDrum || negoOptions.length === 0) return;
+                const rh = negoRowHeight();
+                const scrollIndex = wheelDrum.scrollTop / rh;
+                const nodes = wheelDrum.querySelectorAll('.nego-drum-item');
+                const nearest = Math.max(0, Math.min(negoOptions.length - 1, Math.round(scrollIndex)));
+
+                nodes.forEach(function(node, idx) {
+                    const dist = idx - scrollIndex;
+                    const clamped = Math.min(Math.abs(dist), 2.5);
+                    const rotateX = Math.max(-42, Math.min(42, -dist * 17));
+                    const scale = 1 - clamped * 0.08;
+                    const opacity = Math.max(0.22, 1 - clamped * 0.34);
+                    const isCenter = idx === nearest;
+
+                    node.style.transform = 'rotateX(' + rotateX.toFixed(1) + 'deg) scale(' + scale.toFixed(3) + ')';
+                    node.style.opacity = opacity.toFixed(3);
+                    node.classList.toggle('text-[#111827]', isCenter);
+                    node.classList.toggle('font-extrabold', isCenter);
+                    node.classList.toggle('text-gray-400', !isCenter);
+                    node.classList.toggle('font-semibold', !isCenter);
+                    node.setAttribute('aria-selected', String(isCenter));
+
+                    const pctTag = node.querySelector('.nego-row-pct');
+                    if (pctTag) {
+                        pctTag.classList.toggle('bg-amber-100', isCenter);
+                        pctTag.classList.toggle('text-amber-900', isCenter);
+                        pctTag.classList.toggle('bg-gray-200/80', !isCenter);
+                        pctTag.classList.toggle('text-gray-500', !isCenter);
+                    }
+                });
+
+                if (nearest !== lastTickedIdx && negoOptions[nearest] !== undefined) {
+                    const wasInit = lastTickedIdx !== -1;
+                    lastTickedIdx = nearest;
+                    activeNegoIdx = nearest;
+                    if (wasInit) {
+                        playNegoTick();
+                        pulseNegoBars();
+                    }
+                    updateNegoUI(negoOptions[nearest], wasInit);
+                }
+            }
+
+            function alignNegoWheel() {
+                if (!wheelDrum || negoOptions.length === 0) return;
+                const rh = negoRowHeight();
+                wheelDrum.scrollTop = activeNegoIdx * rh;
+                applyNegoDrum3D();
+            }
+
+            if (wheelDrum && negoOptions.length > 0) {
+                const topSpacer = document.createElement('div');
+                topSpacer.className = 'nego-drum-spacer pointer-events-none';
+                topSpacer.setAttribute('aria-hidden', 'true');
+                wheelDrum.appendChild(topSpacer);
+
+                negoOptions.forEach(function(val, idx) {
+                    const pct = Math.max(1, Math.round(((negoConfig.hargaAsli - val) / negoConfig.hargaAsli) * 100));
+                    const row = document.createElement('div');
+                    row.className = 'nego-drum-item flex items-center justify-center gap-2.5 px-3 leading-none tabular-nums select-none snap-center snap-always cursor-pointer';
+                    row.dataset.index = String(idx);
+                    row.setAttribute('role', 'option');
+                    row.setAttribute('aria-selected', 'false');
+                    row.innerHTML =
+                        '<span class="text-base sm:text-lg tracking-tight">' + fmtRpNego(val) + '</span>' +
+                        '<span class="nego-row-pct text-[11px] font-bold px-1.5 py-0.5 rounded transition-colors duration-150">-' + pct + '%</span>';
+                    wheelDrum.appendChild(row);
+                });
+
+                wheelDrum.appendChild(topSpacer.cloneNode(true));
+
+                // Render Quick Chips (-5%, -10%, -15%, -25%)
+                if (quickChipsWrap) {
+                    const chipSeen = new Set();
+                    [5, 10, 15, 25].forEach(function(pct) {
+                        const raw = negoConfig.hargaAsli * (1 - pct / 100);
+                        const snapped = Math.round(raw / negoConfig.step) * negoConfig.step;
+                        if (snapped < negoConfig.effectiveMin || snapped > negoConfig.maxValid || chipSeen.has(snapped)) return;
+                        chipSeen.add(snapped);
+
+                        const chip = document.createElement('button');
+                        chip.type = 'button';
+                        chip.dataset.amount = String(snapped);
+                        chip.textContent = '-' + pct + '%';
+                        chip.title = fmtRpNego(snapped);
+                        chip.addEventListener('click', function() {
+                            const idx = negoOptions.indexOf(snapped);
+                            if (idx !== -1) scrollNegoToIndex(idx, true);
+                        });
+                        quickChipsWrap.appendChild(chip);
+                    });
+
+                    if (chipSeen.size === 0) {
+                        const note = document.createElement('span');
+                        note.className = 'text-xs text-gray-400';
+                        note.textContent = 'Pilih langsung di roda';
+                        quickChipsWrap.appendChild(note);
+                    }
+                }
+
+                let isDragging = false;
+                let hasDragged = false;
+                let startY = 0;
+                let startScrollTop = 0;
+                let lastY = 0;
+                let lastTime = 0;
+                let velocityY = 0;
+                let preventClickUntil = 0;
+                let snapTimer = null;
+                let rafScroll = null;
+
+                wheelDrum.addEventListener('scroll', function() {
+                    if (!rafScroll) {
+                        rafScroll = requestAnimationFrame(function() {
+                            rafScroll = null;
+                            applyNegoDrum3D();
+                        });
+                    }
+                    if (isDragging) return;
+                    clearTimeout(snapTimer);
+                    snapTimer = setTimeout(function() {
+                        const settled = Math.max(0, Math.min(negoOptions.length - 1, Math.round(wheelDrum.scrollTop / negoRowHeight())));
+                        scrollNegoToIndex(settled, true);
+                    }, 90);
+                }, { passive: true });
+
+                wheelDrum.addEventListener('dragstart', function(e) { e.preventDefault(); });
+
+                wheelDrum.addEventListener('pointerdown', function(e) {
+                    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+                    isDragging = true;
+                    hasDragged = false;
+                    startY = e.clientY;
+                    lastY = e.clientY;
+                    lastTime = performance.now();
+                    velocityY = 0;
+                    startScrollTop = wheelDrum.scrollTop;
+
+                    wheelDrum.focus();
+                    wheelDrum.classList.add('is-dragging');
+                    wheelDrum.style.scrollBehavior = 'auto';
+                    wheelDrum.style.scrollSnapType = 'none';
+                    wheelDrum.setPointerCapture(e.pointerId);
+                });
+
+                wheelDrum.addEventListener('pointermove', function(e) {
+                    if (!isDragging) return;
+                    const dy = e.clientY - startY;
+                    if (!hasDragged && Math.abs(dy) > 3) hasDragged = true;
+
+                    const now = performance.now();
+                    const dt = now - lastTime;
+                    if (dt > 0) {
+                        const v = (e.clientY - lastY) / dt;
+                        velocityY = v * 0.6 + velocityY * 0.4;
+                        lastY = e.clientY;
+                        lastTime = now;
+                    }
+                    wheelDrum.scrollTop = startScrollTop - dy;
+                });
+
+                const endNegoDrag = function(e) {
+                    if (!isDragging) return;
+                    isDragging = false;
+                    wheelDrum.classList.remove('is-dragging');
+                    if (wheelDrum.hasPointerCapture(e.pointerId)) wheelDrum.releasePointerCapture(e.pointerId);
+                    wheelDrum.style.removeProperty('scroll-snap-type');
+                    wheelDrum.style.removeProperty('scroll-behavior');
+
+                    if (hasDragged) {
+                        preventClickUntil = performance.now() + 100;
+                        if (performance.now() - lastTime > 80) velocityY = 0;
+                        const projected = wheelDrum.scrollTop - velocityY * 115;
+                        const target = Math.max(0, Math.min(negoOptions.length - 1, Math.round(projected / negoRowHeight())));
+                        scrollNegoToIndex(target, true);
+                    } else {
+                        const clicked = e.target.closest('.nego-drum-item');
+                        if (clicked && wheelDrum.contains(clicked)) {
+                            scrollNegoToIndex(Number(clicked.dataset.index), true);
+                        } else {
+                            scrollNegoToIndex(Math.round(wheelDrum.scrollTop / negoRowHeight()), true);
+                        }
+                    }
+                };
+
+                wheelDrum.addEventListener('pointerup', endNegoDrag);
+                wheelDrum.addEventListener('pointercancel', endNegoDrag);
+
+                wheelDrum.addEventListener('click', function(e) {
+                    if (performance.now() < preventClickUntil) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        return;
+                    }
+                    const clicked = e.target.closest('.nego-drum-item');
+                    if (clicked && wheelDrum.contains(clicked)) {
+                        const idx = Number(clicked.dataset.index);
+                        if (idx !== activeNegoIdx) scrollNegoToIndex(idx, true);
+                    }
+                }, true);
+
+                wheelDrum.addEventListener('keydown', function(e) {
+                    if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) return;
+                    e.preventDefault();
+                    let next = activeNegoIdx;
+                    if (e.key === 'ArrowUp') next -= 1;
+                    if (e.key === 'ArrowDown') next += 1;
+                    if (e.key === 'PageUp') next -= 4;
+                    if (e.key === 'PageDown') next += 4;
+                    if (e.key === 'Home') next = 0;
+                    if (e.key === 'End') next = negoOptions.length - 1;
+                    scrollNegoToIndex(next, true);
+                });
+
+                if (btnStepDown) {
+                    btnStepDown.addEventListener('click', function() {
+                        if (activeNegoIdx > 0) scrollNegoToIndex(activeNegoIdx - 1, true);
+                    });
+                }
+                if (btnStepUp) {
+                    btnStepUp.addEventListener('click', function() {
+                        if (activeNegoIdx < negoOptions.length - 1) scrollNegoToIndex(activeNegoIdx + 1, true);
+                    });
+                }
+
+                updateNegoUI(negoOptions[activeNegoIdx], false);
+            }
+
+            function openNegoModal() {
+                if (!modalNego) return;
+                modalNego.showModal();
+                requestAnimationFrame(function() {
+                    requestAnimationFrame(alignNegoWheel);
+                });
+            }
+
             if (btnNego && modalNego) {
-                btnNego.addEventListener('click', function() {
-                    modalNego.showModal();
+                btnNego.addEventListener('click', openNegoModal);
+                modalNego.addEventListener('click', function(e) {
+                    if (e.target === modalNego) modalNego.close();
                 });
             }
 
             // Auto-open modal nego bila diakses melalui hash #nego dari search.php
             if (window.location.hash === '#nego' && btnNego && modalNego) {
-                modalNego.showModal();
+                openNegoModal();
             }
 
             closeDialogButtons.forEach(function(btn) {
@@ -1525,42 +2213,64 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
             });
 
             const submitTawaran = document.getElementById('submit-tawaran');
+
+            function dispatchNegoForm(nominal) {
+                if (submitTawaran) submitTawaran.disabled = true;
+                if (modalNego && modalNego.open) modalNego.close();
+
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = 'detail_produk.php?id=<?= (int)$idProduk ?>';
+                form.className = 'hidden';
+
+                const fields = {
+                    csrf_token: <?= json_encode($csrfCheckout, JSON_UNESCAPED_UNICODE) ?>,
+                    action: 'ajukan_nego',
+                    produk_id: '<?= (int)$idProduk ?>',
+                    nominal: String(nominal),
+                    qty: String(getSelectedQty())
+                };
+
+                Object.keys(fields).forEach(function(key) {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = key;
+                    input.value = fields[key];
+                    form.appendChild(input);
+                });
+
+                document.body.appendChild(form);
+                form.submit();
+            }
+
             if (submitTawaran) {
                 submitTawaran.addEventListener('click', function() {
-                    if (!inputTawaran) return;
-                    const nominal = parseInt(inputTawaran.value, 10);
-                    const minHarga = parseInt(inputTawaran.getAttribute('min'), 10) || 1000;
-                    const maxHarga = parseInt(inputTawaran.getAttribute('max'), 10);
-                    if (!nominal || nominal < minHarga || (maxHarga && nominal > maxHarga)) {
-                        alert('Masukkan nominal tawaran yang valid (Rp ' + minHarga.toLocaleString('id-ID') + ' - Rp ' + maxHarga.toLocaleString('id-ID') + ').');
+                    if (!negoConfig.canSubmitNow || negoOptions.length === 0) return;
+                    const nominal = negoOptions[activeNegoIdx];
+                    if (!nominal || nominal < negoConfig.effectiveMin || nominal > negoConfig.maxValid) {
+                        showToast('Pilih nominal penawaran yang valid.');
                         return;
                     }
-                    submitTawaran.disabled = true;
-                    modalNego.close();
 
-                    const form = document.createElement('form');
-                    form.method = 'POST';
-                    form.action = 'detail_produk.php?id=<?= (int)$idProduk ?>';
-                    form.className = 'hidden';
+                    const discountPct = Math.max(1, Math.round(((negoConfig.hargaAsli - nominal) / negoConfig.hargaAsli) * 100));
+                    if (discountPct > negoConfig.severeDiscountGt && typeof window.looteConfirm === 'function') {
+                        const sisaInfo = negoConfig.remainingQuota < 3
+                            ? ' (sisa ' + negoConfig.remainingQuota + 'x kesempatan hari ini)'
+                            : '';
+                        window.looteConfirm({
+                            variant: 'warning',
+                            title: 'Tawaran Terlalu Sadis (-' + discountPct + '%)',
+                            message: 'Nominal ' + fmtRpNego(nominal) + ' terpaut jauh dari harga asli (' + fmtRpNego(negoConfig.hargaAsli) + '), sehingga kemungkinan besar akan ditolak penjual. Kesempatan pengajuan negosiasi dibatasi maksimal 3x per hari' + sisaInfo + ', dan setelah ditolak kamu harus menunggu 30 menit serta menaikkan tawaran.',
+                            confirmText: 'Tetap Kirim Tawaran',
+                            cancelText: 'Ubah Tawaran',
+                            onConfirm: function() {
+                                dispatchNegoForm(nominal);
+                            }
+                        });
+                        return;
+                    }
 
-                    const fields = {
-                        csrf_token: <?= json_encode($csrfCheckout, JSON_UNESCAPED_UNICODE) ?>,
-                        action: 'ajukan_nego',
-                        produk_id: '<?= (int)$idProduk ?>',
-                        nominal: String(nominal),
-                        qty: String(getSelectedQty())
-                    };
-
-                    Object.keys(fields).forEach(function(key) {
-                        const input = document.createElement('input');
-                        input.type = 'hidden';
-                        input.name = key;
-                        input.value = fields[key];
-                        form.appendChild(input);
-                    });
-
-                    document.body.appendChild(form);
-                    form.submit();
+                    dispatchNegoForm(nominal);
                 });
             }
 

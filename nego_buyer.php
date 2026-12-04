@@ -171,7 +171,6 @@ if ($db instanceof PDO) {
                 $catSlug = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)$row['nama_kategori']), 0, 5) ?: 'ITEM');
                 $code = '#NEG-' . $catSlug . '-' . str_pad((string)$row['id'], 4, '0', STR_PAD_LEFT);
                 $kondisi = (string)($row['kondisi'] ?? 'Bekas');
-                $isBaru = stripos($kondisi, 'Baru') !== false;
 
                 $hargaAsliNominal = (int)$row['harga_asli'];
                 $lastOfferNominal = (int)($row['tawaran_terakhir_harga'] ?? $row['harga_deal'] ?? $row['harga_asli']);
@@ -190,7 +189,6 @@ if ($db instanceof PDO) {
                     'status_icon'        => $statusIcon,
                     'nama_produk'        => (string)$row['nama_produk'],
                     'kondisi'            => $kondisi,
-                    'kondisi_badge_bg'   => $isBaru ? 'bg-brand-yellow text-[#272727]' : 'bg-[#272727] text-white',
                     'tipe_arah'          => 'keluar',
                     'subteks'            => 'Kamu mengajukan penawaran',
                     'subteks_icon'       => 'ph-user',
@@ -476,10 +474,7 @@ $filterTabs = [
 
                                 <!-- Body Kartu: Thumbnail, Info Produk -->
                                 <?php
-                                $isBaru = strtolower(trim($item['kondisi'])) === 'baru';
-                                $kondisiClasses = $isBaru
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                                    : 'bg-[#FFF8E1] text-[#92400E] border border-amber-200/70';
+                                $kondisiClasses = kondisiBadgeClasses((string)$item['kondisi']);
                                 $catIcon = kategoriIcon($item['nama_kategori'] ?? '');
                                 $detailHref = htmlspecialchars($item['detail_url'], ENT_QUOTES, 'UTF-8');
                                 ?>

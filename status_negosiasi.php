@@ -85,7 +85,7 @@ try {
     $db = getDbConnection();
 
     // POST Handler: Aksi Lanjutan Pembeli pada Negosiasi
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['ajukan_harga_baru', 'terima_tawaran', 'tolak_penawaran'], true)) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['ajukan_harga_baru', 'terima_tawaran', 'tolak_penawaran', 'batalkan_penawaran'], true)) {
         $action      = (string)$_POST['action'];
         $postedToken = (string)($_POST['csrf_token'] ?? '');
         $reqNegoId   = isset($_POST['nego_id']) && is_numeric($_POST['nego_id']) ? (int)$_POST['nego_id'] : 0;
@@ -118,15 +118,63 @@ try {
         $hargaAsliN = (int)$targetNego['harga_asli'];
 
         if ($action === 'ajukan_harga_baru') {
-            $nominal = isset($_POST['nominal']) && is_numeric($_POST['nominal']) ? (int)$_POST['nominal'] : 0;
-            $minWajar = max(1000, (int)ceil($hargaAsliN * 0.5));
+            $nominalRaw = preg_replace('/[^0-9]/', '', (string)($_POST['nominal'] ?? ''));
+            $nominal    = $nominalRaw !== '' ? (int)$nominalRaw : 0;
             if ($curStatus !== 'counter_offer') {
                 $_SESSION['nego_flash'] = ['message' => 'Tawaran baru hanya dapat diajukan saat ada penawaran balik dari penjual.'];
                 header('Location: ' . $redirectSelf);
                 exit;
             }
-            if ($nominal < $minWajar || $nominal >= $hargaAsliN) {
-                $_SESSION['nego_flash'] = ['message' => 'Nominal tawaran harus antara Rp ' . number_format($minWajar, 0, ',', '.') . ' hingga di bawah Rp ' . number_format($hargaAsliN, 0, ',', '.') . '.'];
+
+            // Ambil tawaran terakhir pembeli & penjual pada sesi ini agar koridor negosiasi selalu mengerucut
+            $stmtLastBuyerPost = $db->prepare("
+                SELECT harga
+                FROM riwayat_negosiasi
+                WHERE id_negosiasi = ? AND pengirim_tawaran = 'pembeli'
+                ORDER BY waktu DESC, id DESC
+                LIMIT 1
+            ");
+            $stmtLastBuyerPost->execute([$reqNegoId]);
+            $lastBuyerOfferPost = (int)($stmtLastBuyerPost->fetchColumn() ?: 0);
+
+            $stmtLastSellerPost = $db->prepare("
+                SELECT harga
+                FROM riwayat_negosiasi
+                WHERE id_negosiasi = ? AND pengirim_tawaran = 'penjual'
+                ORDER BY waktu DESC, id DESC
+                LIMIT 1
+            ");
+            $stmtLastSellerPost->execute([$reqNegoId]);
+            $lastSellerOfferPost = (int)($stmtLastSellerPost->fetchColumn() ?: 0);
+
+            $counterRules = hitungAturanCounterNego($hargaAsliN, $lastBuyerOfferPost, $lastSellerOfferPost, 'pembeli');
+            $counterStep  = (int)$counterRules['step'];
+            $minCounter   = (int)$counterRules['min_allowed'];
+            $maxCounter   = (int)$counterRules['max_allowed'];
+
+            if (!$counterRules['can_counter']) {
+                $_SESSION['nego_flash'] = ['message' => 'Selisih tawaran sudah sangat dekat. Silakan langsung terima penawaran penjual atau tolak.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+            if ($nominal <= 0 || $nominal % $counterStep !== 0) {
+                $_SESSION['nego_flash'] = ['message' => 'Nominal tawaran harus kelipatan ' . formatRupiah($counterStep) . ' (tidak diperbolehkan angka perak).'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+            if ($nominal < $minCounter) {
+                $floorHint = $lastBuyerOfferPost > 0
+                    ? 'Tawaran baru harus lebih tinggi dari tawaran terakhirmu (' . formatRupiah($lastBuyerOfferPost) . '), minimal ' . formatRupiah($minCounter) . '.'
+                    : 'Nominal tawaran minimal ' . formatRupiah($minCounter) . '.';
+                $_SESSION['nego_flash'] = ['message' => $floorHint];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+            if ($nominal > $maxCounter || $nominal >= $hargaAsliN) {
+                $ceilHint = $lastSellerOfferPost > 0
+                    ? 'Tawaran baru harus di bawah penawaran balik penjual (' . formatRupiah($lastSellerOfferPost) . '), maksimal ' . formatRupiah($maxCounter) . '. Jika setuju, klik Terima & Checkout.'
+                    : 'Nominal tawaran maksimal ' . formatRupiah($maxCounter) . '.';
+                $_SESSION['nego_flash'] = ['message' => $ceilHint];
                 header('Location: ' . $redirectSelf);
                 exit;
             }
@@ -203,9 +251,55 @@ try {
             exit;
         }
 
+        if ($action === 'batalkan_penawaran') {
+            $db->beginTransaction();
+            try {
+                $stmtLockCancel = $db->prepare("
+                    SELECT id, id_produk, status
+                    FROM negosiasi
+                    WHERE id = ? AND id_pembeli = ?
+                    FOR UPDATE
+                ");
+                $stmtLockCancel->execute([$reqNegoId, $userId]);
+                $lockedNego = $stmtLockCancel->fetch();
+
+                if (!$lockedNego) {
+                    $db->rollBack();
+                    $_SESSION['nego_flash'] = ['message' => 'Data negosiasi tidak ditemukan.'];
+                    header('Location: nego_buyer.php');
+                    exit;
+                }
+
+                if ((string)$lockedNego['status'] !== 'pending') {
+                    $db->rollBack();
+                    $_SESSION['nego_flash'] = ['message' => 'Penawaran tidak dapat dibatalkan karena penjual sudah merespons atau sesi sudah berakhir.'];
+                    header('Location: ' . $redirectSelf);
+                    exit;
+                }
+
+                $stmtCancel = $db->prepare("
+                    DELETE FROM negosiasi
+                    WHERE id = ? AND id_pembeli = ? AND status = 'pending'
+                ");
+                $stmtCancel->execute([$reqNegoId, $userId]);
+                $db->commit();
+
+                $_SESSION['checkout_flash'] = ['message' => 'Penawaran berhasil dibatalkan. Kamu dapat langsung mengajukan penawaran baru.'];
+                header('Location: detail_produk.php?id=' . (int)$lockedNego['id_produk']);
+                exit;
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                $_SESSION['nego_flash'] = ['message' => 'Gagal membatalkan penawaran. Silakan coba lagi.'];
+                header('Location: ' . $redirectSelf);
+                exit;
+            }
+        }
+
         if ($action === 'tolak_penawaran') {
-            if (!in_array($curStatus, ['pending', 'counter_offer'], true)) {
-                $_SESSION['nego_flash'] = ['message' => 'Sesi negosiasi ini sudah tidak aktif.'];
+            if ($curStatus !== 'counter_offer') {
+                $_SESSION['nego_flash'] = ['message' => 'Penawaran hanya dapat ditolak saat ada penawaran balik dari penjual.'];
                 header('Location: ' . $redirectSelf);
                 exit;
             }
@@ -388,6 +482,7 @@ $hematAwal   = max(0, $hargaAsli - $tawaranPembeli);
 $persenAwal  = $hargaAsli > 0 ? number_format(($hematAwal / $hargaAsli) * 100, 1) . '%' : '0.0%';
 $hematBalik  = max(0, $hargaAsli - $tawaranPenjual);
 $persenBalik = $hargaAsli > 0 ? number_format(($hematBalik / $hargaAsli) * 100, 1) . '%' : '0.0%';
+$buyerCounterRules = hitungAturanCounterNego($hargaAsli, (int)$tawaranPembeli, (int)$tawaranPenjual, 'pembeli');
 
 // Status & metadata negosiasi
 $statusKey     = $negoRow['status'] ?? 'counter_offer';
@@ -591,7 +686,6 @@ $negosiasi = [
         'kategori'      => $produkRow['nama_kategori'],
         'foto'          => (string)($produkRow['foto'] ?? ''),
         'kondisi_badge' => $produkRow['kondisi'],
-        'garansi_badge' => 'Garansi Toko 7 Hari',
         'harga_asli'    => $hargaAsli,
         'proteksi'      => 'Rekber Proteksi Loot-E',
     ],
@@ -696,6 +790,22 @@ $penjual   = $negosiasi['penjual'];
 
         dialog::backdrop {
             background: rgba(39, 39, 39, 0.55);
+            backdrop-filter: blur(2px);
+        }
+
+        dialog[open] {
+            animation: looteCounterModalIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes looteCounterModalIn {
+            from {
+                opacity: 0;
+                transform: translateY(8px) scale(0.98);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -739,13 +849,9 @@ $penjual   = $negosiasi['penjual'];
 
                 <!-- Detail Produk -->
                 <div class="min-w-0 space-y-1.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="bg-[#F3F4F6] text-gray-600 text-[11px] font-medium px-2.5 py-0.5 rounded-[2px]">
-                            <?= htmlspecialchars($produk['kondisi_badge']) ?>
-                        </span>
-                        <span class="bg-[#272727] text-white text-[11px] font-semibold px-2.5 py-0.5 rounded-[2px] inline-flex items-center gap-1">
-                            <i class="ph ph-shield-check text-brand-yellow text-xs" aria-hidden="true"></i>
-                            <?= htmlspecialchars($produk['garansi_badge']) ?>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight <?= htmlspecialchars(kondisiBadgeClasses((string)$produk['kondisi_badge']), ENT_QUOTES, 'UTF-8') ?>">
+                            <?= htmlspecialchars((string)$produk['kondisi_badge'], ENT_QUOTES, 'UTF-8') ?>
                         </span>
                     </div>
 
@@ -906,7 +1012,7 @@ $penjual   = $negosiasi['penjual'];
                                 <i class="ph ph-clock text-sm" aria-hidden="true"></i>
                                 Menunggu Respons Penjual
                             </span>
-                            <button type="button" id="btn-tolak-penawaran"
+                            <button type="button" id="btn-batalkan-penawaran"
                                 class="bg-[#F00000] hover:bg-red-700 text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center transition active:scale-[0.99] cursor-pointer">
                                 Batalkan Penawaran
                             </button>
@@ -1184,42 +1290,135 @@ $penjual   = $negosiasi['penjual'];
 
     </main>
 
-    <!-- Dialog Modal: Ajukan Harga Baru -->
-    <dialog id="modal-harga-baru" class="p-6 bg-white rounded-xl border border-gray-300 shadow-2xl w-full max-w-md backdrop:bg-black/40">
+    <!-- Dialog Modal: Ajukan Harga Baru (Counter Dinamis Pembeli) -->
+    <dialog
+        id="modal-harga-baru"
+        aria-labelledby="modal-harga-baru-title"
+        class="p-0 bg-transparent max-w-[420px] w-[calc(100%-2rem)] m-auto overflow-visible">
+        <div class="bg-white text-[#272727] rounded-lg border border-gray-200/90 shadow-xl p-5 space-y-4 text-left">
+            <div class="flex items-start justify-between gap-3 border-b border-gray-200 pb-3">
+                <div class="min-w-0">
+                    <h3 id="modal-harga-baru-title" class="text-[15px] font-extrabold text-[#111827] tracking-tight leading-snug">
+                        Ajukan Harga Baru
+                    </h3>
+                    <p class="text-xs text-gray-500 mt-0.5 truncate">
+                        <?= htmlspecialchars($produk['nama']) ?>
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="close-dialog w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-400 hover:text-[#111827] hover:bg-gray-100 rounded-md transition shrink-0 cursor-pointer"
+                    aria-label="Tutup dialog">
+                    <i class="ph-bold ph-x text-base" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <!-- Koridor Negosiasi Aktif -->
+            <div class="grid grid-cols-2 gap-2.5 bg-[#F4F5F7] border border-gray-200/90 rounded-md p-3">
+                <div>
+                    <span class="block text-[11px] text-gray-500">Tawaran Terakhirmu</span>
+                    <span class="block text-sm font-extrabold text-[#111827] tabular-nums mt-0.5">
+                        <?= formatRupiah((int)$penawaran['awal']) ?>
+                    </span>
+                </div>
+                <div class="border-l border-gray-200 pl-2.5">
+                    <span class="block text-[11px] text-gray-500">Tawaran Balik Penjual</span>
+                    <span class="block text-sm font-extrabold text-amber-800 tabular-nums mt-0.5">
+                        <?= formatRupiah((int)$penawaran['balik_penjual']) ?>
+                    </span>
+                </div>
+            </div>
+
+            <?php if (!$buyerCounterRules['can_counter']): ?>
+                <div class="rounded-md bg-amber-50 border border-amber-200/90 px-3 py-2.5 text-xs text-amber-900 leading-relaxed">
+                    Selisih tawaranmu dengan penawaran penjual sudah sangat rapat. Silakan langsung klik <strong>Terima &amp; Checkout</strong> atau tolak penawaran.
+                </div>
+            <?php else: ?>
+                <!-- Input Angka Dinamis (Bebas Ketik, Wajib Kelipatan Rp 1.000) -->
+                <div class="space-y-2">
+                    <label for="input-harga-baru" class="block text-xs font-bold text-[#111827]">
+                        Nominal Tawaran Baru
+                    </label>
+                    <div class="relative">
+                        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-gray-500">Rp</span>
+                        <input
+                            type="text"
+                            inputmode="numeric"
+                            autocomplete="off"
+                            id="input-harga-baru"
+                            value="<?= number_format((int)$buyerCounterRules['suggested'], 0, ',', '.') ?>"
+                            placeholder="<?= number_format((int)$buyerCounterRules['suggested'], 0, ',', '.') ?>"
+                            class="w-full bg-white border border-gray-300 rounded-md pl-10 pr-3.5 py-2.5 text-base font-extrabold text-[#111827] tabular-nums placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition" />
+                    </div>
+                    <p class="text-[11px] text-gray-500 tabular-nums leading-relaxed">
+                        Rentang valid: <strong class="text-gray-700"><?= formatRupiah((int)$buyerCounterRules['min_allowed']) ?></strong> s/d <strong class="text-gray-700"><?= formatRupiah((int)$buyerCounterRules['max_allowed']) ?></strong> (kelipatan Rp 1.000, tanpa angka perak).
+                    </p>
+
+                    <!-- Feedback Error Inline + Tombol Auto-Bulatkan Perak -->
+                    <div id="buyer-counter-error-wrap" class="hidden rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 space-y-1.5" role="alert">
+                        <p id="buyer-counter-error-msg" class="font-medium leading-snug"></p>
+                        <button
+                            type="button"
+                            id="btn-buyer-round-thousand"
+                            class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-[11px] font-bold transition cursor-pointer">
+                            Bulatkan ke Rp 0
+                        </button>
+                    </div>
+
+                    <!-- Akses Cepat Penyesuaian Nominal -->
+                    <div class="flex items-center justify-between gap-2 pt-0.5">
+                        <span class="text-[11px] text-gray-500 shrink-0">Isi cepat</span>
+                        <div id="buyer-counter-chips" class="flex flex-wrap justify-end gap-1.5">
+                            <button type="button" data-counter-preset="mid"
+                                class="min-h-[30px] px-2.5 py-1 rounded border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-gray-700 transition cursor-pointer tabular-nums">
+                                Titik Tengah
+                            </button>
+                            <button type="button" data-counter-bump="10000"
+                                class="min-h-[30px] px-2.5 py-1 rounded border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-gray-700 transition cursor-pointer tabular-nums">
+                                +10rb
+                            </button>
+                            <button type="button" data-counter-bump="25000"
+                                class="min-h-[30px] px-2.5 py-1 rounded border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-gray-700 transition cursor-pointer tabular-nums">
+                                +25rb
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <div class="pt-3 border-t border-gray-200 flex items-center justify-end gap-2">
+                <button
+                    type="button"
+                    class="close-dialog min-h-[40px] px-4 py-2 border border-gray-300 rounded-md text-xs font-bold text-[#272727] bg-white hover:bg-gray-100 transition cursor-pointer">
+                    Batal
+                </button>
+                <button
+                    type="button"
+                    id="submit-harga-baru"
+                    <?= $buyerCounterRules['can_counter'] ? '' : 'disabled' ?>
+                    class="min-h-[40px] px-4 py-2 bg-brand-yellow rounded-md text-[#272727] text-xs font-bold hover:brightness-95 active:scale-[0.98] disabled:opacity-45 transition cursor-pointer">
+                    Kirim Tawaran Baru
+                </button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Dialog Modal: Konfirmasi Batalkan / Tolak -->
+    <dialog id="modal-konfirmasi-aksi" aria-labelledby="modal-konfirmasi-title" class="p-6 bg-white rounded-md border border-gray-300 shadow-2xl w-[calc(100%-2rem)] max-w-sm backdrop:bg-black/40">
         <div class="space-y-4">
-            <div class="flex items-center justify-between border-b border-gray-200 pb-2">
-                <h3 class="text-base font-bold text-gray-900">Ajukan Harga Baru</h3>
-                <button type="button" class="close-dialog text-gray-500 hover:text-gray-900 p-1 font-bold text-lg cursor-pointer" aria-label="Tutup dialog">
+            <div class="flex items-center justify-between border-b border-gray-200 pb-2.5">
+                <h3 id="modal-konfirmasi-title" class="text-base font-bold text-[#272727]">Konfirmasi Aksi</h3>
+                <button type="button" data-close-dialog="modal-konfirmasi-aksi" class="text-[#52525B] hover:text-[#272727] p-1 font-bold text-lg cursor-pointer" aria-label="Tutup dialog">
                     <i class="ph ph-x" aria-hidden="true"></i>
                 </button>
             </div>
-            <p class="text-xs text-gray-600">
-                Ajukan penawaran harga baru untuk <strong><?= htmlspecialchars($produk['nama']) ?></strong>. Penawaran balik penjual saat ini: <?= formatRupiah((int)$penawaran['balik_penjual']) ?>.
-            </p>
-            <div>
-                <label for="input-harga-baru" class="block text-xs font-semibold text-gray-700 mb-1">Nominal Tawaran Baru (Rp)</label>
-                <input
-                    type="number"
-                    id="input-harga-baru"
-                    placeholder="Contoh: <?= max(1000, (int)(round(($penawaran['balik_penjual'] * 0.95) / 1000) * 1000)) ?>"
-                    min="1000"
-                    max="<?= (int)$produk['harga_asli'] ?>"
-                    class="w-full border border-gray-300 rounded-md p-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow" />
-            </div>
-            <div>
-                <label for="input-catatan-baru" class="block text-xs font-semibold text-gray-700 mb-1">Catatan untuk Penjual (Opsional)</label>
-                <textarea
-                    id="input-catatan-baru"
-                    rows="2"
-                    placeholder="Contoh: Bisa kurang sedikit lagi gan? Siap langsung checkout."
-                    class="w-full border border-gray-300 rounded-md p-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow"></textarea>
-            </div>
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" class="close-dialog px-4 py-2 border border-gray-300 rounded-md text-xs font-bold text-gray-700 hover:bg-gray-100 cursor-pointer">
+            <p id="modal-konfirmasi-desc" class="text-xs text-[#52525B] leading-relaxed"></p>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" data-close-dialog="modal-konfirmasi-aksi" class="px-4 py-2 min-h-[40px] border border-gray-300 rounded-sm text-xs font-bold text-[#272727] hover:bg-gray-100 transition cursor-pointer">
                     Batal
                 </button>
-                <button type="button" id="submit-harga-baru" class="px-4 py-2 bg-brand-yellow rounded-md text-brand-dark text-xs font-bold hover:bg-yellow-400 cursor-pointer">
-                    Kirim Tawaran Baru
+                <button type="button" id="btn-konfirmasi-ya" class="px-4 py-2 min-h-[40px] bg-brand-yellow rounded-sm text-[#272727] text-xs font-bold hover:brightness-95 transition cursor-pointer">
+                    Ya, Lanjutkan
                 </button>
             </div>
         </div>
@@ -1272,16 +1471,91 @@ $penjual   = $negosiasi['penjual'];
             }
 
             const modalHargaBaru = document.getElementById('modal-harga-baru');
+            const modalKonfirmasi = document.getElementById('modal-konfirmasi-aksi');
+            const modalKonfirmasiTitle = document.getElementById('modal-konfirmasi-title');
+            const modalKonfirmasiDesc = document.getElementById('modal-konfirmasi-desc');
+            const btnKonfirmasiYa = document.getElementById('btn-konfirmasi-ya');
             const btnAjukanBaru = document.getElementById('btn-ajukan-harga-baru');
             const btnTerima = document.getElementById('btn-terima-checkout');
+            const btnBatalkan = document.getElementById('btn-batalkan-penawaran');
             const btnTolak = document.getElementById('btn-tolak-penawaran');
             const submitHargaBaru = document.getElementById('submit-harga-baru');
             const inputHargaBaru = document.getElementById('input-harga-baru');
-            const inputCatatanBaru = document.getElementById('input-catatan-baru');
+            const buyerErrorWrap = document.getElementById('buyer-counter-error-wrap');
+            const buyerErrorMsg = document.getElementById('buyer-counter-error-msg');
+            const btnBuyerRound = document.getElementById('btn-buyer-round-thousand');
             const closeButtons = document.querySelectorAll('.close-dialog');
+            const buyerCounterCfg = <?= json_encode([
+                'step'            => (int)$buyerCounterRules['step'],
+                'minAllowed'      => (int)$buyerCounterRules['min_allowed'],
+                'maxAllowed'      => (int)$buyerCounterRules['max_allowed'],
+                'lastBuyerOffer'  => (int)$buyerCounterRules['last_buyer_offer'],
+                'lastSellerOffer' => (int)$buyerCounterRules['last_seller_offer'],
+                'suggested'       => (int)$buyerCounterRules['suggested'],
+                'canCounter'      => (bool)$buyerCounterRules['can_counter'],
+            ], JSON_UNESCAPED_UNICODE) ?>;
             const toast = document.getElementById('toast-msg');
             const toastText = document.getElementById('toast-text');
             let toastTimer = null;
+            let pendingConfirmAction = null;
+
+            function formatAngkaID(num) {
+                return Math.max(0, Math.round(num)).toLocaleString('id-ID');
+            }
+
+            function parseNominalInput(str) {
+                const digits = String(str || '').replace(/[^0-9]/g, '');
+                return digits ? parseInt(digits, 10) : 0;
+            }
+
+            function validateBuyerCounterInput(showErrors) {
+                if (!inputHargaBaru || !buyerCounterCfg.canCounter) return { valid: false, nominal: 0 };
+                const nominal = parseNominalInput(inputHargaBaru.value);
+                let err = '';
+                let roundSuggestion = 0;
+
+                if (!nominal) {
+                    err = 'Masukkan nominal tawaran baru.';
+                } else if (nominal % buyerCounterCfg.step !== 0) {
+                    const rounded = Math.min(
+                        buyerCounterCfg.maxAllowed,
+                        Math.max(buyerCounterCfg.minAllowed, Math.round(nominal / buyerCounterCfg.step) * buyerCounterCfg.step)
+                    );
+                    roundSuggestion = rounded;
+                    err = 'Nominal tidak boleh mengandung angka perak (wajib kelipatan Rp 1.000).';
+                } else if (nominal < buyerCounterCfg.minAllowed) {
+                    err = 'Tidak boleh sama atau di bawah tawaran terakhirmu (Rp ' + formatAngkaID(buyerCounterCfg.lastBuyerOffer) + '). Minimal Rp ' + formatAngkaID(buyerCounterCfg.minAllowed) + '.';
+                } else if (nominal > buyerCounterCfg.maxAllowed) {
+                    err = 'Nominal sudah mencapai tawaran penjual (Rp ' + formatAngkaID(buyerCounterCfg.lastSellerOffer) + '). Maksimal Rp ' + formatAngkaID(buyerCounterCfg.maxAllowed) + ', atau klik Terima & Checkout.';
+                }
+
+                if (buyerErrorWrap && buyerErrorMsg) {
+                    if (showErrors && err) {
+                        buyerErrorMsg.textContent = err;
+                        buyerErrorWrap.classList.remove('hidden');
+                        if (btnBuyerRound) {
+                            if (roundSuggestion > 0) {
+                                btnBuyerRound.textContent = 'Bulatkan ke Rp ' + formatAngkaID(roundSuggestion);
+                                btnBuyerRound.dataset.target = String(roundSuggestion);
+                                btnBuyerRound.classList.remove('hidden');
+                            } else {
+                                btnBuyerRound.classList.add('hidden');
+                            }
+                        }
+                    } else {
+                        buyerErrorWrap.classList.add('hidden');
+                        if (btnBuyerRound) btnBuyerRound.classList.add('hidden');
+                    }
+                }
+
+                return { valid: !err, nominal: nominal };
+            }
+
+            function setBuyerCounterValue(val) {
+                if (!inputHargaBaru) return;
+                inputHargaBaru.value = val > 0 ? formatAngkaID(val) : '';
+                validateBuyerCounterInput(true);
+            }
 
             function showToast(message) {
                 if (!toast || !toastText) return;
@@ -1295,15 +1569,73 @@ $penjual   = $negosiasi['penjual'];
 
             if (btnAjukanBaru && modalHargaBaru) {
                 btnAjukanBaru.addEventListener('click', function() {
+                    if (inputHargaBaru && buyerCounterCfg.canCounter) {
+                        inputHargaBaru.value = formatAngkaID(buyerCounterCfg.suggested);
+                        validateBuyerCounterInput(false);
+                    }
                     modalHargaBaru.showModal();
+                    if (inputHargaBaru && buyerCounterCfg.canCounter) {
+                        inputHargaBaru.focus();
+                        inputHargaBaru.select();
+                    }
+                });
+                modalHargaBaru.addEventListener('click', function(e) {
+                    if (e.target === modalHargaBaru) modalHargaBaru.close();
                 });
             }
+
+            if (inputHargaBaru) {
+                inputHargaBaru.addEventListener('input', function() {
+                    const num = parseNominalInput(this.value);
+                    this.value = num > 0 ? formatAngkaID(num) : '';
+                    validateBuyerCounterInput(true);
+                });
+            }
+
+            if (btnBuyerRound) {
+                btnBuyerRound.addEventListener('click', function() {
+                    const target = parseInt(this.dataset.target || '0', 10);
+                    if (target > 0) setBuyerCounterValue(target);
+                });
+            }
+
+            document.querySelectorAll('[data-counter-preset="mid"]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    setBuyerCounterValue(buyerCounterCfg.suggested);
+                });
+            });
+
+            document.querySelectorAll('[data-counter-bump]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    const bump = parseInt(this.getAttribute('data-counter-bump') || '0', 10);
+                    const base = parseNominalInput(inputHargaBaru ? inputHargaBaru.value : '') || buyerCounterCfg.lastBuyerOffer;
+                    const snapped = Math.round((base + bump) / buyerCounterCfg.step) * buyerCounterCfg.step;
+                    const clamped = Math.min(buyerCounterCfg.maxAllowed, Math.max(buyerCounterCfg.minAllowed, snapped));
+                    setBuyerCounterValue(clamped);
+                });
+            });
 
             closeButtons.forEach(function(btn) {
                 btn.addEventListener('click', function() {
                     if (modalHargaBaru && modalHargaBaru.open) modalHargaBaru.close();
                 });
             });
+
+            document.querySelectorAll('[data-close-dialog]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    const targetId = this.getAttribute('data-close-dialog');
+                    const dlg = targetId ? document.getElementById(targetId) : null;
+                    if (dlg && dlg.open) dlg.close();
+                });
+            });
+
+            if (modalKonfirmasi) {
+                modalKonfirmasi.addEventListener('click', function(e) {
+                    const rect = modalKonfirmasi.getBoundingClientRect();
+                    const outside = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+                    if (outside) modalKonfirmasi.close();
+                });
+            }
 
             function submitNegoAction(action, extraFields) {
                 const negoId = <?= (int)($negoRow['id'] ?? 0) ?>;
@@ -1336,16 +1668,14 @@ $penjual   = $negosiasi['penjual'];
 
             if (submitHargaBaru && inputHargaBaru && modalHargaBaru) {
                 submitHargaBaru.addEventListener('click', function() {
-                    const nominal = parseInt(inputHargaBaru.value, 10);
-                    const minHarga = Math.max(1000, Math.ceil(<?= (int)$hargaAsli ?> * 0.5));
-                    const maxHarga = parseInt(inputHargaBaru.getAttribute('max'), 10);
-                    if (!nominal || nominal < minHarga || (maxHarga && nominal >= <?= (int)$hargaAsli ?>)) {
-                        alert('Masukkan nominal tawaran yang valid (Rp ' + minHarga.toLocaleString('id-ID') + ' - Rp ' + (<?= (int)$hargaAsli ?> - 1).toLocaleString('id-ID') + ').');
+                    const res = validateBuyerCounterInput(true);
+                    if (!res.valid) {
+                        inputHargaBaru.focus();
                         return;
                     }
                     submitHargaBaru.disabled = true;
                     modalHargaBaru.close();
-                    submitNegoAction('ajukan_harga_baru', { nominal: String(nominal) });
+                    submitNegoAction('ajukan_harga_baru', { nominal: String(res.nominal) });
                 });
             }
 
@@ -1356,13 +1686,38 @@ $penjual   = $negosiasi['penjual'];
                 });
             }
 
-            if (btnTolak) {
-                btnTolak.addEventListener('click', function() {
-                    if (!confirm('Yakin ingin menolak/membatalkan penawaran ini?')) {
-                        return;
+            if (btnBatalkan && modalKonfirmasi) {
+                btnBatalkan.addEventListener('click', function() {
+                    pendingConfirmAction = 'batalkan_penawaran';
+                    if (modalKonfirmasiTitle) modalKonfirmasiTitle.textContent = 'Batalkan Penawaran';
+                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Yakin ingin membatalkan penawaran ini? Kamu dapat langsung mengajukan penawaran baru setelahnya tanpa masa jeda.';
+                    if (btnKonfirmasiYa) {
+                        btnKonfirmasiYa.textContent = 'Ya, Batalkan Penawaran';
+                        btnKonfirmasiYa.className = 'px-4 py-2 min-h-[40px] bg-[#DC2626] rounded-sm text-white text-xs font-bold hover:bg-[#B91C1C] transition cursor-pointer';
                     }
-                    btnTolak.disabled = true;
-                    submitNegoAction('tolak_penawaran');
+                    modalKonfirmasi.showModal();
+                });
+            }
+
+            if (btnTolak && modalKonfirmasi) {
+                btnTolak.addEventListener('click', function() {
+                    pendingConfirmAction = 'tolak_penawaran';
+                    if (modalKonfirmasiTitle) modalKonfirmasiTitle.textContent = 'Tolak Penawaran';
+                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Yakin ingin menolak penawaran balik dari penjual ini?';
+                    if (btnKonfirmasiYa) {
+                        btnKonfirmasiYa.textContent = 'Ya, Tolak Penawaran';
+                        btnKonfirmasiYa.className = 'px-4 py-2 min-h-[40px] bg-[#DC2626] rounded-sm text-white text-xs font-bold hover:bg-[#B91C1C] transition cursor-pointer';
+                    }
+                    modalKonfirmasi.showModal();
+                });
+            }
+
+            if (btnKonfirmasiYa && modalKonfirmasi) {
+                btnKonfirmasiYa.addEventListener('click', function() {
+                    if (!pendingConfirmAction) return;
+                    btnKonfirmasiYa.disabled = true;
+                    modalKonfirmasi.close();
+                    submitNegoAction(pendingConfirmAction);
                 });
             }
 
