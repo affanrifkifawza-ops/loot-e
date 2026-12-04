@@ -204,12 +204,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'message' => 'Penawaran ' . formatRupiah($buyerOffer) . ' dari ' . $pembeliNm . ' untuk "' . $namaProduk . '" berhasil disetujui.',
             ];
         } elseif ($action === 'tawar_balik') {
-            $nominalRaw = $_POST['nominal_tawar_balik'] ?? '';
-            $nominal    = is_numeric($nominalRaw) ? (int)$nominalRaw : 0;
+            $nominalRaw = preg_replace('/[^0-9]/', '', (string)($_POST['nominal_tawar_balik'] ?? ''));
+            $nominal    = $nominalRaw !== '' ? (int)$nominalRaw : 0;
 
-            if ($nominal <= $buyerOffer || $nominal > $hargaAsli || $nominal > 2000000000) {
+            $stmtLastSeller = $db->prepare("
+                SELECT harga
+                FROM riwayat_negosiasi
+                WHERE id_negosiasi = ? AND pengirim_tawaran = 'penjual'
+                ORDER BY waktu DESC, id DESC
+                LIMIT 1
+            ");
+            $stmtLastSeller->execute([$negoId]);
+            $lastSellerOffer = (int)($stmtLastSeller->fetchColumn() ?: 0);
+
+            $sellerRules = hitungAturanCounterNego($hargaAsli, $buyerOffer, $lastSellerOffer, 'penjual');
+            $counterStep = (int)$sellerRules['step'];
+            $minCounter  = (int)$sellerRules['min_allowed'];
+            $maxCounter  = (int)$sellerRules['max_allowed'];
+
+            if (!$sellerRules['can_counter']) {
                 throw new RuntimeException(
-                    'Nominal tawar balik harus di atas ' . formatRupiah($buyerOffer) . ' hingga maksimal ' . formatRupiah($hargaAsli) . '.'
+                    'Selisih tawaran sudah sangat dekat. Silakan langsung setujui penawaran pembeli.'
+                );
+            }
+            if ($nominal <= 0 || $nominal % $counterStep !== 0) {
+                throw new RuntimeException(
+                    'Nominal tawar balik harus kelipatan ' . formatRupiah($counterStep) . ' (tidak diperbolehkan angka perak).'
+                );
+            }
+            if ($nominal < $minCounter || $nominal > $maxCounter || $nominal > 2000000000) {
+                throw new RuntimeException(
+                    'Nominal tawar balik harus antara ' . formatRupiah($minCounter) . ' hingga maksimal ' . formatRupiah($maxCounter) . '.'
                 );
             }
 
@@ -905,22 +930,46 @@ $statusMetaMap = [
                 </div>
 
                 <!-- Input Nominal Tawar Balik -->
-                <div>
-                    <label for="input-nominal-tawar-balik" class="block text-xs font-bold text-[#272727] mb-1.5">
+                <div class="space-y-2">
+                    <label for="input-nominal-tawar-balik" class="block text-xs font-bold text-[#272727]">
                         Nominal Tawar Balik (Rp)
                     </label>
                     <div class="relative">
                         <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#6B7280]">Rp</span>
-                        <input type="number"
+                        <input type="text"
+                            inputmode="numeric"
+                            autocomplete="off"
                             id="input-nominal-tawar-balik"
                             name="nominal_tawar_balik"
-                            step="1000"
                             required
                             placeholder="Masukkan harga tawar balik"
-                            class="w-full bg-white border border-gray-300 rounded-[2px] pl-9 pr-3.5 py-2.5 text-sm font-semibold text-[#272727] placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition tabular-nums" />
+                            class="w-full bg-white border border-gray-300 rounded-[2px] pl-9 pr-3.5 py-2.5 text-sm font-extrabold text-[#272727] placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition tabular-nums" />
                     </div>
-                    <p id="tb-hint-range" class="mt-1 text-[11px] text-[#6B7280]"></p>
-                    <p id="tb-error-msg" class="hidden mt-1 text-[11px] font-semibold text-red-600" role="alert"></p>
+                    <p id="tb-hint-range" class="text-[11px] text-[#6B7280] tabular-nums leading-relaxed"></p>
+                    <div id="tb-error-wrap" class="hidden rounded-[4px] bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 space-y-1.5" role="alert">
+                        <p id="tb-error-msg" class="text-[11px] font-semibold leading-snug"></p>
+                        <button type="button" id="btn-tb-round-thousand"
+                            class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-[11px] font-bold transition cursor-pointer">
+                            Bulatkan ke Rp 0
+                        </button>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 pt-0.5">
+                        <span class="text-[11px] text-[#71717A] shrink-0">Isi cepat</span>
+                        <div class="flex flex-wrap justify-end gap-1.5">
+                            <button type="button" data-tb-preset="mid"
+                                class="min-h-[30px] px-2.5 py-1 rounded-[2px] border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-[#272727] transition cursor-pointer tabular-nums">
+                                Titik Tengah
+                            </button>
+                            <button type="button" data-tb-bump="-10000"
+                                class="min-h-[30px] px-2.5 py-1 rounded-[2px] border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-[#272727] transition cursor-pointer tabular-nums">
+                                -10rb
+                            </button>
+                            <button type="button" data-tb-bump="-25000"
+                                class="min-h-[30px] px-2.5 py-1 rounded-[2px] border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-[#272727] transition cursor-pointer tabular-nums">
+                                -25rb
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Input Pesan Balasan (Opsional) -->
@@ -1071,7 +1120,10 @@ $statusMetaMap = [
             const tbHargaAsli = document.getElementById('tb-harga-asli');
             const tbPenawaranPembeli = document.getElementById('tb-penawaran-pembeli');
             const tbHintRange = document.getElementById('tb-hint-range');
+            const tbErrorWrap = document.getElementById('tb-error-wrap');
             const tbErrorMsg = document.getElementById('tb-error-msg');
+            const btnTBRound = document.getElementById('btn-tb-round-thousand');
+            let activeTBBounds = { step: 1000, minAllowed: 0, maxAllowed: 0, suggested: 0, canCounter: false, penawaran: 0, existingTB: 0 };
 
             const modalDetail = document.getElementById('modal-detail-nego');
             const detailWaktu = document.getElementById('detail-nego-waktu');
@@ -1271,6 +1323,58 @@ $statusMetaMap = [
                 render();
             }
 
+            function parseNominalDigitsTB(str) {
+                const digits = String(str || '').replace(/[^0-9]/g, '');
+                return digits ? parseInt(digits, 10) : 0;
+            }
+
+            function formatAngkaTB(num) {
+                return Math.max(0, Math.round(num)).toLocaleString('id-ID');
+            }
+
+            function validateSellerCounterTB(showErrors) {
+                if (!inputNominalTB) return { valid: false, nominal: 0 };
+                const b = activeTBBounds;
+                const nominal = parseNominalDigitsTB(inputNominalTB.value);
+                let err = '';
+                let roundSuggestion = 0;
+
+                if (!b.canCounter) {
+                    err = 'Selisih tawaran sudah terlalu dekat. Silakan langsung setujui penawaran pembeli.';
+                } else if (!nominal) {
+                    err = 'Masukkan nominal tawar balik.';
+                } else if (nominal % b.step !== 0) {
+                    roundSuggestion = Math.min(b.maxAllowed, Math.max(b.minAllowed, Math.round(nominal / b.step) * b.step));
+                    err = 'Nominal tidak boleh mengandung angka perak (wajib kelipatan Rp 1.000).';
+                } else if (nominal < b.minAllowed) {
+                    err = 'Nominal tawar balik harus di atas penawaran pembeli (' + formatRupiahJS(b.penawaran) + '), minimal ' + formatRupiahJS(b.minAllowed) + '.';
+                } else if (nominal > b.maxAllowed) {
+                    err = b.existingTB > 0 && b.existingTB < b.hargaAsli
+                        ? 'Tawar balik baru harus lebih rendah dari tawar balik sebelummu (' + formatRupiahJS(b.existingTB) + '), maksimal ' + formatRupiahJS(b.maxAllowed) + '.'
+                        : 'Nominal tawar balik maksimal ' + formatRupiahJS(b.maxAllowed) + '.';
+                }
+
+                if (tbErrorWrap && tbErrorMsg) {
+                    if (showErrors && err) {
+                        tbErrorMsg.textContent = err;
+                        tbErrorWrap.classList.remove('hidden');
+                        if (btnTBRound) {
+                            if (roundSuggestion > 0) {
+                                btnTBRound.textContent = 'Bulatkan ke ' + formatRupiahJS(roundSuggestion);
+                                btnTBRound.dataset.target = String(roundSuggestion);
+                                btnTBRound.classList.remove('hidden');
+                            } else {
+                                btnTBRound.classList.add('hidden');
+                            }
+                        }
+                    } else {
+                        tbErrorWrap.classList.add('hidden');
+                        if (btnTBRound) btnTBRound.classList.add('hidden');
+                    }
+                }
+                return { valid: !err, nominal: nominal };
+            }
+
             function openTawarBalikModal(card) {
                 if (!modalTawarBalik || !card) return;
                 if (card.getAttribute('data-can-act') !== '1') return;
@@ -1286,12 +1390,16 @@ $statusMetaMap = [
                 const penawaran = parseInt(card.getAttribute('data-penawaran') || '0', 10);
                 const existingTB = parseInt(card.getAttribute('data-tawaran-balik') || '0', 10);
 
-                const step = hargaAsli - penawaran >= 2000 ? 1000 : 1;
-                const minNominal = penawaran + step;
-                const mid = Math.round(((hargaAsli + penawaran) / 2) / 1000) * 1000;
-                const suggested = (existingTB > penawaran && existingTB <= hargaAsli) ?
-                    existingTB :
-                    Math.min(hargaAsli, Math.max(minNominal, mid));
+                const step = 1000;
+                const minAllowed = Math.ceil((penawaran + 1) / step) * step;
+                const maxAllowed = (existingTB > 0 && existingTB < hargaAsli)
+                    ? Math.floor((existingTB - 1) / step) * step
+                    : Math.floor(hargaAsli / step) * step;
+                const canCounter = minAllowed <= maxAllowed;
+                const midRaw = Math.round(((minAllowed + maxAllowed) / 2) / step) * step;
+                const suggested = canCounter ? Math.min(maxAllowed, Math.max(minAllowed, midRaw)) : minAllowed;
+
+                activeTBBounds = { step, minAllowed, maxAllowed, suggested, canCounter, penawaran, existingTB, hargaAsli };
 
                 if (inputNegoIdTB) inputNegoIdTB.value = negoId;
                 if (tbProdukNama) tbProdukNama.textContent = namaProduk;
@@ -1301,20 +1409,18 @@ $statusMetaMap = [
                 if (tbHargaAsli) tbHargaAsli.textContent = formatRupiahJS(hargaAsli);
                 if (tbPenawaranPembeli) tbPenawaranPembeli.textContent = formatRupiahJS(penawaran);
                 if (tbHintRange) {
-                    tbHintRange.textContent = 'Masukkan nominal di atas ' + formatRupiahJS(penawaran) + ' hingga ' + formatRupiahJS(hargaAsli) + '.';
+                    tbHintRange.textContent = canCounter
+                        ? 'Rentang valid: ' + formatRupiahJS(minAllowed) + ' s/d ' + formatRupiahJS(maxAllowed) + ' (kelipatan Rp 1.000, tanpa angka perak).'
+                        : 'Selisih tawaran sudah sangat dekat. Silakan langsung terima penawaran pembeli.';
                 }
-                if (tbErrorMsg) {
-                    tbErrorMsg.textContent = '';
-                    tbErrorMsg.classList.add('hidden');
-                }
+                if (tbErrorWrap) tbErrorWrap.classList.add('hidden');
+                if (btnTBRound) btnTBRound.classList.add('hidden');
                 if (submitBtnTB) {
-                    submitBtnTB.disabled = false;
+                    submitBtnTB.disabled = !canCounter;
                 }
                 if (inputNominalTB) {
-                    inputNominalTB.min = String(minNominal);
-                    inputNominalTB.max = String(hargaAsli);
-                    inputNominalTB.step = String(step);
-                    inputNominalTB.value = String(suggested);
+                    inputNominalTB.disabled = !canCounter;
+                    inputNominalTB.value = canCounter ? formatAngkaTB(suggested) : '';
                 }
                 if (inputPesanTB) {
                     inputPesanTB.value = '';
@@ -1323,7 +1429,7 @@ $statusMetaMap = [
                 if (!modalTawarBalik.open) {
                     modalTawarBalik.showModal();
                 }
-                if (inputNominalTB) {
+                if (inputNominalTB && canCounter) {
                     inputNominalTB.focus();
                     inputNominalTB.select();
                 }
@@ -1484,6 +1590,44 @@ $statusMetaMap = [
                 }
             });
 
+            if (inputNominalTB) {
+                inputNominalTB.addEventListener('input', function() {
+                    const num = parseNominalDigitsTB(this.value);
+                    this.value = num > 0 ? formatAngkaTB(num) : '';
+                    validateSellerCounterTB(true);
+                });
+            }
+
+            if (btnTBRound) {
+                btnTBRound.addEventListener('click', function() {
+                    const target = parseInt(this.dataset.target || '0', 10);
+                    if (target > 0 && inputNominalTB) {
+                        inputNominalTB.value = formatAngkaTB(target);
+                        validateSellerCounterTB(true);
+                    }
+                });
+            }
+
+            document.querySelectorAll('[data-tb-preset="mid"]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    if (!activeTBBounds.canCounter || !inputNominalTB) return;
+                    inputNominalTB.value = formatAngkaTB(activeTBBounds.suggested);
+                    validateSellerCounterTB(true);
+                });
+            });
+
+            document.querySelectorAll('[data-tb-bump]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    if (!activeTBBounds.canCounter || !inputNominalTB) return;
+                    const bump = parseInt(this.getAttribute('data-tb-bump') || '0', 10);
+                    const base = parseNominalDigitsTB(inputNominalTB.value) || activeTBBounds.maxAllowed;
+                    const snapped = Math.round((base + bump) / activeTBBounds.step) * activeTBBounds.step;
+                    const clamped = Math.min(activeTBBounds.maxAllowed, Math.max(activeTBBounds.minAllowed, snapped));
+                    inputNominalTB.value = formatAngkaTB(clamped);
+                    validateSellerCounterTB(true);
+                });
+            });
+
             // Validasi Client-side sebelum Submit Form Tawar Balik ke Backend PHP
             if (formTawarBalik) {
                 formTawarBalik.addEventListener('submit', function(e) {
@@ -1492,20 +1636,14 @@ $statusMetaMap = [
                         return;
                     }
 
-                    const hargaAsli = parseInt(activeCardEl.getAttribute('data-harga-asli') || '0', 10);
-                    const penawaran = parseInt(activeCardEl.getAttribute('data-penawaran') || '0', 10);
-                    const nominal = parseInt(inputNominalTB.value || '0', 10);
-
-                    if (isNaN(nominal) || nominal <= penawaran || nominal > hargaAsli) {
+                    const check = validateSellerCounterTB(true);
+                    if (!check.valid) {
                         e.preventDefault();
-                        if (tbErrorMsg) {
-                            tbErrorMsg.textContent = 'Nominal tawar balik harus lebih besar dari ' + formatRupiahJS(penawaran) + ' dan maksimal ' + formatRupiahJS(hargaAsli) + '.';
-                            tbErrorMsg.classList.remove('hidden');
-                        }
                         inputNominalTB.focus();
                         return;
                     }
 
+                    inputNominalTB.value = String(check.nominal);
                     if (submitBtnTB) {
                         submitBtnTB.disabled = true;
                     }
