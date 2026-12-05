@@ -869,12 +869,11 @@ $hasAnyOrders = !empty($orders);
                                                     <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
                                                     <span>Terima Pesanan</span>
                                                 </button>
-                                                <button type="button"
-                                                    data-demo-toast="Demo: Halaman Ajukan Pengembalian untuk <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
+                                                <a href="aju_pengembalian.php?id=<?= (int)$order['id'] ?>"
                                                     class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
                                                     <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
                                                     <span>Ajukan Pengembalian</span>
-                                                </button>
+                                                </a>
                                                 <a href="lacak_pesanan.php?id=<?= (int)$order['id'] ?>"
                                                     class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
                                                     <i class="ph ph-truck text-sm" aria-hidden="true"></i>
@@ -1385,11 +1384,11 @@ $hasAnyOrders = !empty($orders);
                             'data-product-name': primaryProduct
                         }
                     ));
-                    actionsWrap.appendChild(createActionButton(
+                    actionsWrap.appendChild(createActionLink(
+                        'aju_pengembalian.php?id=' + encodeURIComponent(orderId),
                         'inline-flex items-center justify-center gap-1.5 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer',
                         'ph ph-arrow-u-up-left text-sm',
-                        'Ajukan Pengembalian',
-                        { 'data-demo-toast': 'Demo: Halaman Ajukan Pengembalian untuk ' + orderCode + ' belum tersedia saat ini.' }
+                        'Ajukan Pengembalian'
                     ));
                     actionsWrap.appendChild(createActionLink(
                         'lacak_pesanan.php?id=' + encodeURIComponent(orderId),

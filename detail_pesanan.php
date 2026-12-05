@@ -1266,6 +1266,11 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                                 <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
                                 <span>Terima Pesanan</span>
                             </button>
+                            <a href="aju_pengembalian.php?id=<?= (int)$orderDetail['id'] ?>"
+                                class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
+                                <span>Ajukan Pengembalian</span>
+                            </a>
                             <a href="lacak_pesanan.php?id=<?= (int)$orderDetail['id'] ?>"
                                 class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
                                 <i class="ph-bold ph-truck text-sm" aria-hidden="true"></i>
@@ -1811,6 +1816,12 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                         btnTerima.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
                         btnTerima.innerHTML = '<i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i><span>Terima Pesanan</span>';
                         el.statusActions.appendChild(btnTerima);
+
+                        const linkReturn = document.createElement('a');
+                        linkReturn.href = 'aju_pengembalian.php?id=' + encodeURIComponent(String(detail.id));
+                        linkReturn.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
+                        linkReturn.innerHTML = '<i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i><span>Ajukan Pengembalian</span>';
+                        el.statusActions.appendChild(linkReturn);
 
                         const linkTrack = document.createElement('a');
                         linkTrack.href = 'lacak_pesanan.php?id=' + encodeURIComponent(String(detail.id));
