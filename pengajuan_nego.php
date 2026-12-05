@@ -80,23 +80,7 @@ function formatTanggalPengajuanNego(?string $datetime): string
     return date('j', $ts) . ' ' . ($bulan[(int)date('n', $ts)] ?? date('M', $ts)) . ' ' . date('Y, H:i', $ts) . ' WIB';
 }
 
-function ekstrakGaransiProduk(?string $rawDeskripsi, string $kondisi): string
-{
-    $parsed = parseDeskripsiProduk($rawDeskripsi);
-    if (!empty($parsed['spesifikasi']) && is_array($parsed['spesifikasi'])) {
-        foreach ($parsed['spesifikasi'] as $spec) {
-            $label = strtolower(trim((string)($spec['label'] ?? '')));
-            $nilai = trim((string)($spec['nilai'] ?? ''));
-            if ($nilai !== '' && str_contains($label, 'garansi')) {
-                return mb_strlen($nilai) > 32 ? mb_substr($nilai, 0, 29) . '...' : $nilai;
-            }
-        }
-    }
-
-    return stripos($kondisi, 'Baru') !== false ? 'Garansi Resmi 1 Tahun' : 'Garansi Toko 7 Hari';
-}
-
-// Proses aksi POST: Terima Penawaran atau Kirim Tawar Balik
+// Proses aksi POST: Terima Penawaran, Kirim Tawar Balik, atau Tolak Penawaran
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = (string)($_POST['csrf_token'] ?? '');
     $action      = (string)($_POST['action'] ?? '');
@@ -113,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    if ($negoId <= 0 || !in_array($action, ['terima_nego', 'tawar_balik'], true)) {
+    if ($negoId <= 0 || !in_array($action, ['terima_nego', 'tawar_balik', 'tolak_nego'], true)) {
         $_SESSION['pengajuan_nego_flash'] = [
             'type'    => 'error',
             'message' => 'Permintaan aksi negosiasi tidak valid.',
@@ -148,8 +132,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new RuntimeException('Tidak dapat memproses penawaran pada produk milik sendiri (BR-01).');
         }
 
-        if (!in_array((string)$negoRow['status'], ['pending', 'counter_offer'], true)) {
-            throw new RuntimeException('Pengajuan negosiasi ini sudah diproses atau tidak lagi aktif.');
+        // Sistem giliran: seller hanya boleh bertindak saat status 'pending' (giliran penjual)
+        if ((string)$negoRow['status'] !== 'pending') {
+            throw new RuntimeException('Aksi tidak dapat diproses karena saat ini sedang menunggu respons pembeli atau sesi sudah berakhir.');
         }
 
         $qtyNego    = max(1, (int)$negoRow['kuantitas']);
@@ -157,6 +142,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $hargaAsli  = (int)$negoRow['harga_produk'];
         $namaProduk = (string)$negoRow['nama_produk'];
         $pembeliNm  = (string)$negoRow['nama_pembeli'];
+
+        if ($action === 'tolak_nego') {
+            $alasanRaw = trim((string)($_POST['alasan_tolak'] ?? ''));
+            $alasan    = $alasanRaw !== '' ? mb_substr($alasanRaw, 0, 255) : null;
+
+            $stmtReject = $db->prepare("
+                UPDATE negosiasi
+                SET status = 'ditolak', ditolak_oleh = 'penjual', alasan_tolak = ?
+                WHERE id = ?
+            ");
+            $stmtReject->execute([$alasan, $negoId]);
+
+            $db->commit();
+            $_SESSION['pengajuan_nego_flash'] = [
+                'type'    => 'success',
+                'message' => 'Penawaran dari ' . $pembeliNm . ' untuk "' . $namaProduk . '" telah ditolak.',
+            ];
+            header("Location: " . $redirectUrl);
+            exit;
+        }
 
         if ((string)$negoRow['status_produk'] !== 'tersedia' || $stokProduk < $qtyNego) {
             throw new RuntimeException('Stok produk tidak mencukupi atau produk sedang tidak tayang.');
@@ -172,18 +177,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ");
         $stmtLastBuyer->execute([$negoId]);
         $buyerOfferCol = $stmtLastBuyer->fetchColumn();
-
-        if ($buyerOfferCol === false) {
-            $stmtAnyOffer = $db->prepare("
-                SELECT harga
-                FROM riwayat_negosiasi
-                WHERE id_negosiasi = ?
-                ORDER BY waktu DESC, id DESC
-                LIMIT 1
-            ");
-            $stmtAnyOffer->execute([$negoId]);
-            $buyerOfferCol = $stmtAnyOffer->fetchColumn();
-        }
 
         $buyerOffer = $buyerOfferCol !== false ? (int)$buyerOfferCol : 0;
         if ($buyerOffer <= 0) {
@@ -206,6 +199,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'tawar_balik') {
             $nominalRaw = preg_replace('/[^0-9]/', '', (string)($_POST['nominal_tawar_balik'] ?? ''));
             $nominal    = $nominalRaw !== '' ? (int)$nominalRaw : 0;
+            $catatanRaw = trim((string)($_POST['pesan_tawar_balik'] ?? ''));
+            $catatan    = $catatanRaw !== '' ? mb_substr($catatanRaw, 0, 255) : null;
 
             $stmtLastSeller = $db->prepare("
                 SELECT harga
@@ -229,7 +224,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if ($nominal <= 0 || $nominal % $counterStep !== 0) {
                 throw new RuntimeException(
-                    'Nominal tawar balik harus kelipatan ' . formatRupiah($counterStep) . ' (tidak diperbolehkan angka perak).'
+                    'Nominal tawar balik harus kelipatan ' . formatRupiah($counterStep) . ' (tanpa angka perak).'
                 );
             }
             if ($nominal < $minCounter || $nominal > $maxCounter || $nominal > 2000000000) {
@@ -248,10 +243,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtCounter->execute([$negoId]);
 
             $stmtInsRiwayat = $db->prepare("
-                INSERT INTO riwayat_negosiasi (id_negosiasi, pengirim_tawaran, harga)
-                VALUES (?, 'penjual', ?)
+                INSERT INTO riwayat_negosiasi (id_negosiasi, pengirim_tawaran, harga, catatan)
+                VALUES (?, 'penjual', ?, ?)
             ");
-            $stmtInsRiwayat->execute([$negoId, $nominal]);
+            $stmtInsRiwayat->execute([$negoId, $nominal, $catatan]);
 
             $db->commit();
             $_SESSION['pengajuan_nego_flash'] = [
@@ -284,6 +279,8 @@ try {
             n.kuantitas,
             n.harga_deal,
             n.status AS status_nego,
+            n.ditolak_oleh,
+            n.alasan_tolak,
             n.batas_waktu,
             n.created_at,
             n.updated_at,
@@ -326,7 +323,7 @@ try {
         $placeholders = implode(',', array_fill(0, count($negoIds), '?'));
 
         $stmtHistory = $db->prepare("
-            SELECT id_negosiasi, pengirim_tawaran, harga, waktu
+            SELECT id_negosiasi, pengirim_tawaran, harga, catatan, waktu
             FROM riwayat_negosiasi
             WHERE id_negosiasi IN ($placeholders)
             ORDER BY waktu DESC, id DESC
@@ -339,6 +336,7 @@ try {
             $historyByNego[$nid][] = [
                 'pengirim' => (string)$hRow['pengirim_tawaran'],
                 'harga'    => (int)$hRow['harga'],
+                'catatan'  => trim((string)($hRow['catatan'] ?? '')),
                 'waktu'    => formatTanggalPengajuanNego((string)$hRow['waktu']),
             ];
         }
@@ -354,16 +352,16 @@ try {
 
             $lastBuyerOffer  = null;
             $lastSellerOffer = null;
-            $buyerOfferCount = 0;
+            $lastBuyerNote   = '';
+            $lastSellerNote  = '';
 
             foreach ($riwayat as $rw) {
-                if ($rw['pengirim'] === 'pembeli') {
-                    $buyerOfferCount++;
-                    if ($lastBuyerOffer === null) {
-                        $lastBuyerOffer = $rw['harga'];
-                    }
+                if ($rw['pengirim'] === 'pembeli' && $lastBuyerOffer === null) {
+                    $lastBuyerOffer = $rw['harga'];
+                    $lastBuyerNote  = $rw['catatan'];
                 } elseif ($rw['pengirim'] === 'penjual' && $lastSellerOffer === null) {
                     $lastSellerOffer = $rw['harga'];
+                    $lastSellerNote  = $rw['catatan'];
                 }
             }
 
@@ -382,28 +380,38 @@ try {
                 $tabGroup = $statusProdukDb;
             }
 
-            // Kutipan ringkas kontekstual berdasarkan status & riwayat (tanpa ubah skema riwayat_negosiasi)
+            // Tampilkan catatan asli dari DB; jika kosong tampilkan keterangan status faktual (tanpa kalimat fiktif)
+            $alasanTolakDb = trim((string)($row['alasan_tolak'] ?? ''));
+            $isQuoteAsli   = false;
             if ($statusNego === 'pending') {
-                if ($buyerOfferCount > 1 || $lastSellerOffer !== null) {
-                    $pesanKontekstual = 'Baik, kalau di ' . formatRupiah($lastBuyerOffer) . ' bisa ya mas? Saya tunggu konfirmasinya.';
+                if ($lastBuyerNote !== '') {
+                    $pesanKontekstual = $lastBuyerNote;
+                    $isQuoteAsli      = true;
                 } else {
-                    $pesanKontekstual = 'Halo mas, apa masih bisa di harga ' . formatRupiah($lastBuyerOffer) . '? Kalau bisa, saya siap checkout hari ini.';
+                    $pesanKontekstual = 'Pembeli mengajukan penawaran tanpa catatan tambahan.';
                 }
             } elseif ($statusNego === 'counter_offer') {
                 $nominalCounter = $lastSellerOffer ?? $lastBuyerOffer;
-                $pesanKontekstual = 'Menunggu konfirmasi pembeli atas penawaran balik tokomu sebesar ' . formatRupiah($nominalCounter) . '.';
-            } elseif ($statusNego === 'diterima') {
-                if (!empty($row['sudah_checkout'])) {
-                    $pesanKontekstual = 'Pembeli telah melanjutkan pembayaran pesanan dengan harga kesepakatan ' . formatRupiah($penawaranTampil) . '.';
+                if ($lastSellerNote !== '') {
+                    $pesanKontekstual = 'Tawar balik ' . formatRupiah($nominalCounter) . ': ' . $lastSellerNote;
+                    $isQuoteAsli      = true;
                 } else {
-                    $pesanKontekstual = 'Oke, terima kasih mas. Saya lanjut pembayaran sekarang ya.';
+                    $pesanKontekstual = 'Menunggu respons pembeli atas tawar balik ' . formatRupiah($nominalCounter) . '.';
                 }
+            } elseif ($statusNego === 'diterima') {
+                $pesanKontekstual = !empty($row['sudah_checkout'])
+                    ? 'Pembeli telah checkout pada harga kesepakatan ' . formatRupiah($penawaranTampil) . '.'
+                    : 'Disetujui pada ' . formatRupiah($penawaranTampil) . '. Menunggu pembeli checkout.';
             } elseif ($statusNego === 'ditolak') {
-                $pesanKontekstual = 'Penawaran sebesar ' . formatRupiah($lastBuyerOffer) . ' tidak mencapai kesepakatan.';
+                if ($alasanTolakDb !== '') {
+                    $pesanKontekstual = 'Alasan penolakan: ' . $alasanTolakDb;
+                } else {
+                    $pesanKontekstual = 'Penawaran tidak mencapai kesepakatan.';
+                }
             } elseif ($statusNego === 'expired') {
-                $pesanKontekstual = 'Batas waktu respons negosiasi untuk penawaran ' . formatRupiah($lastBuyerOffer) . ' telah berakhir.';
+                $pesanKontekstual = 'Batas waktu respons negosiasi telah berakhir.';
             } else {
-                $pesanKontekstual = 'Sesi negosiasi ditutup otomatis karena stok tidak mencukupi atau status produk berubah.';
+                $pesanKontekstual = 'Sesi ditutup otomatis karena stok tidak mencukupi atau produk nonaktif.';
             }
 
             $kotaPembeli = formatAlamatRingkas($row['pembeli_alamat'] ?? '', true);
@@ -411,10 +419,10 @@ try {
                 $kotaPembeli = 'Indonesia';
             }
 
-            $kondisi = (string)$row['kondisi'];
-            $canAct  = in_array($statusNego, ['pending', 'counter_offer'], true)
-                && $statusProdukDb === 'tersedia'
-                && $stokProduk >= $qtyNego;
+            $kondisi   = (string)$row['kondisi'];
+            // Sistem giliran: seller hanya bisa beraksi saat status 'pending' (giliran penjual)
+            $canAct    = ($statusNego === 'pending') && $statusProdukDb === 'tersedia' && $stokProduk >= $qtyNego;
+            $canReject = ($statusNego === 'pending');
 
             $pengajuanNegoList[] = [
                 'id'                => $nid,
@@ -424,7 +432,6 @@ try {
                 'nama_kategori'     => (string)$row['nama_kategori'],
                 'foto'              => !empty($row['foto_produk']) ? (string)$row['foto_produk'] : null,
                 'kondisi'           => $kondisi,
-                'garansi'           => ekstrakGaransiProduk($row['deskripsi'] ?? null, $kondisi),
                 'pembeli_nama'      => (string)$row['pembeli_nama'],
                 'pembeli_tipe'      => (int)($row['pembeli_verified'] ?? 0) === 1 ? 'store' : 'user',
                 'pembeli_kota'      => $kotaPembeli,
@@ -436,8 +443,9 @@ try {
                 'status_nego'       => $statusNego,
                 'status_produk_tab' => $tabGroup,
                 'pesan_pembeli'     => $pesanKontekstual,
+                'is_quote_asli'     => $isQuoteAsli,
                 'can_act'           => $canAct,
-                'riwayat'           => $riwayat,
+                'can_reject'        => $canReject,
             ];
         }
     }
@@ -471,14 +479,14 @@ $filterTabs = [
 
 $statusMetaMap = [
     'pending' => [
-        'label'     => 'Menunggu Respon',
+        'label'     => 'Menunggu Respon Kamu',
         'icon'      => 'ph-bold ph-clock',
         'textClass' => 'text-[#8C3D19]',
     ],
     'counter_offer' => [
-        'label'     => 'Penawaran Balik',
+        'label'     => 'Menunggu Pembeli',
         'icon'      => 'ph-bold ph-arrows-left-right',
-        'textClass' => 'text-[#8C3D19]',
+        'textClass' => 'text-gray-600',
     ],
     'diterima' => [
         'label'     => 'Disetujui',
@@ -568,14 +576,14 @@ $statusMetaMap = [
         }
 
         #modal-tawar-balik::backdrop,
-        #modal-detail-nego::backdrop {
-            background: rgba(39, 39, 39, 0.55);
+        #modal-tolak-seller::backdrop {
+            background: rgba(24, 24, 27, 0.5);
             backdrop-filter: blur(2px);
         }
 
         #modal-tawar-balik[open],
-        #modal-detail-nego[open] {
-            animation: negoDialogIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+        #modal-tolak-seller[open] {
+            animation: negoDialogIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
         }
 
         @keyframes negoDialogIn {
@@ -594,7 +602,7 @@ $statusMetaMap = [
 
             *,
             #modal-tawar-balik[open],
-            #modal-detail-nego[open] {
+            #modal-tolak-seller[open] {
                 scroll-behavior: auto !important;
                 transition-duration: 0.01ms !important;
                 animation-duration: 0.01ms !important;
@@ -655,7 +663,6 @@ $statusMetaMap = [
                                 $namaKategori     = (string)$item['nama_kategori'];
                                 $catIcon          = kategoriIcon($namaKategori);
                                 $kondisi          = (string)$item['kondisi'];
-                                $garansi          = (string)$item['garansi'];
                                 $pembeliNama      = (string)$item['pembeli_nama'];
                                 $pembeliIcon      = $item['pembeli_tipe'] === 'store' ? 'ph-bold ph-storefront' : 'ph-fill ph-user-circle';
                                 $pembeliKota      = (string)$item['pembeli_kota'];
@@ -667,10 +674,11 @@ $statusMetaMap = [
                                 $statusKey        = (string)$item['status_nego'];
                                 $statusMeta       = $statusMetaMap[$statusKey] ?? $statusMetaMap['pending'];
                                 $pesanPembeli     = (string)$item['pesan_pembeli'];
+                                $isQuoteAsli      = !empty($item['is_quote_asli']);
                                 $tabGroup         = (string)$item['status_produk_tab'];
                                 $canAct           = !empty($item['can_act']);
+                                $canReject        = !empty($item['can_reject']);
                                 $hasFoto          = !empty($item['foto']) && is_string($item['foto']) && file_exists($item['foto']);
-                                $riwayatJson      = json_encode($item['riwayat'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
                                 $confirmTerimaMsg = 'Setujui penawaran ' . formatRupiah($penawaranPembeli) . ' dari ' . $pembeliNama . ' untuk "' . $namaProduk . '"?';
                                 ?>
                                 <article data-nego-card
@@ -678,20 +686,15 @@ $statusMetaMap = [
                                     data-produk-id="<?= $produkId ?>"
                                     data-kuantitas="<?= $qtyNego ?>"
                                     data-can-act="<?= $canAct ? '1' : '0' ?>"
+                                    data-can-reject="<?= $canReject ? '1' : '0' ?>"
                                     data-tab-group="<?= htmlspecialchars($tabGroup, ENT_QUOTES, 'UTF-8') ?>"
                                     data-status-nego="<?= htmlspecialchars($statusKey, ENT_QUOTES, 'UTF-8') ?>"
                                     data-nama-produk="<?= htmlspecialchars($namaProduk, ENT_QUOTES, 'UTF-8') ?>"
-                                    data-kondisi="<?= htmlspecialchars($kondisi, ENT_QUOTES, 'UTF-8') ?>"
-                                    data-garansi="<?= htmlspecialchars($garansi, ENT_QUOTES, 'UTF-8') ?>"
                                     data-pembeli-nama="<?= htmlspecialchars($pembeliNama, ENT_QUOTES, 'UTF-8') ?>"
                                     data-pembeli-kota="<?= htmlspecialchars($pembeliKota, ENT_QUOTES, 'UTF-8') ?>"
-                                    data-waktu="<?= htmlspecialchars($waktuAjukan, ENT_QUOTES, 'UTF-8') ?>"
                                     data-harga-asli="<?= $hargaAsli ?>"
                                     data-penawaran="<?= $penawaranPembeli ?>"
-                                    data-penawaran-tampil="<?= $penawaranTampil ?>"
                                     data-tawaran-balik="<?= htmlspecialchars((string)$tawaranBalik, ENT_QUOTES, 'UTF-8') ?>"
-                                    data-pesan="<?= htmlspecialchars($pesanPembeli, ENT_QUOTES, 'UTF-8') ?>"
-                                    data-riwayat="<?= htmlspecialchars((string)$riwayatJson, ENT_QUOTES, 'UTF-8') ?>"
                                     class="bg-white p-4 sm:p-5 rounded-[2px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
 
                                     <!-- Baris Atas Kartu: Produk & Pembeli | Harga | Status & Kutipan Pesan -->
@@ -716,15 +719,11 @@ $statusMetaMap = [
 
                                             <!-- Informasi Produk & Meta Pembeli -->
                                             <div class="min-w-0 flex-1 py-0.5">
-                                                <!-- Badge Kondisi & Garansi -->
+                                                <!-- Badge Kondisi -->
                                                 <?php $kondisiClasses = kondisiBadgeClasses($kondisi); ?>
                                                 <div class="flex flex-wrap items-center gap-1.5">
                                                     <span class="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight <?= htmlspecialchars($kondisiClasses, ENT_QUOTES, 'UTF-8') ?>">
                                                         <?= htmlspecialchars($kondisi, ENT_QUOTES, 'UTF-8') ?>
-                                                    </span>
-                                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#272727] text-brand-yellow border border-[#272727] text-[10px] font-semibold leading-tight">
-                                                        <i class="ph-fill ph-shield-check text-[11px] shrink-0" aria-hidden="true"></i>
-                                                        <span><?= htmlspecialchars($garansi, ENT_QUOTES, 'UTF-8') ?></span>
                                                     </span>
                                                 </div>
 
@@ -781,9 +780,9 @@ $statusMetaMap = [
                                                     <span data-status-text><?= htmlspecialchars($statusMeta['label'], ENT_QUOTES, 'UTF-8') ?></span>
                                                 </div>
 
-                                                <div class="mt-2 w-full rounded-[8px] bg-[#F4F4F4] border border-[#A1A1AA] px-3.5 py-2.5">
-                                                    <p data-quote-text class="text-left sm:text-right italic text-[11px] leading-[1.45] text-[#6B7280] line-clamp-3">
-                                                        &ldquo;<?= htmlspecialchars($pesanPembeli, ENT_QUOTES, 'UTF-8') ?>&rdquo;
+                                                <div class="mt-2 w-full rounded-[6px] bg-[#F4F5F7] border border-gray-200 px-3 py-2">
+                                                    <p data-quote-text class="text-left sm:text-right <?= $isQuoteAsli ? 'italic text-[#272727]' : 'text-[#6B7280]' ?> text-[11px] leading-[1.45] line-clamp-3">
+                                                        <?= $isQuoteAsli ? '&ldquo;' . htmlspecialchars($pesanPembeli, ENT_QUOTES, 'UTF-8') . '&rdquo;' : htmlspecialchars($pesanPembeli, ENT_QUOTES, 'UTF-8') ?>
                                                     </p>
                                                 </div>
                                             </div>
@@ -791,8 +790,8 @@ $statusMetaMap = [
                                         </div>
                                     </div>
 
-                                    <!-- Baris Bawah Kartu: 3 Tombol Aksi -->
-                                    <div class="mt-4 pt-3.5 border-t border-gray-200/80 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <!-- Baris Bawah Kartu: Shortcut Aksi Seller (Terima, Tawar Balik, Tolak, Lihat Detail -> Room) -->
+                                    <div class="mt-4 pt-3.5 border-t border-gray-200/80 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                         <?php if ($canAct): ?>
                                             <form method="POST" action="pengajuan_nego.php" class="w-full"
                                                 data-confirm-title="Terima Penawaran Pembeli"
@@ -804,14 +803,14 @@ $statusMetaMap = [
                                                 <input type="hidden" name="nego_id" value="<?= $negoId ?>" />
                                                 <input type="hidden" name="return_tab" value="<?= htmlspecialchars($initialTab, ENT_QUOTES, 'UTF-8') ?>" class="nego-return-tab" />
                                                 <button type="submit"
-                                                    class="w-full min-h-[44px] sm:min-h-[38px] py-2 px-4 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition">
+                                                    class="w-full min-h-[42px] sm:min-h-[38px] py-2 px-3 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition">
                                                     <i class="ph-bold ph-check text-xs shrink-0" aria-hidden="true"></i>
                                                     <span>Terima</span>
                                                 </button>
                                             </form>
                                         <?php else: ?>
                                             <button type="button" disabled
-                                                class="w-full min-h-[44px] sm:min-h-[38px] py-2 px-4 bg-brand-yellow text-[#272727] text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 opacity-50">
+                                                class="w-full min-h-[42px] sm:min-h-[38px] py-2 px-3 bg-brand-yellow text-[#272727] text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 opacity-45">
                                                 <i class="ph-bold ph-check text-xs shrink-0" aria-hidden="true"></i>
                                                 <span>Terima</span>
                                             </button>
@@ -820,17 +819,24 @@ $statusMetaMap = [
                                         <button type="button"
                                             data-action="tawar-balik"
                                             <?= $canAct ? '' : 'disabled' ?>
-                                            class="w-full min-h-[44px] sm:min-h-[38px] py-2 px-4 bg-white text-[#272727] border border-[#52525B] text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition <?= $canAct ? 'hover:bg-gray-50 active:scale-[0.99]' : 'opacity-50' ?>">
+                                            class="w-full min-h-[42px] sm:min-h-[38px] py-2 px-3 bg-white text-[#272727] border border-gray-300 text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition <?= $canAct ? 'hover:bg-gray-50 hover:border-gray-400 active:scale-[0.99]' : 'opacity-45' ?>">
                                             <i class="ph-bold ph-arrows-clockwise text-xs shrink-0" aria-hidden="true"></i>
                                             <span>Tawar Balik</span>
                                         </button>
 
                                         <button type="button"
-                                            data-action="lihat-detail"
-                                            class="w-full min-h-[44px] sm:min-h-[38px] py-2 px-4 bg-[#373737] hover:bg-[#272727] active:scale-[0.99] text-white text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition">
+                                            data-action="tolak-nego"
+                                            <?= $canReject ? '' : 'disabled' ?>
+                                            class="w-full min-h-[42px] sm:min-h-[38px] py-2 px-3 bg-white text-red-700 border border-red-200 text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition <?= $canReject ? 'hover:bg-red-50 active:scale-[0.99]' : 'opacity-45' ?>">
+                                            <i class="ph-bold ph-x text-xs shrink-0" aria-hidden="true"></i>
+                                            <span>Tolak</span>
+                                        </button>
+
+                                        <a href="status_negosiasi.php?id=<?= $negoId ?>"
+                                            class="w-full min-h-[42px] sm:min-h-[38px] py-2 px-3 bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-bold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition">
                                             <i class="ph-bold ph-eye text-sm shrink-0" aria-hidden="true"></i>
                                             <span>Lihat Detail</span>
-                                        </button>
+                                        </a>
                                     </div>
 
                                 </article>
@@ -886,56 +892,53 @@ $statusMetaMap = [
         </div>
     </main>
 
-    <!-- Modal Dialog: Tawar Balik -->
+    <!-- Modal Dialog: Tawar Balik (Dinamis, Seragam dengan status_negosiasi.php) -->
     <dialog id="modal-tawar-balik"
         aria-labelledby="tawar-balik-title"
-        class="p-0 bg-transparent max-w-md w-[calc(100%-2rem)] m-auto overflow-visible">
-        <div class="bg-white border border-gray-200/90 shadow-xl p-5 sm:p-6 text-left rounded-[2px]">
-            <div class="flex items-start justify-between gap-3 border-b border-gray-200 pb-3.5">
+        class="p-0 bg-transparent max-w-[440px] w-[calc(100%-2rem)] m-auto overflow-visible">
+        <div class="bg-white border border-gray-200 rounded-lg shadow-lg p-5 text-left max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-3 border-b border-gray-100 pb-2.5">
                 <div class="min-w-0">
-                    <h2 id="tawar-balik-title" class="text-base sm:text-[17px] font-extrabold text-[#272727] tracking-tight">
+                    <h2 id="tawar-balik-title" class="text-[15px] font-bold text-[#18181B] tracking-tight">
                         Ajukan Tawar Balik
                     </h2>
-                    <p class="text-xs text-[#6B7280] mt-0.5">
-                        Kirim nominal penawaran balik kepada pembeli
-                    </p>
+                    <p id="tb-produk-nama" class="text-xs text-gray-500 mt-0.5 truncate"></p>
                 </div>
                 <button type="button" data-close-tawar-balik
                     aria-label="Tutup modal tawar balik"
-                    class="w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-500 hover:text-[#272727] hover:bg-gray-100 rounded-[2px] transition shrink-0">
-                    <i class="ph-bold ph-x text-base" aria-hidden="true"></i>
+                    class="w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-400 hover:text-[#272727] hover:bg-gray-100 rounded-md transition shrink-0">
+                    <i class="ph-bold ph-x text-sm" aria-hidden="true"></i>
                 </button>
             </div>
 
-            <form id="form-tawar-balik" method="POST" action="pengajuan_nego.php" class="mt-4 space-y-4" novalidate>
+            <form id="form-tawar-balik" method="POST" action="pengajuan_nego.php" class="mt-3.5 space-y-3.5" novalidate>
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
                 <input type="hidden" name="action" value="tawar_balik" />
                 <input type="hidden" name="nego_id" id="input-nego-id-tb" value="" />
                 <input type="hidden" name="return_tab" value="<?= htmlspecialchars($initialTab, ENT_QUOTES, 'UTF-8') ?>" class="nego-return-tab" />
 
-                <!-- Ringkasan Produk & Harga -->
-                <div class="bg-[#F4F4F4] border border-gray-200/80 p-3.5 rounded-[4px] space-y-2">
-                    <p id="tb-produk-nama" class="text-xs sm:text-[13px] font-bold text-[#272727] leading-snug line-clamp-2"></p>
-                    <p id="tb-pembeli-info" class="text-[11px] text-[#6B7280]"></p>
+                <!-- Ringkasan Harga -->
+                <div class="bg-[#FAFAFA] border border-gray-200/80 p-3 rounded-md space-y-2">
+                    <p id="tb-pembeli-info" class="text-[11px] text-gray-500"></p>
                     <div class="pt-2 border-t border-gray-200/80 grid grid-cols-2 gap-3">
                         <div>
-                            <span class="block text-[10.5px] text-[#71717A]">Harga Asli</span>
-                            <span id="tb-harga-asli" class="block text-xs font-bold text-[#373737] line-through tabular-nums mt-0.5"></span>
+                            <span class="block text-[11px] text-gray-500">Harga Asli</span>
+                            <span id="tb-harga-asli" class="block text-xs font-bold text-gray-500 line-through tabular-nums mt-0.5"></span>
                         </div>
-                        <div>
-                            <span class="block text-[10.5px] text-[#71717A]">Penawaran Pembeli</span>
-                            <span id="tb-penawaran-pembeli" class="block text-xs sm:text-sm font-extrabold text-[#272727] tabular-nums mt-0.5"></span>
+                        <div class="border-l border-gray-200 pl-3">
+                            <span class="block text-[11px] text-gray-500">Penawaran Pembeli</span>
+                            <span id="tb-penawaran-pembeli" class="block text-sm font-bold text-[#18181B] tabular-nums mt-0.5"></span>
                         </div>
                     </div>
                 </div>
 
                 <!-- Input Nominal Tawar Balik -->
                 <div class="space-y-2">
-                    <label for="input-nominal-tawar-balik" class="block text-xs font-bold text-[#272727]">
-                        Nominal Tawar Balik (Rp)
+                    <label for="input-nominal-tawar-balik" class="block text-xs font-semibold text-[#272727]">
+                        Nominal Tawar Balik
                     </label>
                     <div class="relative">
-                        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#6B7280]">Rp</span>
+                        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-gray-500">Rp</span>
                         <input type="text"
                             inputmode="numeric"
                             autocomplete="off"
@@ -943,146 +946,124 @@ $statusMetaMap = [
                             name="nominal_tawar_balik"
                             required
                             placeholder="Masukkan harga tawar balik"
-                            class="w-full bg-white border border-gray-300 rounded-[2px] pl-9 pr-3.5 py-2.5 text-sm font-extrabold text-[#272727] placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition tabular-nums" />
+                            class="w-full bg-white border border-gray-300 rounded-md pl-10 pr-3.5 py-2.5 text-base font-extrabold text-[#18181B] placeholder-gray-400 focus:outline-none focus:border-[#272727] focus:ring-2 focus:ring-brand-yellow/35 transition tabular-nums" />
                     </div>
-                    <p id="tb-hint-range" class="text-[11px] text-[#6B7280] tabular-nums leading-relaxed"></p>
-                    <div id="tb-error-wrap" class="hidden rounded-[4px] bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 space-y-1.5" role="alert">
+                    <p id="tb-hint-range" class="text-[11px] text-gray-500 tabular-nums leading-relaxed"></p>
+                    <div id="tb-error-wrap" class="hidden rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 space-y-1.5" role="alert">
                         <p id="tb-error-msg" class="text-[11px] font-semibold leading-snug"></p>
                         <button type="button" id="btn-tb-round-thousand"
-                            class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-[11px] font-bold transition cursor-pointer">
+                            class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-[11px] font-bold transition">
                             Bulatkan ke Rp 0
                         </button>
                     </div>
                     <div class="flex items-center justify-between gap-2 pt-0.5">
-                        <span class="text-[11px] text-[#71717A] shrink-0">Isi cepat</span>
+                        <span class="text-[11px] text-gray-500 shrink-0">Isi cepat</span>
                         <div class="flex flex-wrap justify-end gap-1.5">
                             <button type="button" data-tb-preset="mid"
-                                class="min-h-[30px] px-2.5 py-1 rounded-[2px] border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-[#272727] transition cursor-pointer tabular-nums">
+                                class="min-h-[30px] px-2.5 py-1 rounded border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-gray-700 transition tabular-nums">
                                 Titik Tengah
                             </button>
                             <button type="button" data-tb-bump="-10000"
-                                class="min-h-[30px] px-2.5 py-1 rounded-[2px] border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-[#272727] transition cursor-pointer tabular-nums">
+                                class="min-h-[30px] px-2.5 py-1 rounded border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-gray-700 transition tabular-nums">
                                 -10rb
                             </button>
                             <button type="button" data-tb-bump="-25000"
-                                class="min-h-[30px] px-2.5 py-1 rounded-[2px] border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-[#272727] transition cursor-pointer tabular-nums">
+                                class="min-h-[30px] px-2.5 py-1 rounded border border-gray-200 bg-white hover:border-gray-400 text-[11px] font-semibold text-gray-700 transition tabular-nums">
                                 -25rb
                             </button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Input Pesan Balasan (Opsional) -->
+                <!-- Input Catatan (Opsional) -->
                 <div>
-                    <label for="input-pesan-tawar-balik" class="block text-xs font-bold text-[#272727] mb-1.5">
-                        Pesan untuk Pembeli <span class="font-normal text-[#71717A]">(Opsional)</span>
+                    <label for="input-pesan-tawar-balik" class="block text-xs font-semibold text-[#272727] mb-1">
+                        Catatan untuk Pembeli <span class="font-normal text-gray-400">(Opsional)</span>
                     </label>
                     <textarea id="input-pesan-tawar-balik"
                         name="pesan_tawar_balik"
                         rows="2"
-                        maxlength="200"
-                        placeholder="Contoh: Naik sedikit ke harga ini ya kak, barang mulus siap kirim hari ini."
-                        class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2 text-xs sm:text-[13px] text-[#272727] placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 transition resize-y"></textarea>
+                        maxlength="255"
+                        placeholder="Contoh: Naik sedikit ke harga ini ya, barang mulus siap kirim hari ini."
+                        class="w-full bg-white border border-gray-200 rounded-md px-3 py-2 text-xs text-[#272727] placeholder-gray-400 focus:outline-none focus:border-[#272727] focus:ring-2 focus:ring-brand-yellow/35 transition resize-none"></textarea>
                 </div>
 
                 <!-- Tombol Aksi Modal -->
-                <div class="pt-3 border-t border-gray-200 flex items-center justify-end gap-2.5">
+                <div class="pt-2.5 border-t border-gray-100 flex items-center justify-end gap-2">
                     <button type="button" data-close-tawar-balik
-                        class="px-4 py-2 text-xs sm:text-[13px] font-bold text-[#272727] bg-white hover:bg-gray-100 border border-gray-300 rounded-[2px] transition">
+                        class="min-h-[40px] px-4 py-2 text-xs font-semibold text-[#272727] bg-white hover:bg-gray-50 border border-gray-300 rounded-md transition">
                         Batal
                     </button>
                     <button type="submit" id="submit-tawar-balik"
-                        class="px-5 py-2 text-xs sm:text-[13px] font-bold text-[#272727] bg-brand-yellow hover:brightness-95 active:scale-[0.99] rounded-[2px] inline-flex items-center gap-1.5 transition">
-                        <i class="ph-bold ph-arrows-clockwise text-xs" aria-hidden="true"></i>
-                        <span>Kirim Tawar Balik</span>
+                        class="min-h-[40px] px-4 py-2 text-xs font-bold text-[#272727] bg-brand-yellow hover:brightness-95 active:scale-[0.98] rounded-md inline-flex items-center gap-1.5 transition">
+                        Kirim Tawar Balik
                     </button>
                 </div>
             </form>
         </div>
     </dialog>
 
-    <!-- Modal Dialog: Lihat Detail Pengajuan Nego -->
-    <dialog id="modal-detail-nego"
-        aria-labelledby="detail-nego-title"
-        class="p-0 bg-transparent max-w-lg w-[calc(100%-2rem)] m-auto overflow-visible">
-        <div class="bg-white border border-gray-200/90 shadow-xl p-5 sm:p-6 text-left rounded-[2px]">
-            <div class="flex items-start justify-between gap-3 border-b border-gray-200 pb-3.5">
+    <!-- Modal Dialog: Tolak Penawaran Pembeli (Checklist Pilihan Cepat + Alasan Ketik) -->
+    <dialog id="modal-tolak-seller"
+        aria-labelledby="tolak-seller-title"
+        class="p-0 bg-transparent max-w-[440px] w-[calc(100%-2rem)] m-auto overflow-visible">
+        <div class="bg-white border border-gray-200 rounded-lg shadow-lg p-5 text-left max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-3 border-b border-gray-100 pb-2.5">
                 <div class="min-w-0">
-                    <h2 id="detail-nego-title" class="text-base sm:text-[17px] font-extrabold text-[#272727] tracking-tight">
-                        Detail Pengajuan Nego
+                    <h2 id="tolak-seller-title" class="text-[15px] font-bold text-[#18181B] tracking-tight">
+                        Tolak Penawaran Pembeli
                     </h2>
-                    <p id="detail-nego-waktu" class="text-xs text-[#6B7280] mt-0.5"></p>
+                    <p id="tolak-seller-subtitle" class="text-xs text-gray-500 mt-0.5 truncate"></p>
                 </div>
-                <button type="button" data-close-detail-nego
-                    aria-label="Tutup modal detail pengajuan nego"
-                    class="w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-500 hover:text-[#272727] hover:bg-gray-100 rounded-[2px] transition shrink-0">
-                    <i class="ph-bold ph-x text-base" aria-hidden="true"></i>
+                <button type="button" data-close-tolak-seller
+                    aria-label="Tutup modal tolak penawaran"
+                    class="w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-400 hover:text-[#272727] hover:bg-gray-100 rounded-md transition shrink-0">
+                    <i class="ph-bold ph-x text-sm" aria-hidden="true"></i>
                 </button>
             </div>
 
-            <div class="mt-4 space-y-4 max-h-[75vh] overflow-y-auto pr-0.5">
-                <div>
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                            <span id="detail-nego-kondisi" class="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight"></span>
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#272727] text-brand-yellow border border-[#272727] text-[10px] font-semibold leading-tight">
-                                <i class="ph-fill ph-shield-check text-[11px]" aria-hidden="true"></i>
-                                <span id="detail-nego-garansi"></span>
-                            </span>
-                        </div>
-                        <span id="detail-nego-status" class="inline-flex items-center gap-1 text-xs font-bold"></span>
-                    </div>
-                    <h3 id="detail-nego-produk" class="mt-2.5 text-sm sm:text-base font-bold text-[#272727] leading-snug"></h3>
-                    <p id="detail-nego-pembeli" class="mt-1 text-xs text-[#6B7280]"></p>
-                </div>
+            <form id="form-tolak-seller" method="POST" action="pengajuan_nego.php" class="mt-3.5 space-y-3.5">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
+                <input type="hidden" name="action" value="tolak_nego" />
+                <input type="hidden" name="nego_id" id="input-nego-id-tolak" value="" />
+                <input type="hidden" name="alasan_tolak" id="input-alasan-tolak-hidden" value="" />
+                <input type="hidden" name="return_tab" value="<?= htmlspecialchars($initialTab, ENT_QUOTES, 'UTF-8') ?>" class="nego-return-tab" />
 
-                <div class="bg-[#F4F4F4] border border-gray-200/80 rounded-[4px] p-3.5 grid grid-cols-2 gap-3">
-                    <div>
-                        <span class="block text-[11px] text-[#71717A]">Harga Asli</span>
-                        <span id="detail-nego-harga-asli" class="block text-xs sm:text-sm font-bold text-[#373737] line-through tabular-nums mt-0.5"></span>
+                <div class="space-y-2">
+                    <span class="block text-xs font-semibold text-[#272727]">Pilihan cepat</span>
+                    <div class="space-y-1.5">
+                        <?php foreach (['Harga belum sesuai', 'Masih di bawah harga modal', 'Sudah ada tawaran lebih tinggi', 'Harga sudah pas (nett)'] as $preset): ?>
+                            <label class="flex items-center gap-2.5 px-3 py-2 rounded-md border border-gray-200 hover:border-gray-300 bg-white has-[:checked]:bg-gray-50 has-[:checked]:border-[#272727] text-xs text-[#272727] transition cursor-pointer">
+                                <input type="checkbox" value="<?= htmlspecialchars($preset, ENT_QUOTES, 'UTF-8') ?>"
+                                    class="seller-reject-cb w-4 h-4 rounded border-gray-300 accent-[#272727] shrink-0" />
+                                <span><?= htmlspecialchars($preset) ?></span>
+                            </label>
+                        <?php endforeach; ?>
                     </div>
-                    <div>
-                        <span class="block text-[11px] text-[#71717A]">Penawaran Pembeli</span>
-                        <span id="detail-nego-penawaran" class="block text-sm sm:text-base font-extrabold text-[#272727] tabular-nums mt-0.5"></span>
-                    </div>
-                </div>
-
-                <div id="detail-nego-counter-box" class="hidden bg-[#FFFBEB] border border-[#FDE68A] rounded-[4px] px-3.5 py-2.5">
-                    <span class="block text-[11px] font-semibold text-[#92400E]">Tawaran Balik Terakhir Kamu</span>
-                    <span id="detail-nego-counter-val" class="block text-sm font-extrabold text-[#272727] tabular-nums mt-0.5"></span>
                 </div>
 
                 <div>
-                    <span class="block text-xs font-bold text-[#272727] mb-1.5">Pesan / Ringkasan Status</span>
-                    <div class="rounded-[8px] bg-[#F4F4F4] border border-[#A1A1AA] px-3.5 py-2.5">
-                        <p id="detail-nego-pesan" class="italic text-xs leading-relaxed text-[#6B7280]"></p>
-                    </div>
+                    <label for="input-alasan-tolak-seller" class="block text-xs font-semibold text-[#272727] mb-1">
+                        Alasan tambahan <span class="font-normal text-gray-400">(Opsional)</span>
+                    </label>
+                    <textarea id="input-alasan-tolak-seller"
+                        rows="2"
+                        maxlength="200"
+                        placeholder="Tulis alasan penolakan untuk pembeli..."
+                        class="w-full bg-white border border-gray-200 rounded-md px-3 py-2 text-xs text-[#272727] placeholder-gray-400 focus:outline-none focus:border-[#272727] focus:ring-2 focus:ring-brand-yellow/35 transition resize-none"></textarea>
                 </div>
 
-                <div id="detail-riwayat-section" class="hidden">
-                    <span class="block text-xs font-bold text-[#272727] mb-2">Riwayat Penawaran</span>
-                    <ul id="detail-riwayat-list" class="space-y-2 border border-gray-200/80 rounded-[4px] p-3 bg-[#FAFAFA] max-h-40 overflow-y-auto">
-                    </ul>
+                <div class="pt-2.5 border-t border-gray-100 flex items-center justify-end gap-2">
+                    <button type="button" data-close-tolak-seller
+                        class="min-h-[40px] px-4 py-2 text-xs font-semibold text-[#272727] bg-white hover:bg-gray-50 border border-gray-300 rounded-md transition">
+                        Batal
+                    </button>
+                    <button type="submit" id="submit-tolak-seller"
+                        class="min-h-[40px] px-4 py-2 text-xs font-bold text-white bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] rounded-md transition">
+                        Ya, Tolak Penawaran
+                    </button>
                 </div>
-
-                <div class="pt-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2.5">
-                    <a id="detail-nego-produk-link" href="detail_produk.php?id=1"
-                        class="text-xs font-bold text-[#52525B] hover:text-[#272727] underline underline-offset-2 transition">
-                        Lihat Halaman Produk
-                    </a>
-                    <div class="flex items-center gap-2">
-                        <button type="button" data-close-detail-nego
-                            class="px-4 py-2 text-xs font-bold text-[#272727] bg-white hover:bg-gray-100 border border-gray-300 rounded-[2px] transition">
-                            Tutup
-                        </button>
-                        <button type="button" id="detail-trigger-tawar-balik"
-                            class="px-4 py-2 text-xs font-bold text-[#272727] bg-brand-yellow hover:brightness-95 rounded-[2px] inline-flex items-center gap-1.5 transition">
-                            <i class="ph-bold ph-arrows-clockwise text-xs" aria-hidden="true"></i>
-                            <span>Tawar Balik</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
+            </form>
         </div>
     </dialog>
 
@@ -1125,60 +1106,18 @@ $statusMetaMap = [
             const btnTBRound = document.getElementById('btn-tb-round-thousand');
             let activeTBBounds = { step: 1000, minAllowed: 0, maxAllowed: 0, suggested: 0, canCounter: false, penawaran: 0, existingTB: 0 };
 
-            const modalDetail = document.getElementById('modal-detail-nego');
-            const detailWaktu = document.getElementById('detail-nego-waktu');
-            const detailKondisi = document.getElementById('detail-nego-kondisi');
-            const detailGaransi = document.getElementById('detail-nego-garansi');
-            const detailStatus = document.getElementById('detail-nego-status');
-            const detailProduk = document.getElementById('detail-nego-produk');
-            const detailPembeli = document.getElementById('detail-nego-pembeli');
-            const detailHargaAsli = document.getElementById('detail-nego-harga-asli');
-            const detailPenawaran = document.getElementById('detail-nego-penawaran');
-            const detailCounterBox = document.getElementById('detail-nego-counter-box');
-            const detailCounterVal = document.getElementById('detail-nego-counter-val');
-            const detailPesan = document.getElementById('detail-nego-pesan');
-            const detailRiwayatSection = document.getElementById('detail-riwayat-section');
-            const detailRiwayatList = document.getElementById('detail-riwayat-list');
-            const detailProdukLink = document.getElementById('detail-nego-produk-link');
-            const detailTriggerTB = document.getElementById('detail-trigger-tawar-balik');
+            const modalTolakSeller = document.getElementById('modal-tolak-seller');
+            const formTolakSeller = document.getElementById('form-tolak-seller');
+            const inputNegoIdTolak = document.getElementById('input-nego-id-tolak');
+            const inputAlasanTolakHidden = document.getElementById('input-alasan-tolak-hidden');
+            const inputAlasanTolakText = document.getElementById('input-alasan-tolak-seller');
+            const tolakSellerSubtitle = document.getElementById('tolak-seller-subtitle');
+            const submitBtnTolakSeller = document.getElementById('submit-tolak-seller');
 
             let activeTab = <?= json_encode($initialTab, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
             let currentPage = 1;
             let activeCardEl = null;
             let toastTimer = null;
-
-            const statusMeta = {
-                pending: {
-                    label: 'Menunggu Respon',
-                    icon: 'ph-bold ph-clock',
-                    textClass: 'text-[#8C3D19]'
-                },
-                counter_offer: {
-                    label: 'Penawaran Balik',
-                    icon: 'ph-bold ph-arrows-left-right',
-                    textClass: 'text-[#8C3D19]'
-                },
-                diterima: {
-                    label: 'Disetujui',
-                    icon: 'ph-bold ph-check',
-                    textClass: 'text-[#158055]'
-                },
-                ditolak: {
-                    label: 'Ditolak',
-                    icon: 'ph-bold ph-prohibit',
-                    textClass: 'text-gray-500'
-                },
-                expired: {
-                    label: 'Kedaluwarsa',
-                    icon: 'ph-bold ph-clock',
-                    textClass: 'text-gray-500'
-                },
-                gagal: {
-                    label: 'Gagal',
-                    icon: 'ph-bold ph-warning-circle',
-                    textClass: 'text-red-600'
-                }
-            };
 
             function formatRupiahJS(num) {
                 const n = Math.max(0, Math.round(Number(num) || 0));
@@ -1441,110 +1380,31 @@ $statusMetaMap = [
                 }
             }
 
-            function openDetailModal(card) {
-                if (!modalDetail || !card) return;
-                activeCardEl = card;
+            function openTolakSellerModal(card) {
+                if (!modalTolakSeller || !card) return;
+                if (card.getAttribute('data-can-reject') !== '1') return;
 
-                const produkId = card.getAttribute('data-produk-id') || '1';
-                const canAct = card.getAttribute('data-can-act') === '1';
-                const qtyNego = parseInt(card.getAttribute('data-kuantitas') || '1', 10);
+                const negoId = card.getAttribute('data-nego-id') || '';
                 const namaProduk = card.getAttribute('data-nama-produk') || '';
-                const kondisi = card.getAttribute('data-kondisi') || '';
-                const garansi = card.getAttribute('data-garansi') || '';
                 const pembeliNama = card.getAttribute('data-pembeli-nama') || '';
-                const pembeliKota = card.getAttribute('data-pembeli-kota') || '';
-                const waktu = card.getAttribute('data-waktu') || '';
-                const hargaAsli = parseInt(card.getAttribute('data-harga-asli') || '0', 10);
-                const penawaranTampil = parseInt(card.getAttribute('data-penawaran-tampil') || '0', 10);
-                const tawaranBalik = parseInt(card.getAttribute('data-tawaran-balik') || '0', 10);
-                const pesan = card.getAttribute('data-pesan') || '';
-                const statusKey = card.getAttribute('data-status-nego') || 'pending';
-                const meta = statusMeta[statusKey] || statusMeta.pending;
 
-                if (detailWaktu) detailWaktu.textContent = 'Diajukan pada ' + waktu;
-                if (detailKondisi) {
-                    const isBaru = kondisi.trim().toLowerCase() === 'baru';
-                    detailKondisi.textContent = kondisi;
-                    detailKondisi.className = 'inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold leading-tight ' +
-                        (isBaru ?
-                            'bg-emerald-50 text-emerald-700 border border-emerald-200/70' :
-                            'bg-[#FFF8E1] text-[#92400E] border border-amber-200/70');
-                }
-                if (detailGaransi) detailGaransi.textContent = garansi;
-                if (detailProduk) detailProduk.textContent = namaProduk;
-                if (detailPembeli) {
-                    detailPembeli.textContent = pembeliNama + ' • ' + pembeliKota + ' • Jumlah: ' + qtyNego + ' unit';
-                }
-                if (detailHargaAsli) detailHargaAsli.textContent = formatRupiahJS(hargaAsli);
-                if (detailPenawaran) detailPenawaran.textContent = formatRupiahJS(penawaranTampil);
-                if (detailPesan) detailPesan.textContent = '“' + pesan + '”';
-                if (detailProdukLink) detailProdukLink.href = 'detail_produk.php?id=' + encodeURIComponent(produkId);
+                if (inputNegoIdTolak) inputNegoIdTolak.value = negoId;
+                if (tolakSellerSubtitle) tolakSellerSubtitle.textContent = pembeliNama + ' • ' + namaProduk;
+                modalTolakSeller.querySelectorAll('.seller-reject-cb').forEach(function(cb) {
+                    cb.checked = false;
+                });
+                if (inputAlasanTolakText) inputAlasanTolakText.value = '';
+                if (inputAlasanTolakHidden) inputAlasanTolakHidden.value = '';
+                if (submitBtnTolakSeller) submitBtnTolakSeller.disabled = false;
 
-                if (detailStatus) {
-                    detailStatus.className = 'inline-flex items-center gap-1.5 text-xs font-bold ' + meta.textClass;
-                    detailStatus.textContent = '';
-                    const iconNode = document.createElement('i');
-                    iconNode.className = meta.icon + ' text-xs';
-                    iconNode.setAttribute('aria-hidden', 'true');
-                    const labelNode = document.createElement('span');
-                    labelNode.textContent = meta.label;
-                    detailStatus.appendChild(iconNode);
-                    detailStatus.appendChild(labelNode);
-                }
-
-                if (detailCounterBox && detailCounterVal) {
-                    if (tawaranBalik > 0) {
-                        detailCounterVal.textContent = formatRupiahJS(tawaranBalik);
-                        detailCounterBox.classList.remove('hidden');
-                    } else {
-                        detailCounterBox.classList.add('hidden');
-                    }
-                }
-
-                if (detailRiwayatSection && detailRiwayatList) {
-                    detailRiwayatList.textContent = '';
-                    let riwayatArr = [];
-                    try {
-                        riwayatArr = JSON.parse(card.getAttribute('data-riwayat') || '[]');
-                    } catch (err) {
-                        riwayatArr = [];
-                    }
-
-                    if (Array.isArray(riwayatArr) && riwayatArr.length > 0) {
-                        riwayatArr.forEach(function(rw) {
-                            const li = document.createElement('li');
-                            li.className = 'flex items-center justify-between gap-2 text-xs';
-
-                            const leftSpan = document.createElement('span');
-                            leftSpan.className = 'text-[#52525B]';
-                            leftSpan.textContent = (rw.pengirim === 'penjual' ? 'Penjual (Tawar Balik)' : 'Pembeli') + ' • ' + (rw.waktu || '-');
-
-                            const rightSpan = document.createElement('span');
-                            rightSpan.className = 'font-bold text-[#272727] tabular-nums shrink-0';
-                            rightSpan.textContent = formatRupiahJS(rw.harga || 0);
-
-                            li.appendChild(leftSpan);
-                            li.appendChild(rightSpan);
-                            detailRiwayatList.appendChild(li);
-                        });
-                        detailRiwayatSection.classList.remove('hidden');
-                    } else {
-                        detailRiwayatSection.classList.add('hidden');
-                    }
-                }
-
-                if (detailTriggerTB) {
-                    detailTriggerTB.classList.toggle('hidden', !canAct);
-                }
-
-                if (!modalDetail.open) {
-                    modalDetail.showModal();
+                if (!modalTolakSeller.open) {
+                    modalTolakSeller.showModal();
                 }
             }
 
-            function closeDetailModal() {
-                if (modalDetail && modalDetail.open) {
-                    modalDetail.close();
+            function closeTolakSellerModal() {
+                if (modalTolakSeller && modalTolakSeller.open) {
+                    modalTolakSeller.close();
                 }
             }
 
@@ -1574,7 +1434,7 @@ $statusMetaMap = [
                 });
             }
 
-            // Event: Tombol Tawar Balik & Lihat Detail pada Kartu
+            // Event: Tombol Tawar Balik & Tolak pada Kartu
             document.addEventListener('click', function(e) {
                 const actionBtn = e.target.closest('[data-action]');
                 if (!actionBtn || actionBtn.disabled) return;
@@ -1585,15 +1445,37 @@ $statusMetaMap = [
                 const action = actionBtn.getAttribute('data-action');
                 if (action === 'tawar-balik') {
                     openTawarBalikModal(card);
-                } else if (action === 'lihat-detail') {
-                    openDetailModal(card);
+                } else if (action === 'tolak-nego') {
+                    openTolakSellerModal(card);
                 }
             });
 
             if (inputNominalTB) {
+                inputNominalTB.addEventListener('keydown', function(e) {
+                    if (this.selectionStart !== this.selectionEnd) return;
+                    const pos = this.selectionStart || 0;
+                    if (e.key === 'Backspace' && pos > 0 && this.value[pos - 1] === '.') {
+                        this.setSelectionRange(pos - 1, pos - 1);
+                    } else if (e.key === 'Delete' && pos < this.value.length && this.value[pos] === '.') {
+                        this.setSelectionRange(pos + 1, pos + 1);
+                    }
+                });
+
                 inputNominalTB.addEventListener('input', function() {
-                    const num = parseNominalDigitsTB(this.value);
-                    this.value = num > 0 ? formatAngkaTB(num) : '';
+                    const raw = this.value;
+                    const selStart = this.selectionStart ?? raw.length;
+                    const digitsBefore = raw.slice(0, selStart).replace(/[^0-9]/g, '').length;
+                    const num = parseNominalDigitsTB(raw);
+                    const formatted = num > 0 ? formatAngkaTB(num) : '';
+                    this.value = formatted;
+
+                    let nextPos = 0;
+                    let seen = 0;
+                    while (nextPos < formatted.length && seen < digitsBefore) {
+                        if (formatted[nextPos] >= '0' && formatted[nextPos] <= '9') seen++;
+                        nextPos++;
+                    }
+                    this.setSelectionRange(nextPos, nextPos);
                     validateSellerCounterTB(true);
                 });
             }
@@ -1650,22 +1532,29 @@ $statusMetaMap = [
                 });
             }
 
-            // Tutup Modal Tawar Balik & Detail (Tombol & Backdrop)
+            // Gabungkan pilihan cepat + alasan ketik sebelum submit Tolak
+            if (formTolakSeller && modalTolakSeller) {
+                formTolakSeller.addEventListener('submit', function() {
+                    const selected = Array.from(modalTolakSeller.querySelectorAll('.seller-reject-cb:checked'))
+                        .map(function(cb) { return cb.value.trim(); })
+                        .filter(Boolean);
+                    const customText = inputAlasanTolakText ? inputAlasanTolakText.value.trim() : '';
+                    if (customText) selected.push(customText);
+                    if (inputAlasanTolakHidden) {
+                        inputAlasanTolakHidden.value = selected.join('; ').slice(0, 255);
+                    }
+                    if (submitBtnTolakSeller) submitBtnTolakSeller.disabled = true;
+                });
+            }
+
+            // Tutup Modal Tawar Balik & Tolak (Tombol & Backdrop)
             document.querySelectorAll('[data-close-tawar-balik]').forEach(function(btn) {
                 btn.addEventListener('click', closeTawarBalikModal);
             });
 
-            document.querySelectorAll('[data-close-detail-nego]').forEach(function(btn) {
-                btn.addEventListener('click', closeDetailModal);
+            document.querySelectorAll('[data-close-tolak-seller]').forEach(function(btn) {
+                btn.addEventListener('click', closeTolakSellerModal);
             });
-
-            if (detailTriggerTB) {
-                detailTriggerTB.addEventListener('click', function() {
-                    const targetCard = activeCardEl;
-                    closeDetailModal();
-                    if (targetCard) openTawarBalikModal(targetCard);
-                });
-            }
 
             if (modalTawarBalik) {
                 modalTawarBalik.addEventListener('click', function(e) {
@@ -1673,9 +1562,9 @@ $statusMetaMap = [
                 });
             }
 
-            if (modalDetail) {
-                modalDetail.addEventListener('click', function(e) {
-                    if (e.target === modalDetail) closeDetailModal();
+            if (modalTolakSeller) {
+                modalTolakSeller.addEventListener('click', function(e) {
+                    if (e.target === modalTolakSeller) closeTolakSellerModal();
                 });
             }
 

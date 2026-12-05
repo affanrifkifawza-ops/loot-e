@@ -46,6 +46,8 @@ try {
         $reqProdId   = isset($_POST['produk_id']) && is_numeric($_POST['produk_id']) ? (int)$_POST['produk_id'] : 0;
         $nominal     = isset($_POST['nominal']) && is_numeric($_POST['nominal']) ? (int)$_POST['nominal'] : 0;
         $qty         = isset($_POST['qty']) && is_numeric($_POST['qty']) ? max(1, (int)$_POST['qty']) : 1;
+        $catatanRaw  = trim((string)($_POST['catatan'] ?? ''));
+        $catatan     = $catatanRaw !== '' ? mb_substr($catatanRaw, 0, 255) : null;
         $userId      = (int)$currentUser['id'];
         $redirectBack = 'detail_produk.php' . ($reqProdId > 0 ? '?id=' . $reqProdId : '');
 
@@ -197,10 +199,10 @@ try {
             $newNegoId = (int)$db->lastInsertId();
 
             $stmtInsertRiwayat = $db->prepare("
-                INSERT INTO riwayat_negosiasi (id_negosiasi, pengirim_tawaran, harga)
-                VALUES (?, 'pembeli', ?)
+                INSERT INTO riwayat_negosiasi (id_negosiasi, pengirim_tawaran, harga, catatan)
+                VALUES (?, 'pembeli', ?, ?)
             ");
-            $stmtInsertRiwayat->execute([$newNegoId, $nominal]);
+            $stmtInsertRiwayat->execute([$newNegoId, $nominal, $catatan]);
 
             $db->commit();
             $_SESSION['nego_flash'] = ['message' => 'Penawaran harga berhasil dikirim ke penjual.'];
@@ -587,16 +589,16 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
         }
 
         .nego-drum-wrap {
-            --nego-row-h: 44px;
-            --nego-visible-rows: 5;
+            --nego-row-h: 36px;
+            --nego-visible-rows: 3;
             height: calc(var(--nego-row-h) * var(--nego-visible-rows));
-            perspective: 820px;
+            perspective: 720px;
         }
 
         .nego-drum-viewport {
             height: 100%;
-            mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 18%, #000 36%, #000 64%, rgba(0, 0, 0, 0.45) 82%, transparent 100%);
-            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 18%, #000 36%, #000 64%, rgba(0, 0, 0, 0.45) 82%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.5) 22%, #000 38%, #000 62%, rgba(0, 0, 0, 0.5) 78%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.5) 22%, #000 38%, #000 62%, rgba(0, 0, 0, 0.5) 78%, transparent 100%);
             scrollbar-width: none;
             transform-style: preserve-3d;
         }
@@ -612,7 +614,7 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
         }
 
         .nego-drum-spacer {
-            height: calc(var(--nego-row-h) * 2);
+            height: var(--nego-row-h);
             flex: 0 0 auto;
         }
 
@@ -625,7 +627,7 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
         }
 
         .nego-drum-highlight {
-            top: calc(var(--nego-row-h) * 2);
+            top: var(--nego-row-h);
             height: var(--nego-row-h);
         }
 
@@ -1407,53 +1409,53 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
     <dialog
         id="modal-nego"
         aria-labelledby="modal-nego-title"
-        class="p-0 bg-transparent max-w-[420px] w-[calc(100%-2rem)] m-auto overflow-visible">
-        <div class="bg-white text-[#272727] rounded-lg border border-gray-200/90 shadow-xl p-5 space-y-3.5 text-left">
+        class="p-0 bg-transparent max-w-[440px] w-[calc(100%-2rem)] m-auto overflow-visible">
+        <div class="bg-white text-[#272727] rounded-lg border border-gray-200 shadow-lg p-4 sm:p-5 space-y-3 text-left max-h-[90vh] overflow-y-auto">
             <!-- Header Modal -->
-            <div class="flex items-start justify-between gap-3 border-b border-gray-200 pb-3">
+            <div class="flex items-start justify-between gap-3 border-b border-gray-100 pb-2.5">
                 <div class="min-w-0">
-                    <h3 id="modal-nego-title" class="text-[15px] font-extrabold text-[#111827] tracking-tight leading-snug">
+                    <h3 id="modal-nego-title" class="text-[15px] font-bold text-[#18181B] tracking-tight leading-snug">
                         Ajukan Penawaran Harga
                     </h3>
                     <p class="text-xs text-gray-500 mt-0.5 truncate">
-                        <span class="font-semibold text-gray-700"><?= htmlspecialchars($namaProduk) ?></span>
+                        <span><?= htmlspecialchars($namaProduk) ?></span>
                         <span class="mx-1 text-gray-300" aria-hidden="true">&bull;</span>
-                        Asli <span class="font-bold text-gray-800 tabular-nums"><?= formatRupiah($hargaProduk) ?></span>
+                        <span class="tabular-nums text-gray-700 font-semibold"><?= formatRupiah($hargaProduk) ?></span>
                     </p>
                 </div>
                 <button
                     type="button"
-                    class="close-dialog w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-400 hover:text-[#111827] hover:bg-gray-100 rounded-md transition shrink-0 cursor-pointer"
+                    class="close-dialog w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-400 hover:text-[#272727] hover:bg-gray-100 rounded-md transition shrink-0 cursor-pointer"
                     aria-label="Tutup dialog">
-                    <i class="ph-bold ph-x text-base" aria-hidden="true"></i>
+                    <i class="ph-bold ph-x text-sm" aria-hidden="true"></i>
                 </button>
             </div>
 
             <!-- Info Guard Harian / Cooldown / Pasca Ditolak -->
             <?php if ($negoRemainingQuota <= 0): ?>
-                <div class="rounded-md bg-rose-50 border border-rose-200/90 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
-                    <i class="ph-bold ph-prohibit text-sm text-rose-600 shrink-0 mt-0.5" aria-hidden="true"></i>
+                <div class="rounded-md bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-700 flex items-start gap-2">
+                    <i class="ph ph-prohibit text-sm text-gray-500 shrink-0 mt-0.5" aria-hidden="true"></i>
                     <p class="leading-snug">
                         Batas maksimal <strong>3x pengajuan negosiasi hari ini</strong> untuk produk ini sudah tercapai.
                     </p>
                 </div>
             <?php elseif ($negoCooldownMin > 0): ?>
-                <div class="rounded-md bg-rose-50 border border-rose-200/90 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
-                    <i class="ph-bold ph-clock text-sm text-rose-600 shrink-0 mt-0.5" aria-hidden="true"></i>
+                <div class="rounded-md bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-700 flex items-start gap-2">
+                    <i class="ph ph-clock text-sm text-gray-500 shrink-0 mt-0.5" aria-hidden="true"></i>
                     <p class="leading-snug">
                         Penawaran sebelumnya ditolak. Tunggu <strong><?= (int)$negoCooldownMin ?> menit</strong> lagi sebelum menawar ulang.
                     </p>
                 </div>
             <?php elseif (!$negoRules['can_offer']): ?>
-                <div class="rounded-md bg-amber-50 border border-amber-200/90 px-3 py-2 text-xs text-amber-900 flex items-start gap-2">
-                    <i class="ph-bold ph-info text-sm text-amber-700 shrink-0 mt-0.5" aria-hidden="true"></i>
+                <div class="rounded-md bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-700 flex items-start gap-2">
+                    <i class="ph ph-info text-sm text-gray-500 shrink-0 mt-0.5" aria-hidden="true"></i>
                     <p class="leading-snug">
-                        Tawaran terakhirmu (<strong><?= formatRupiah($negoLastRejectedOffer) ?></strong>) sudah mendekati harga asli dan tidak dapat dinaikkan lagi di bawah harga produk. Gunakan tombol <strong>Beli Sekarang</strong>.
+                        Tawaran terakhirmu (<strong><?= formatRupiah($negoLastRejectedOffer) ?></strong>) sudah mendekati harga asli. Gunakan tombol <strong>Beli Sekarang</strong>.
                     </p>
                 </div>
             <?php elseif ($negoLastRejectedOffer > 0): ?>
-                <div class="rounded-md bg-rose-50 border border-rose-200/90 px-3 py-2 text-xs text-rose-800 flex items-start gap-2">
-                    <i class="ph-bold ph-lock-simple text-sm text-rose-600 shrink-0 mt-0.5" aria-hidden="true"></i>
+                <div class="rounded-md bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-700 flex items-start gap-2">
+                    <i class="ph ph-lock-simple text-sm text-gray-500 shrink-0 mt-0.5" aria-hidden="true"></i>
                     <p class="leading-snug">
                         Tawaran <strong class="tabular-nums"><?= formatRupiah($negoLastRejectedOffer) ?></strong> ditolak. Minimal baru <strong class="tabular-nums"><?= formatRupiah((int)$negoRules['effective_min']) ?></strong>.
                     </p>
@@ -1461,73 +1463,71 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
             <?php endif; ?>
 
             <?php if ($negoRules['can_offer']): ?>
-                <!-- Ringkasan Nominal + Stepper - / + -->
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                        <button
-                            type="button"
-                            id="nego-step-down"
-                            aria-label="Turunkan tawaran"
-                            class="w-9 h-9 rounded-md border border-gray-300 bg-white hover:bg-gray-50 hover:border-gray-400 active:scale-95 disabled:opacity-35 text-gray-700 flex items-center justify-center shrink-0 transition cursor-pointer">
-                            <i class="ph-bold ph-minus text-xs" aria-hidden="true"></i>
-                        </button>
+                <!-- Nominal Aktif + Stepper -->
+                <div class="flex items-center justify-between gap-2 bg-[#FAFAFA] border border-gray-200/80 rounded-md px-3 py-2.5">
+                    <button
+                        type="button"
+                        id="nego-step-down"
+                        aria-label="Turunkan tawaran"
+                        class="w-9 h-9 rounded-md border border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 active:scale-95 disabled:opacity-35 text-gray-700 flex items-center justify-center shrink-0 transition cursor-pointer">
+                        <i class="ph-bold ph-minus text-xs" aria-hidden="true"></i>
+                    </button>
 
-                        <div class="text-center min-w-0 flex-1">
-                            <output
-                                id="nego-offer-readout"
-                                aria-live="polite"
-                                class="block text-xl sm:text-2xl font-extrabold text-[#111827] tabular-nums tracking-tight leading-tight">
-                                <?= formatRupiah($defaultTawaran) ?>
-                            </output>
-                            <div class="mt-0.5 flex items-center justify-center gap-1.5 text-xs">
-                                <span id="nego-zone-badge" class="font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 tabular-nums transition-colors duration-200">
-                                    -10%
-                                </span>
-                                <span id="nego-savings-label" class="text-gray-500 tabular-nums">
-                                    Hemat <?= formatRupiah(max(0, $hargaProduk - $defaultTawaran)) ?>
-                                </span>
-                            </div>
+                    <div class="text-center min-w-0 flex-1">
+                        <output
+                            id="nego-offer-readout"
+                            aria-live="polite"
+                            class="block text-lg sm:text-xl font-extrabold text-[#18181B] tabular-nums tracking-tight leading-tight">
+                            <?= formatRupiah($defaultTawaran) ?>
+                        </output>
+                        <div class="mt-0.5 flex items-center justify-center gap-1.5 text-[11px]">
+                            <span id="nego-zone-badge" class="font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 tabular-nums transition-colors duration-200">
+                                -10%
+                            </span>
+                            <span id="nego-savings-label" class="text-gray-500 tabular-nums">
+                                Hemat <?= formatRupiah(max(0, $hargaProduk - $defaultTawaran)) ?>
+                            </span>
                         </div>
-
-                        <button
-                            type="button"
-                            id="nego-step-up"
-                            aria-label="Naikkan tawaran"
-                            class="w-9 h-9 rounded-md border border-gray-300 bg-white hover:bg-gray-50 hover:border-gray-400 active:scale-95 disabled:opacity-35 text-gray-700 flex items-center justify-center shrink-0 transition cursor-pointer">
-                            <i class="ph-bold ph-plus text-xs" aria-hidden="true"></i>
-                        </button>
                     </div>
 
-                    <!-- Gauge Rentang Harga -->
+                    <button
+                        type="button"
+                        id="nego-step-up"
+                        aria-label="Naikkan tawaran"
+                        class="w-9 h-9 rounded-md border border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 active:scale-95 disabled:opacity-35 text-gray-700 flex items-center justify-center shrink-0 transition cursor-pointer">
+                        <i class="ph-bold ph-plus text-xs" aria-hidden="true"></i>
+                    </button>
+                </div>
+
+                <!-- Wheel Picker Compact (3 baris terlihat) -->
+                <div class="space-y-1.5">
+                    <div class="rounded-md bg-[#F4F5F7] border border-gray-200/80 px-2 py-1 select-none">
+                        <div class="nego-drum-wrap relative overflow-hidden">
+                            <div
+                                class="nego-drum-highlight pointer-events-none absolute left-0 right-0 rounded bg-white border border-gray-200 shadow-2xs"
+                                aria-hidden="true">
+                            </div>
+
+                            <div
+                                id="nego-wheel-drum"
+                                role="listbox"
+                                tabindex="0"
+                                aria-label="Putar untuk memilih nominal penawaran"
+                                class="nego-drum-viewport relative z-10 w-full overflow-y-auto overscroll-y-contain snap-y snap-mandatory cursor-grab rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-yellow touch-pan-y">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Indikator Rentang Tipis -->
                     <div class="space-y-1">
-                        <div class="relative h-1.5 rounded-full bg-gray-200/90 overflow-hidden">
-                            <div id="nego-gauge-locked" class="hidden absolute left-0 top-0 bottom-0 nego-gauge-blocked border-r border-rose-500 transition-all duration-200"></div>
-                            <div id="nego-gauge-fill" class="absolute top-0 bottom-0 rounded-full transition-all duration-200 ease-out bg-emerald-500" style="left: 0%; width: 50%;"></div>
+                        <div class="relative h-1 rounded-full bg-gray-200 overflow-hidden">
+                            <div id="nego-gauge-locked" class="hidden absolute left-0 top-0 bottom-0 nego-gauge-blocked border-r border-gray-400 transition-all duration-200"></div>
+                            <div id="nego-gauge-fill" class="absolute top-0 bottom-0 rounded-full transition-all duration-200 ease-out bg-[#52525B]" style="left: 0%; width: 50%;"></div>
                         </div>
                         <div class="flex items-center justify-between text-[11px] text-gray-500 tabular-nums">
                             <span>Min <?= formatRupiah((int)$negoRules['base_min']) ?></span>
-                            <span id="nego-zone-desc" class="font-medium text-gray-600">Dekat harga asli</span>
+                            <span id="nego-zone-desc" class="text-gray-600">Dekat harga asli</span>
                             <span>Asli <?= formatRupiah($hargaProduk) ?></span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 3D Cylindrical Wheel Picker -->
-                <div class="rounded-lg bg-[#F4F5F7] border border-gray-200/90 p-2 select-none">
-                    <div class="nego-drum-wrap relative overflow-hidden">
-                        <div
-                            class="nego-drum-highlight pointer-events-none absolute left-0 right-0 rounded-md bg-white border border-gray-300/90 shadow-xs"
-                            aria-hidden="true">
-                            <span id="nego-bar-left" class="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-[#FFC914]"></span>
-                            <span id="nego-bar-right" class="absolute right-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-l-full bg-[#FFC914]"></span>
-                        </div>
-
-                        <div
-                            id="nego-wheel-drum"
-                            role="listbox"
-                            tabindex="0"
-                            aria-label="Putar untuk memilih nominal penawaran"
-                            class="nego-drum-viewport relative z-10 w-full overflow-y-auto overscroll-y-contain snap-y snap-mandatory cursor-grab rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-yellow touch-pan-y">
                         </div>
                     </div>
                 </div>
@@ -1537,16 +1537,29 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                     <span class="text-xs text-gray-500 shrink-0">Pilih cepat</span>
                     <div id="nego-quick-chips" class="flex flex-wrap justify-end gap-1.5"></div>
                 </div>
+
+                <!-- Catatan untuk Penjual (Opsional) -->
+                <div>
+                    <label for="nego-catatan" class="block text-xs font-semibold text-[#272727] mb-1">
+                        Catatan untuk Penjual <span class="font-normal text-gray-400">(Opsional)</span>
+                    </label>
+                    <textarea
+                        id="nego-catatan"
+                        rows="2"
+                        maxlength="255"
+                        placeholder="Contoh: Siap checkout hari ini kalau cocok di harga ini."
+                        class="w-full bg-white border border-gray-200 rounded-md px-3 py-2 text-xs text-[#272727] placeholder-gray-400 focus:outline-none focus:border-[#272727] focus:ring-2 focus:ring-brand-yellow/35 transition resize-none"></textarea>
+                </div>
             <?php endif; ?>
 
-            <p class="text-[11px] bg-[#FFFDF5] border border-amber-200/80 text-amber-900/90 rounded-md px-3 py-2 leading-relaxed">
-                <strong>Catatan:</strong> Pengajuan negosiasi tidak memotong stok. Tawaran otomatis batal jika stok habis dibeli pembeli lain lebih dulu.
+            <p class="text-[11px] text-gray-500 leading-relaxed">
+                Pengajuan negosiasi tidak memotong stok sampai penawaran disepakati dan masuk tahap checkout.
             </p>
 
-            <div class="pt-3 border-t border-gray-200 flex items-center justify-end gap-2">
+            <div class="pt-2.5 border-t border-gray-100 flex items-center justify-end gap-2">
                 <button
                     type="button"
-                    class="close-dialog min-h-[40px] px-4 py-2 text-xs font-bold text-[#272727] bg-white hover:bg-gray-100 border border-gray-300 rounded-md transition cursor-pointer">
+                    class="close-dialog min-h-[40px] px-4 py-2 text-xs font-semibold text-[#272727] bg-white hover:bg-gray-50 border border-gray-300 rounded-md transition cursor-pointer">
                     Batal
                 </button>
                 <button
@@ -1806,8 +1819,7 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
             const quickChipsWrap = document.getElementById('nego-quick-chips');
             const btnStepDown = document.getElementById('nego-step-down');
             const btnStepUp = document.getElementById('nego-step-up');
-            const barLeft = document.getElementById('nego-bar-left');
-            const barRight = document.getElementById('nego-bar-right');
+            const negoCatatanInput = document.getElementById('nego-catatan');
 
             const negoOptions = Array.isArray(negoConfig.options) ? negoConfig.options : [];
             let activeNegoIdx = Math.max(0, negoOptions.indexOf(negoConfig.defaultOffer));
@@ -1841,18 +1853,9 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
             }
 
             function negoRowHeight() {
-                if (!wheelDrum) return 44;
+                if (!wheelDrum) return 36;
                 const wrap = wheelDrum.closest('.nego-drum-wrap');
-                return wrap ? (parseFloat(getComputedStyle(wrap).getPropertyValue('--nego-row-h')) || 44) : 44;
-            }
-
-            function pulseNegoBars() {
-                [barLeft, barRight].forEach(function(bar) {
-                    if (!bar) return;
-                    bar.classList.remove('nego-bar-hit');
-                    void bar.offsetWidth;
-                    bar.classList.add('nego-bar-hit');
-                });
+                return wrap ? (parseFloat(getComputedStyle(wrap).getPropertyValue('--nego-row-h')) || 36) : 36;
             }
 
             function animateNegoReadout(target) {
@@ -1900,16 +1903,16 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
 
                 if (savingsLabel) savingsLabel.textContent = 'Hemat ' + fmtRpNego(diff);
 
-                let badgeCls = 'bg-emerald-50 text-emerald-700';
-                let fillCls = 'bg-emerald-500';
+                let badgeCls = 'bg-gray-100 text-gray-700';
+                let fillCls = 'bg-[#52525B]';
                 let zoneText = 'Dekat harga asli';
                 if (discountPct > negoConfig.severeDiscountGt) {
-                    badgeCls = 'bg-orange-50 text-orange-800';
-                    fillCls = 'bg-orange-400';
+                    badgeCls = 'bg-amber-50 text-amber-800';
+                    fillCls = 'bg-amber-600/80';
                     zoneText = 'Potongan besar';
                 } else if (discountPct > 12) {
-                    badgeCls = 'bg-amber-50 text-amber-800';
-                    fillCls = 'bg-[#FFC914]';
+                    badgeCls = 'bg-gray-100 text-gray-700';
+                    fillCls = 'bg-[#52525B]';
                     zoneText = 'Tawaran menengah';
                 }
 
@@ -1944,7 +1947,7 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                         const isMatch = Number(chip.dataset.amount) === amount;
                         chip.className = 'min-h-[30px] px-2.5 py-1 rounded border text-xs font-semibold tabular-nums transition active:scale-95 cursor-pointer ' + (
                             isMatch
-                                ? 'bg-[#272727] text-[#FFC914] border-[#272727]'
+                                ? 'bg-[#272727] text-white border-[#272727]'
                                 : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400 hover:text-gray-900'
                         );
                     });
@@ -1982,10 +1985,9 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
 
                     const pctTag = node.querySelector('.nego-row-pct');
                     if (pctTag) {
-                        pctTag.classList.toggle('bg-amber-100', isCenter);
-                        pctTag.classList.toggle('text-amber-900', isCenter);
-                        pctTag.classList.toggle('bg-gray-200/80', !isCenter);
-                        pctTag.classList.toggle('text-gray-500', !isCenter);
+                        pctTag.classList.toggle('bg-gray-100', isCenter);
+                        pctTag.classList.toggle('text-gray-700', isCenter);
+                        pctTag.classList.toggle('text-gray-400', !isCenter);
                     }
                 });
 
@@ -1995,7 +1997,6 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                     activeNegoIdx = nearest;
                     if (wasInit) {
                         playNegoTick();
-                        pulseNegoBars();
                     }
                     updateNegoUI(negoOptions[nearest], wasInit);
                 }
@@ -2022,8 +2023,8 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                     row.setAttribute('role', 'option');
                     row.setAttribute('aria-selected', 'false');
                     row.innerHTML =
-                        '<span class="text-base sm:text-lg tracking-tight">' + fmtRpNego(val) + '</span>' +
-                        '<span class="nego-row-pct text-[11px] font-bold px-1.5 py-0.5 rounded transition-colors duration-150">-' + pct + '%</span>';
+                        '<span class="text-sm sm:text-[15px] tracking-tight">' + fmtRpNego(val) + '</span>' +
+                        '<span class="nego-row-pct text-[11px] font-semibold px-1.5 py-0.5 rounded transition-colors duration-150">-' + pct + '%</span>';
                     wheelDrum.appendChild(row);
                 });
 
@@ -2228,7 +2229,8 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                     action: 'ajukan_nego',
                     produk_id: '<?= (int)$idProduk ?>',
                     nominal: String(nominal),
-                    qty: String(getSelectedQty())
+                    qty: String(getSelectedQty()),
+                    catatan: negoCatatanInput ? negoCatatanInput.value.trim().slice(0, 255) : ''
                 };
 
                 Object.keys(fields).forEach(function(key) {

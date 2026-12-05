@@ -79,7 +79,7 @@ function formatTanggalNotif(?string $datetime): string
     return date('j', $ts) . ' ' . $bulan[(int)date('n', $ts)] . ' ' . date('Y, H:i', $ts) . ' WIB';
 }
 
-// Proses aksi POST (Terima / Tolak pengajuan negosiasi atau barter oleh penjual)
+// Proses aksi POST (Terima / Tolak pengajuan barter oleh penjual; negosiasi diproses dari Room / Pengajuan Nego)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = (string)($_POST['csrf_token'] ?? '');
     $actionType  = (string)($_POST['action_type'] ?? '');
@@ -94,110 +94,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    if ($targetId > 0 && in_array($actionType, ['accept_nego', 'reject_nego', 'accept_barter', 'reject_barter'], true)) {
+    if ($targetId > 0 && in_array($actionType, ['accept_barter', 'reject_barter'], true)) {
         try {
             $db->beginTransaction();
 
-            if ($actionType === 'accept_nego' || $actionType === 'reject_nego') {
-                $stmtLock = $db->prepare("
-                    SELECT n.id, n.id_pembeli, n.id_produk, n.kuantitas, n.status,
-                           pr.id_penjual, pr.nama_produk, pr.harga AS harga_produk, pr.stok, pr.status_produk
-                    FROM negosiasi n
-                    JOIN produk pr ON pr.id = n.id_produk
-                    WHERE n.id = ?
-                    FOR UPDATE
+            $stmtLock = $db->prepare("
+                SELECT b.id, b.id_pembeli, b.id_produk_diincar, b.kuantitas_diincar, b.status,
+                       pr.id_penjual, pr.nama_produk, pr.stok, pr.status_produk
+                FROM barter b
+                JOIN produk pr ON pr.id = b.id_produk_diincar
+                WHERE b.id = ?
+                FOR UPDATE
+            ");
+            $stmtLock->execute([$targetId]);
+            $barterRow = $stmtLock->fetch();
+
+            if (!$barterRow || (int)$barterRow['id_penjual'] !== $userId) {
+                throw new RuntimeException('Pengajuan barter tidak ditemukan atau bukan milik tokomu.');
+            }
+            if (!in_array($barterRow['status'], ['pending', 'counter_offer'], true)) {
+                throw new RuntimeException('Pengajuan barter ini sudah diproses sebelumnya.');
+            }
+
+            if ($actionType === 'accept_barter') {
+                if ($barterRow['status_produk'] !== 'tersedia' || (int)$barterRow['stok'] < (int)$barterRow['kuantitas_diincar']) {
+                    throw new RuntimeException('Stok produk tidak mencukupi untuk menerima barter.');
+                }
+
+                $stmtLatest = $db->prepare("
+                    SELECT tambah_dana
+                    FROM riwayat_barter
+                    WHERE id_barter = ?
+                    ORDER BY waktu DESC, id DESC
+                    LIMIT 1
                 ");
-                $stmtLock->execute([$targetId]);
-                $negoRow = $stmtLock->fetch();
+                $stmtLatest->execute([$targetId]);
+                $latestDana = (int)($stmtLatest->fetchColumn() ?: 0);
 
-                if (!$negoRow || (int)$negoRow['id_penjual'] !== $userId) {
-                    throw new RuntimeException('Pengajuan negosiasi tidak ditemukan atau bukan milik tokomu.');
-                }
-                if (!in_array($negoRow['status'], ['pending', 'counter_offer'], true)) {
-                    throw new RuntimeException('Pengajuan negosiasi ini sudah diproses sebelumnya.');
-                }
-
-                if ($actionType === 'accept_nego') {
-                    if ($negoRow['status_produk'] !== 'tersedia' || (int)$negoRow['stok'] < (int)$negoRow['kuantitas']) {
-                        throw new RuntimeException('Stok produk tidak mencukupi untuk menerima negosiasi.');
-                    }
-
-                    $stmtLatest = $db->prepare("
-                        SELECT harga
-                        FROM riwayat_negosiasi
-                        WHERE id_negosiasi = ?
-                        ORDER BY waktu DESC, id DESC
-                        LIMIT 1
-                    ");
-                    $stmtLatest->execute([$targetId]);
-                    $latestPrice = (int)($stmtLatest->fetchColumn() ?: $negoRow['harga_produk']);
-
-                    $stmtUpd = $db->prepare("
-                        UPDATE negosiasi
-                        SET status = 'diterima', harga_deal = ?
-                        WHERE id = ?
-                    ");
-                    $stmtUpd->execute([$latestPrice, $targetId]);
-                    $msg = 'Penawaran negosiasi untuk ' . $negoRow['nama_produk'] . ' berhasil diterima.';
-                } else {
-                    $stmtUpd = $db->prepare("
-                        UPDATE negosiasi
-                        SET status = 'ditolak'
-                        WHERE id = ?
-                    ");
-                    $stmtUpd->execute([$targetId]);
-                    $msg = 'Penawaran negosiasi untuk ' . $negoRow['nama_produk'] . ' telah ditolak.';
-                }
+                $stmtUpd = $db->prepare("
+                    UPDATE barter
+                    SET status = 'diterima', tambah_dana_deal = ?
+                    WHERE id = ?
+                ");
+                $stmtUpd->execute([$latestDana, $targetId]);
+                $msg = 'Pengajuan barter untuk ' . $barterRow['nama_produk'] . ' berhasil diterima.';
             } else {
-                $stmtLock = $db->prepare("
-                    SELECT b.id, b.id_pembeli, b.id_produk_diincar, b.kuantitas_diincar, b.status,
-                           pr.id_penjual, pr.nama_produk, pr.stok, pr.status_produk
-                    FROM barter b
-                    JOIN produk pr ON pr.id = b.id_produk_diincar
-                    WHERE b.id = ?
-                    FOR UPDATE
+                $stmtUpd = $db->prepare("
+                    UPDATE barter
+                    SET status = 'ditolak'
+                    WHERE id = ?
                 ");
-                $stmtLock->execute([$targetId]);
-                $barterRow = $stmtLock->fetch();
-
-                if (!$barterRow || (int)$barterRow['id_penjual'] !== $userId) {
-                    throw new RuntimeException('Pengajuan barter tidak ditemukan atau bukan milik tokomu.');
-                }
-                if (!in_array($barterRow['status'], ['pending', 'counter_offer'], true)) {
-                    throw new RuntimeException('Pengajuan barter ini sudah diproses sebelumnya.');
-                }
-
-                if ($actionType === 'accept_barter') {
-                    if ($barterRow['status_produk'] !== 'tersedia' || (int)$barterRow['stok'] < (int)$barterRow['kuantitas_diincar']) {
-                        throw new RuntimeException('Stok produk tidak mencukupi untuk menerima barter.');
-                    }
-
-                    $stmtLatest = $db->prepare("
-                        SELECT tambah_dana
-                        FROM riwayat_barter
-                        WHERE id_barter = ?
-                        ORDER BY waktu DESC, id DESC
-                        LIMIT 1
-                    ");
-                    $stmtLatest->execute([$targetId]);
-                    $latestDana = (int)($stmtLatest->fetchColumn() ?: 0);
-
-                    $stmtUpd = $db->prepare("
-                        UPDATE barter
-                        SET status = 'diterima', tambah_dana_deal = ?
-                        WHERE id = ?
-                    ");
-                    $stmtUpd->execute([$latestDana, $targetId]);
-                    $msg = 'Pengajuan barter untuk ' . $barterRow['nama_produk'] . ' berhasil diterima.';
-                } else {
-                    $stmtUpd = $db->prepare("
-                        UPDATE barter
-                        SET status = 'ditolak'
-                        WHERE id = ?
-                    ");
-                    $stmtUpd->execute([$targetId]);
-                    $msg = 'Pengajuan barter untuk ' . $barterRow['nama_produk'] . ' telah ditolak.';
-                }
+                $stmtUpd->execute([$targetId]);
+                $msg = 'Pengajuan barter untuk ' . $barterRow['nama_produk'] . ' telah ditolak.';
             }
 
             $db->commit();
@@ -220,9 +168,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Kumpulkan seluruh notifikasi dari database (tanpa data fallback/mock)
 $notifications = [];
 
-// 1. Notifikasi Negosiasi (sebagai penjual maupun pembeli)
+// 1. Notifikasi Negosiasi (murni pemberitahuan berbasis giliran, aksi dilakukan di status_negosiasi.php)
 $stmtNego = $db->prepare("
-    SELECT n.id, n.id_pembeli, n.id_produk, n.harga_deal, n.status, n.created_at, n.updated_at,
+    SELECT n.id, n.id_pembeli, n.id_produk, n.harga_deal, n.status, n.ditolak_oleh, n.alasan_tolak, n.created_at, n.updated_at,
            pr.id_penjual, pr.nama_produk, pr.foto, kt.nama_kategori,
            pembeli.nama AS nama_pembeli,
            (
@@ -246,74 +194,83 @@ foreach ($stmtNego->fetchAll() as $row) {
     $status     = (string)$row['status'];
     $eventTime  = (string)($row['updated_at'] ?: $row['created_at']);
     $hargaTawar = (int)($row['harga_deal'] ?: $row['tawaran_terakhir'] ?: 0);
+    $detailHref = 'status_negosiasi.php?id=' . (int)$row['id'];
 
-    if ($isSeller && in_array($status, ['pending', 'counter_offer'], true)) {
-        $notifications[] = [
-            'id'             => 'nego-' . (int)$row['id'],
-            'target_id'      => (int)$row['id'],
-            'sort_ts'        => strtotime($eventTime) ?: 0,
-            'is_unread'      => true,
-            'badge_label'    => 'Negosiasi',
-            'badge_variant'  => 'amber',
-            'subtitle'       => 'Undangan Negosiasi',
-            'title'          => $row['nama_pembeli'] . ' mengajakmu bernegosiasi untuk ' . $row['nama_produk'] . '.',
-            'meta_icon'      => 'ph-tag',
-            'meta_prefix'    => $status === 'counter_offer' ? 'Penawaran terbaru:' : 'Penawaran awal:',
-            'meta_highlight' => $hargaTawar > 0 ? ('Rp' . number_format($hargaTawar, 0, ',', '.')) : '',
-            'desc'           => '',
-            'time'           => formatTanggalNotif($eventTime),
-            'kategori'       => (string)($row['nama_kategori'] ?? ''),
-            'foto'           => (string)($row['foto'] ?? ''),
-            'thumb_icon'     => '',
-            'actions'        => [
-                ['type' => 'post', 'action_type' => 'reject_nego', 'label' => 'Tolak', 'style' => 'outline', 'icon' => ''],
-                ['type' => 'post', 'action_type' => 'accept_nego', 'label' => 'Terima Negosiasi', 'style' => 'yellow', 'icon' => ''],
-            ],
-        ];
+    $isActionNeeded = ($isSeller && $status === 'pending')
+        || (!$isSeller && in_array($status, ['counter_offer', 'diterima'], true));
+
+    $metaIcon      = '';
+    $metaPrefix    = '';
+    $metaHighlight = '';
+    $desc          = '';
+
+    if ($isSeller && $status === 'pending') {
+        $subtitle      = 'Menunggu Respon Kamu';
+        $title         = $row['nama_pembeli'] . ' mengajukan penawaran untuk ' . $row['nama_produk'] . '.';
+        $metaIcon      = 'ph-tag';
+        $metaPrefix    = 'Penawaran pembeli:';
+        $metaHighlight = $hargaTawar > 0 ? ('Rp' . number_format($hargaTawar, 0, ',', '.')) : '';
+    } elseif (!$isSeller && $status === 'counter_offer') {
+        $subtitle      = 'Penawaran Balik';
+        $title         = 'Penjual mengirim penawaran balik untuk ' . $row['nama_produk'] . '.';
+        $metaIcon      = 'ph-tag';
+        $metaPrefix    = 'Tawaran balik penjual:';
+        $metaHighlight = $hargaTawar > 0 ? ('Rp' . number_format($hargaTawar, 0, ',', '.')) : '';
+    } elseif ($status === 'diterima') {
+        $subtitle      = 'Negosiasi Disetujui';
+        $title         = 'Kesepakatan harga tercapai untuk ' . $row['nama_produk'] . '.';
+        $metaIcon      = 'ph-check-circle';
+        $metaPrefix    = 'Harga kesepakatan:';
+        $metaHighlight = $hargaTawar > 0 ? ('Rp' . number_format($hargaTawar, 0, ',', '.')) : '';
     } else {
         $subtitleMap = [
             'pending'       => 'Menunggu Tinjauan Penjual',
-            'counter_offer' => 'Penawaran Balik',
-            'diterima'      => 'Negosiasi Disetujui',
+            'counter_offer' => 'Menunggu Respons Pembeli',
             'ditolak'       => 'Negosiasi Ditolak',
             'expired'       => 'Negosiasi Kedaluwarsa',
             'gagal'         => 'Negosiasi Ditutup',
         ];
         $descMap = [
-            'pending'       => 'Penawaran harga sedang menunggu respons penjual.',
-            'counter_offer' => 'Penjual mengirimkan penawaran balik. Segera tinjau penawaran ini.',
-            'diterima'      => 'Harga negosiasi disepakati. Pembeli dapat melanjutkan ke proses checkout.',
-            'ditolak'       => 'Penawaran negosiasi belum disepakati.',
+            'pending'       => 'Penawaran harga sedang menunggu respons dari penjual.',
+            'counter_offer' => 'Penawaran balik sudah dikirim. Menunggu keputusan pembeli.',
+            'ditolak'       => !empty($row['alasan_tolak'])
+                ? ('Ditolak. Alasan: ' . $row['alasan_tolak'])
+                : 'Penawaran negosiasi belum mencapai kesepakatan.',
             'expired'       => 'Batas waktu negosiasi telah habis.',
             'gagal'         => 'Negosiasi ditutup otomatis karena stok tidak mencukupi atau produk nonaktif.',
         ];
-        $isUnreadBuyer = !$isSeller && $status === 'counter_offer';
-        $detailHref    = !$isSeller
-            ? ('status_negosiasi.php?id=' . (int)$row['id'])
-            : 'pengajuan_nego.php';
-
-        $notifications[] = [
-            'id'             => 'nego-' . (int)$row['id'],
-            'target_id'      => (int)$row['id'],
-            'sort_ts'        => strtotime($eventTime) ?: 0,
-            'is_unread'      => $isUnreadBuyer,
-            'badge_label'    => 'Negosiasi',
-            'badge_variant'  => $isUnreadBuyer ? 'amber' : 'neutral',
-            'subtitle'       => $subtitleMap[$status] ?? 'Pembaruan Negosiasi',
-            'title'          => 'Negosiasi ' . $row['nama_produk'] . '.',
-            'meta_icon'      => '',
-            'meta_prefix'    => '',
-            'meta_highlight' => '',
-            'desc'           => $descMap[$status] ?? 'Status negosiasi diperbarui.',
-            'time'           => formatTanggalNotif($eventTime),
-            'kategori'       => (string)($row['nama_kategori'] ?? ''),
-            'foto'           => (string)($row['foto'] ?? ''),
-            'thumb_icon'     => '',
-            'actions'        => [
-                ['type' => 'link', 'href' => $detailHref, 'label' => 'Lihat Detail', 'style' => 'dark', 'icon' => 'ph-eye'],
-            ],
-        ];
+        $subtitle = $subtitleMap[$status] ?? 'Pembaruan Negosiasi';
+        $title    = 'Negosiasi ' . $row['nama_produk'] . '.';
+        $desc     = $descMap[$status] ?? 'Status negosiasi diperbarui.';
     }
+
+    $notifications[] = [
+        'id'             => 'nego-' . (int)$row['id'],
+        'target_id'      => (int)$row['id'],
+        'sort_ts'        => strtotime($eventTime) ?: 0,
+        'is_unread'      => $isActionNeeded,
+        'badge_label'    => 'Negosiasi',
+        'badge_variant'  => $isActionNeeded ? 'amber' : 'neutral',
+        'subtitle'       => $subtitle,
+        'title'          => $title,
+        'meta_icon'      => $metaIcon,
+        'meta_prefix'    => $metaPrefix,
+        'meta_highlight' => $metaHighlight,
+        'desc'           => $desc,
+        'time'           => formatTanggalNotif($eventTime),
+        'kategori'       => (string)($row['nama_kategori'] ?? ''),
+        'foto'           => (string)($row['foto'] ?? ''),
+        'thumb_icon'     => '',
+        'actions'        => [
+            [
+                'type'  => 'link',
+                'href'  => $detailHref,
+                'label' => 'Lihat Detail',
+                'style' => $isActionNeeded ? 'yellow' : 'dark',
+                'icon'  => 'ph-eye',
+            ],
+        ],
+    ];
 }
 
 // 2. Notifikasi Barter (sebagai penjual maupun pembeli)
@@ -612,7 +569,7 @@ usort($notifications, static function (array $a, array $b): int {
                         Notifikasi
                     </h1>
                     <p class="text-xs sm:text-[13px] text-gray-500 mt-1">
-                        Kelola hasil pengajuan nego dari pembeli di Loot-E
+                        Pantau pembaruan negosiasi, barter, transaksi, dan pengiriman di Loot-E
                     </p>
                 </header>
 
