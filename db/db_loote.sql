@@ -14,6 +14,8 @@ USE `db_loote`;
 -- ----------------------------------------------------------
 -- Hapus tabel lama jika sudah ada (agar aman saat re-import)
 -- ----------------------------------------------------------
+DROP TABLE IF EXISTS `pengembalian_bukti`;
+DROP TABLE IF EXISTS `pengembalian`;
 DROP TABLE IF EXISTS `ulasan`;
 DROP TABLE IF EXISTS `detail_pesanan`;
 DROP TABLE IF EXISTS `pesanan`;
@@ -237,6 +239,42 @@ CREATE TABLE `ulasan` (
   KEY `idx_ulasan_produk` (`id_produk`),
   CONSTRAINT `fk_ulasan_pesanan` FOREIGN KEY (`id_pesanan`) REFERENCES `pesanan` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_ulasan_produk` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ----------------------------------------------------------
+-- 12. Table `pengembalian`
+-- ----------------------------------------------------------
+CREATE TABLE `pengembalian` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `id_pesanan` INT NOT NULL,
+  `id_pembeli` INT NOT NULL,
+  `alasan` VARCHAR(150) NOT NULL,
+  `deskripsi` TEXT NOT NULL,
+  `estimasi_dana` INT NOT NULL DEFAULT 0,
+  `status` ENUM('menunggu_tinjauan', 'disetujui', 'ditolak', 'selesai') NOT NULL DEFAULT 'menunggu_tinjauan',
+  `batas_pemeriksaan` DATETIME NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_pengembalian_pesanan` (`id_pesanan`),
+  KEY `idx_pengembalian_pembeli` (`id_pembeli`),
+  CONSTRAINT `fk_pengembalian_pesanan` FOREIGN KEY (`id_pesanan`) REFERENCES `pesanan` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pengembalian_pembeli` FOREIGN KEY (`id_pembeli`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ----------------------------------------------------------
+-- 13. Table `pengembalian_bukti`
+-- ----------------------------------------------------------
+CREATE TABLE `pengembalian_bukti` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `id_pengembalian` INT NOT NULL,
+  `path_file` VARCHAR(255) NOT NULL,
+  `nama_asli` VARCHAR(255) NOT NULL,
+  `tipe_mime` VARCHAR(60) NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_pengembalian_bukti_parent` (`id_pengembalian`),
+  CONSTRAINT `fk_pengembalian_bukti_parent` FOREIGN KEY (`id_pengembalian`) REFERENCES `pengembalian` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ==========================================================
