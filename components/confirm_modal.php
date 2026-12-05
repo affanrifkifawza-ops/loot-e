@@ -8,7 +8,7 @@
 ?>
 <style>
     #loote-confirm-modal::backdrop {
-        background: rgba(39, 39, 39, 0.55);
+        background: rgba(39, 39, 39, 0.35);
         backdrop-filter: blur(2px);
     }
 
@@ -38,19 +38,19 @@
     aria-labelledby="loote-confirm-title"
     aria-describedby="loote-confirm-message"
     class="p-0 bg-transparent max-w-md w-[calc(100%-2rem)] m-auto overflow-visible">
-    <div class="bg-white border border-gray-200/90 shadow-xl p-5 sm:p-6 text-left">
+    <div class="bg-white rounded-lg border border-gray-200 shadow-lg p-5 sm:p-6 text-left">
         <!-- Header Modal -->
         <div class="flex items-start justify-between gap-3">
             <div class="flex items-start gap-3.5 min-w-0">
                 <div id="loote-confirm-icon-wrap"
-                    class="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                    class="w-10 h-10 rounded-full bg-red-50 text-red-500 border border-red-200/60 flex items-center justify-center shrink-0">
                     <i id="loote-confirm-icon" class="ph ph-warning-circle text-xl" aria-hidden="true"></i>
                 </div>
                 <div class="min-w-0 pt-0.5">
-                    <h2 id="loote-confirm-title" class="text-[17px] font-extrabold text-[#111827] tracking-tight leading-snug">
+                    <h2 id="loote-confirm-title" class="text-base font-bold text-[#18181B] tracking-tight leading-snug">
                         Konfirmasi Aksi
                     </h2>
-                    <p id="loote-confirm-message" class="mt-1.5 text-sm font-medium text-[#374151] leading-relaxed">
+                    <p id="loote-confirm-message" class="mt-1.5 text-xs sm:text-sm font-normal text-gray-600 leading-relaxed">
                         Apakah kamu yakin ingin melanjutkan tindakan ini?
                     </p>
                 </div>
@@ -58,19 +58,19 @@
 
             <button type="button" id="loote-confirm-close"
                 aria-label="Tutup dialog konfirmasi"
-                class="w-8 h-8 -mr-1.5 -mt-1.5 flex items-center justify-center text-gray-500 hover:text-[#111827] hover:bg-gray-100 rounded-[2px] transition cursor-pointer shrink-0">
-                <i class="ph-bold ph-x text-base" aria-hidden="true"></i>
+                class="w-8 h-8 -mr-1.5 -mt-1.5 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition cursor-pointer shrink-0">
+                <i class="ph-bold ph-x text-sm" aria-hidden="true"></i>
             </button>
         </div>
 
         <!-- Footer Tombol Aksi -->
-        <div class="mt-6 pt-4 border-t border-gray-200 flex items-center justify-end gap-2.5">
+        <div class="mt-5 pt-3.5 border-t border-gray-100 flex items-center justify-end gap-2">
             <button type="button" id="loote-confirm-cancel"
-                class="px-4 py-2 text-sm font-bold text-[#272727] bg-white hover:bg-gray-100 border border-gray-300 rounded-[2px] transition cursor-pointer">
+                class="px-4 py-2 text-xs sm:text-sm font-semibold text-gray-700 bg-white hover:bg-gray-50 border border-gray-200 rounded-md transition cursor-pointer">
                 Batal
             </button>
             <button type="button" id="loote-confirm-submit"
-                class="px-5 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 active:scale-[0.99] rounded-[2px] transition cursor-pointer">
+                class="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-red-500 hover:bg-red-600 active:scale-[0.99] rounded-md transition cursor-pointer">
                 Ya, Lanjutkan
             </button>
         </div>
@@ -94,22 +94,22 @@
         const variants = {
             danger: {
                 icon: 'ph-bold ph-trash text-xl',
-                iconWrap: 'w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0',
-                btn: 'px-5 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 active:scale-[0.99] rounded-[2px] transition cursor-pointer'
+                iconWrap: 'w-10 h-10 rounded-full bg-red-50 text-red-500 border border-red-200/60 flex items-center justify-center shrink-0',
+                btn: 'px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-red-500 hover:bg-red-600 active:scale-[0.99] rounded-md transition cursor-pointer'
             },
             warning: {
                 icon: 'ph-bold ph-warning-circle text-xl',
-                iconWrap: 'w-10 h-10 rounded-full bg-[#FFF8DB] text-[#926B00] flex items-center justify-center shrink-0',
-                btn: 'px-5 py-2 text-sm font-bold text-[#111827] bg-brand-yellow hover:brightness-95 active:scale-[0.99] rounded-[2px] transition cursor-pointer'
+                iconWrap: 'w-10 h-10 rounded-full bg-amber-50 text-amber-600 border border-amber-200/60 flex items-center justify-center shrink-0',
+                btn: 'px-4 py-2 text-xs sm:text-sm font-bold text-[#272727] bg-brand-yellow hover:brightness-95 active:scale-[0.98] rounded-md transition cursor-pointer'
             },
             default: {
                 icon: 'ph-bold ph-question text-xl',
-                iconWrap: 'w-10 h-10 rounded-full bg-gray-100 text-[#111827] flex items-center justify-center shrink-0',
-                btn: 'px-5 py-2 text-sm font-bold text-white bg-[#272727] hover:bg-black active:scale-[0.99] rounded-[2px] transition cursor-pointer'
+                iconWrap: 'w-10 h-10 rounded-full bg-gray-100 text-gray-700 border border-gray-200/60 flex items-center justify-center shrink-0',
+                btn: 'px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#272727] hover:bg-[#3f3f46] active:scale-[0.99] rounded-md transition cursor-pointer'
             }
         };
 
-        const defaultCancelBtnClass = 'px-4 py-2 text-sm font-bold text-[#272727] bg-white hover:bg-gray-100 border border-gray-300 rounded-[2px] transition cursor-pointer';
+        const defaultCancelBtnClass = 'px-4 py-2 text-xs sm:text-sm font-semibold text-gray-700 bg-white hover:bg-gray-50 border border-gray-200 rounded-md transition cursor-pointer';
 
         let pendingCallback = null;
         let pendingCancelCallback = null;

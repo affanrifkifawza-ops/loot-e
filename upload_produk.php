@@ -1082,7 +1082,7 @@ $initialSpecsJs = $formValues['spesifikasi'];
                     <article class="bg-white border border-gray-200/80 p-4 shadow-2xs flex flex-col">
                         <!-- Baris Atas: Badge Kondisi & Kategori -->
                         <div class="flex items-center justify-between gap-2 mb-2.5">
-                            <span id="card-badge-kondisi" class="bg-gray-100 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0">
+                            <span id="card-badge-kondisi" class="bg-gray-100 text-gray-700 border border-gray-200/70 text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 max-w-[65%] truncate" title="Kondisi belum dipilih">
                                 Kondisi belum dipilih
                             </span>
                             <span id="card-kategori" class="text-[11px] font-semibold text-gray-600 truncate">
@@ -1650,15 +1650,19 @@ $initialSpecsJs = $formValues['spesifikasi'];
                 const catIcon = selectedOpt && selectedOpt.dataset.icon ? selectedOpt.dataset.icon : 'ph-tag';
 
                 const kondisiVal = els.kondisi.value;
-                if (kondisiVal === 'Baru') {
-                    els.cardBadgeKondisi.className = 'bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0';
-                    els.cardBadgeKondisi.textContent = 'Baru';
+                const badgeBase = 'text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 max-w-[65%] truncate';
+                if (kondisiVal.toLowerCase() === 'baru') {
+                    els.cardBadgeKondisi.className = 'bg-emerald-50 text-emerald-700 border border-emerald-200/70 ' + badgeBase;
+                    els.cardBadgeKondisi.textContent = kondisiVal;
+                    els.cardBadgeKondisi.title = kondisiVal;
                 } else if (kondisiVal) {
-                    els.cardBadgeKondisi.className = 'bg-[#FFF8E1] text-[#92400E] text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0';
-                    els.cardBadgeKondisi.textContent = 'Bekas';
+                    els.cardBadgeKondisi.className = 'bg-[#FFF8E1] text-[#92400E] border border-amber-200/70 ' + badgeBase;
+                    els.cardBadgeKondisi.textContent = kondisiVal;
+                    els.cardBadgeKondisi.title = kondisiVal;
                 } else {
-                    els.cardBadgeKondisi.className = 'bg-gray-100 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0';
+                    els.cardBadgeKondisi.className = 'bg-gray-100 text-gray-700 border border-gray-200/70 ' + badgeBase;
                     els.cardBadgeKondisi.textContent = 'Kondisi belum dipilih';
+                    els.cardBadgeKondisi.title = 'Kondisi belum dipilih';
                 }
 
                 const stokNum = Number(els.stok.value);
