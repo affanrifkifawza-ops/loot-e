@@ -61,6 +61,7 @@ function ensurePengembalianTables(PDO $db): void
           `deskripsi` TEXT NOT NULL,
           `estimasi_dana` INT NOT NULL DEFAULT 0,
           `status` ENUM('menunggu_tinjauan', 'disetujui', 'ditolak', 'selesai') NOT NULL DEFAULT 'menunggu_tinjauan',
+          `alasan_tolak` VARCHAR(255) DEFAULT NULL,
           `batas_pemeriksaan` DATETIME NOT NULL,
           `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
           `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -85,6 +86,11 @@ function ensurePengembalianTables(PDO $db): void
           CONSTRAINT `fk_pengembalian_bukti_parent` FOREIGN KEY (`id_pengembalian`) REFERENCES `pengembalian` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
     ");
+
+    $colCheck = $db->query("SHOW COLUMNS FROM `pengembalian` LIKE 'alasan_tolak'")->fetch();
+    if (!$colCheck) {
+        $db->exec("ALTER TABLE `pengembalian` ADD COLUMN `alasan_tolak` VARCHAR(255) DEFAULT NULL AFTER `status`");
+    }
 }
 
 function formatRupiahRingkas(int $angka): string
@@ -175,7 +181,7 @@ $orderCode = 'LE-' . date('Ymd', $createdTs) . '-' . str_pad((string)$orderId, 3
 $detailPesananUrl = 'detail_pesanan.php?id=' . $orderId;
 
 $stmtExisting = $db->prepare("
-    SELECT id, alasan, deskripsi, estimasi_dana, status, batas_pemeriksaan, created_at
+    SELECT id, alasan, deskripsi, estimasi_dana, status, alasan_tolak, batas_pemeriksaan, created_at
     FROM pengembalian
     WHERE id_pesanan = ? AND id_pembeli = ?
     LIMIT 1
@@ -420,9 +426,47 @@ $statusLabelMap = [
     'ditolak'           => 'Ditolak',
     'selesai'           => 'Selesai',
 ];
+$existingStatusKey = $existingReturn ? (string)$existingReturn['status'] : '';
 $existingStatusLabel = $existingReturn
-    ? ($statusLabelMap[(string)$existingReturn['status']] ?? 'Menunggu Tinjauan')
+    ? ($statusLabelMap[$existingStatusKey] ?? 'Menunggu Tinjauan')
     : '';
+$existingAlasanTolak = $existingReturn ? trim((string)($existingReturn['alasan_tolak'] ?? '')) : '';
+
+$bannerBoxClass = $isExpired ? 'bg-red-50 border-red-200' : 'bg-[#FFFCEB] border-[#F3E2A2]';
+$bannerIconColor = $isExpired ? 'text-red-600' : 'text-[#C89600]';
+$bannerIconName = 'ph-clock';
+$bannerTitle = 'Masa pemeriksaan barang';
+$bannerSubtitle = $isExpired
+    ? 'Batas waktu pemeriksaan barang telah berakhir.'
+    : 'Ajukan pengembalian sebelum batas waktu pemeriksaan berakhir.';
+
+if ($isReadOnly) {
+    if ($existingStatusKey === 'disetujui') {
+        $bannerBoxClass = 'bg-emerald-50 border-emerald-200';
+        $bannerIconColor = 'text-[#158055]';
+        $bannerIconName = 'ph-check-circle';
+        $bannerTitle = 'Pengajuan pengembalian disetujui';
+        $bannerSubtitle = 'Penjual telah menyetujui permintaan retur kamu. Silakan kirim barang kembali sesuai instruksi.';
+    } elseif ($existingStatusKey === 'ditolak') {
+        $bannerBoxClass = 'bg-red-50 border-red-200';
+        $bannerIconColor = 'text-[#B91C1C]';
+        $bannerIconName = 'ph-x-circle';
+        $bannerTitle = 'Pengajuan pengembalian ditolak';
+        $bannerSubtitle = 'Penjual menolak permintaan pengembalian barang yang kamu ajukan.';
+    } elseif ($existingStatusKey === 'selesai') {
+        $bannerBoxClass = 'bg-emerald-50 border-emerald-200';
+        $bannerIconColor = 'text-[#158055]';
+        $bannerIconName = 'ph-check-circle';
+        $bannerTitle = 'Pengembalian selesai';
+        $bannerSubtitle = 'Barang retur telah dikonfirmasi dan dana pengembalian telah diproses.';
+    } else {
+        $bannerBoxClass = 'bg-[#FFFCEB] border-[#F3E2A2]';
+        $bannerIconColor = 'text-[#9A4D10]';
+        $bannerIconName = 'ph-clock';
+        $bannerTitle = 'Pengajuan pengembalian telah dikirim';
+        $bannerSubtitle = 'Menunggu tinjauan penjual atas alasan dan bukti pengembalian yang kamu kirim.';
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="id" class="scroll-smooth">
@@ -526,43 +570,48 @@ $existingStatusLabel = $existingReturn
             </p>
         </header>
 
-        <section aria-label="Masa pemeriksaan barang"
+        <section aria-label="Status pengembalian barang"
             id="inspection-banner"
-            class="<?= $isExpired ? 'bg-red-50 border-red-200' : 'bg-[#FFFCEB] border-[#F3E2A2]' ?> border rounded-[4px] px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-start sm:items-center gap-3">
-                <span class="mt-0.5 sm:mt-0 inline-flex items-center justify-center shrink-0 <?= $isExpired ? 'text-red-600' : 'text-[#C89600]' ?>" aria-hidden="true">
-                    <i class="ph <?= $isReadOnly ? 'ph-check-circle' : 'ph-clock' ?> text-xl"></i>
-                </span>
-                <div>
-                    <h2 class="text-xs sm:text-[13px] font-bold text-[#1F2937] leading-snug">
-                        <?= $isReadOnly ? 'Pengajuan pengembalian telah dikirim' : 'Masa pemeriksaan barang' ?>
-                    </h2>
-                    <p id="inspection-subtitle" class="text-[11px] sm:text-xs text-gray-600 mt-0.5">
-                        <?php if ($isReadOnly): ?>
-                            Pengajuan kamu sedang diproses oleh tim Loot-E. Status saat ini: <?= htmlspecialchars($existingStatusLabel, ENT_QUOTES, 'UTF-8') ?>.
-                        <?php elseif ($isExpired): ?>
-                            Batas waktu pemeriksaan barang telah berakhir.
-                        <?php else: ?>
-                            Ajukan pengembalian sebelum batas waktu pemeriksaan berakhir.
-                        <?php endif; ?>
-                    </p>
+            class="<?= htmlspecialchars($bannerBoxClass, ENT_QUOTES, 'UTF-8') ?> border rounded-[4px] px-4 sm:px-5 py-3.5 sm:py-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start sm:items-center gap-3">
+                    <span class="mt-0.5 sm:mt-0 inline-flex items-center justify-center shrink-0 <?= htmlspecialchars($bannerIconColor, ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true">
+                        <i class="ph <?= htmlspecialchars($bannerIconName, ENT_QUOTES, 'UTF-8') ?> text-xl"></i>
+                    </span>
+                    <div>
+                        <h2 class="text-xs sm:text-[13px] font-bold text-[#1F2937] leading-snug">
+                            <?= htmlspecialchars($bannerTitle, ENT_QUOTES, 'UTF-8') ?>
+                        </h2>
+                        <p id="inspection-subtitle" class="text-[11px] sm:text-xs text-gray-600 mt-0.5">
+                            <?= htmlspecialchars($bannerSubtitle, ENT_QUOTES, 'UTF-8') ?>
+                        </p>
+                    </div>
+                </div>
+                <div class="sm:text-right shrink-0 pl-8 sm:pl-0">
+                    <p class="text-[11px] text-gray-600"><?= $isReadOnly ? 'Status pengajuan' : 'Waktu tersisa' ?></p>
+                    <?php if ($isReadOnly): ?>
+                        <p class="text-sm sm:text-base font-extrabold text-[#111827] leading-tight mt-0.5">
+                            <?= htmlspecialchars($existingStatusLabel, ENT_QUOTES, 'UTF-8') ?>
+                        </p>
+                    <?php else: ?>
+                        <p id="inspection-countdown"
+                            class="text-base sm:text-lg font-extrabold text-[#111827] tabular-nums tracking-tight leading-tight mt-0.5"
+                            data-seconds="<?= (int)$remainingSeconds ?>"
+                            aria-live="off">
+                            <?= htmlspecialchars(gmdate('H:i:s', $remainingSeconds), ENT_QUOTES, 'UTF-8') ?>
+                        </p>
+                    <?php endif; ?>
                 </div>
             </div>
-            <div class="sm:text-right shrink-0 pl-8 sm:pl-0">
-                <p class="text-[11px] text-gray-600"><?= $isReadOnly ? 'Status pengajuan' : 'Waktu tersisa' ?></p>
-                <?php if ($isReadOnly): ?>
-                    <p class="text-sm sm:text-base font-extrabold text-[#111827] leading-tight mt-0.5">
-                        <?= htmlspecialchars($existingStatusLabel, ENT_QUOTES, 'UTF-8') ?>
+
+            <?php if ($isReadOnly && $existingStatusKey === 'ditolak' && $existingAlasanTolak !== ''): ?>
+                <div class="mt-3 pt-3 border-t border-red-200/80 pl-0 sm:pl-8">
+                    <p class="text-[11px] font-bold text-[#991B1B]">Alasan Penolakan dari Penjual:</p>
+                    <p class="text-xs text-[#7F1D1D] mt-0.5 leading-relaxed">
+                        <?= htmlspecialchars($existingAlasanTolak, ENT_QUOTES, 'UTF-8') ?>
                     </p>
-                <?php else: ?>
-                    <p id="inspection-countdown"
-                        class="text-base sm:text-lg font-extrabold text-[#111827] tabular-nums tracking-tight leading-tight mt-0.5"
-                        data-seconds="<?= (int)$remainingSeconds ?>"
-                        aria-live="off">
-                        <?= htmlspecialchars(gmdate('H:i:s', $remainingSeconds), ENT_QUOTES, 'UTF-8') ?>
-                    </p>
-                <?php endif; ?>
-            </div>
+                </div>
+            <?php endif; ?>
         </section>
 
         <div class="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
