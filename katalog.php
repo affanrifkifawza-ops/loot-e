@@ -123,11 +123,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $namaProduk = (string)$prod['nama_produk'];
 
         if ($action === 'nonaktifkan') {
-            if ($prod['status_produk'] !== 'tersedia') {
+            if (!in_array($prod['status_produk'], ['tersedia', 'habis'], true)) {
                 $db->rollBack();
                 $_SESSION['katalog_flash'] = [
                     'type'    => 'error',
-                    'message' => 'Hanya produk yang sedang tayang yang dapat dinonaktifkan.',
+                    'message' => 'Hanya produk yang sedang tayang atau terjual habis yang dapat dinonaktifkan.',
                 ];
             } else {
                 $stmtUpd = $db->prepare("
@@ -567,7 +567,7 @@ $filterTabs = [
 
                                     <!-- Tombol Aksi Bawah (Sesuai Status Produk) -->
                                     <div class="mt-4 space-y-2">
-                                        <?php if ($statusKey === 'tersedia'): ?>
+                                        <?php if ($statusKey === 'tersedia' || $statusKey === 'habis'): ?>
                                             <div class="grid grid-cols-2 gap-2">
                                                 <a href="upload_produk.php?id=<?= $prodId ?>"
                                                     class="block text-center w-full bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-semibold py-2 rounded-[2px] transition">
@@ -620,13 +620,6 @@ $filterTabs = [
                                                 class="block text-center w-full bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold py-2 rounded-[2px] transition">
                                                 Lanjutkan Draft
                                             </a>
-
-                                        <?php else: ?>
-                                            <button type="button"
-                                                data-demo-toast="Aksi Lihat Detail untuk <?= $namaEsc ?> belum tersedia saat ini (mode demo)."
-                                                class="w-full bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold py-2 rounded-[2px] transition cursor-pointer">
-                                                Lihat Detail
-                                            </button>
                                         <?php endif; ?>
                                     </div>
                                 </article>
@@ -863,13 +856,6 @@ $filterTabs = [
                     }
                 });
             }
-
-            document.querySelectorAll('[data-demo-toast]').forEach(function (el) {
-                el.addEventListener('click', function () {
-                    const msg = el.getAttribute('data-demo-toast');
-                    if (msg) showToast(msg, 'info');
-                });
-            });
 
             if (initialFlash && initialFlash.message) {
                 showToast(initialFlash.message, initialFlash.type || 'success');
