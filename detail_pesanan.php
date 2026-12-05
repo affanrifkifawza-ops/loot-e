@@ -545,7 +545,7 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
         $checkpoints[0]['latest'] = true;
     }
 
-    return [
+    $orderPayloadResult = [
         'id'                   => $oid,
         'order_code'           => $orderCode,
         'db_status'            => $dbStatus,
@@ -591,7 +591,43 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
             'metode_icon'      => $metodeIcon,
         ],
         'seller_primary'       => $sellerPrimary,
+        'return_request'       => null,
     ];
+
+    try {
+        $stmtRet = $db->prepare("
+            SELECT id, alasan, deskripsi, estimasi_dana, status, alasan_tolak, created_at
+            FROM pengembalian
+            WHERE id_pesanan = ? AND id_pembeli = ?
+            LIMIT 1
+        ");
+        $stmtRet->execute([$oid, (int)$orderRow['id_pembeli']]);
+        $retRow = $stmtRet->fetch();
+        if ($retRow) {
+            $retId = (int)$retRow['id'];
+            $stmtCnt = $db->prepare("SELECT COUNT(*) FROM pengembalian_bukti WHERE id_pengembalian = ?");
+            $stmtCnt->execute([$retId]);
+            $buktiCnt = (int)$stmtCnt->fetchColumn();
+            $retTs = strtotime((string)$retRow['created_at']) ?: time();
+
+            $payloadReturn = [
+                'id'                   => $retId,
+                'kode'                 => '#RET-' . str_pad((string)$retId, 3, '0', STR_PAD_LEFT),
+                'status'               => (string)$retRow['status'],
+                'alasan'               => (string)$retRow['alasan'],
+                'deskripsi'            => (string)$retRow['deskripsi'],
+                'alasan_tolak'         => trim((string)($retRow['alasan_tolak'] ?? '')),
+                'estimasi_dana'        => (int)$retRow['estimasi_dana'],
+                'created_at_formatted' => formatWaktuDetailId($retTs),
+                'jumlah_bukti'         => $buktiCnt,
+            ];
+            return array_merge($orderPayloadResult, ['return_request' => $payloadReturn]);
+        }
+    } catch (Throwable $e) {
+        // Tabel pengembalian atau kolom alasan_tolak belum dibuat; abaikan dengan aman.
+    }
+
+    return $orderPayloadResult;
 }
 
 // ==========================================================
@@ -1266,11 +1302,19 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                                 <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
                                 <span>Terima Pesanan</span>
                             </button>
-                            <a href="aju_pengembalian.php?id=<?= (int)$orderDetail['id'] ?>"
-                                class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
-                                <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
-                                <span>Ajukan Pengembalian</span>
-                            </a>
+                            <?php if (!empty($orderDetail['return_request'])): ?>
+                                <button type="button" data-open-return-status
+                                    class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                    <i class="ph ph-clock-counter-clockwise text-sm" aria-hidden="true"></i>
+                                    <span>Lihat Status Pengembalian</span>
+                                </button>
+                            <?php else: ?>
+                                <a href="aju_pengembalian.php?id=<?= (int)$orderDetail['id'] ?>"
+                                    class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                    <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
+                                    <span>Ajukan Pengembalian</span>
+                                </a>
+                            <?php endif; ?>
                             <a href="lacak_pesanan.php?id=<?= (int)$orderDetail['id'] ?>"
                                 class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
                                 <i class="ph-bold ph-truck text-sm" aria-hidden="true"></i>
@@ -1494,6 +1538,148 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
             </form>
         </div>
     </dialog>
+
+    <?php if (!empty($orderDetail['return_request'])): ?>
+        <?php
+        $retReq       = $orderDetail['return_request'];
+        $retStatus    = (string)$retReq['status'];
+        $retAlasanTlk = (string)$retReq['alasan_tolak'];
+        $retStatusUi  = [
+            'menunggu_tinjauan' => [
+                'label'       => 'Menunggu Tinjauan',
+                'badgeClass'  => 'bg-[#FEF3C7] text-[#92400E]',
+                'bannerClass' => 'bg-[#FEF6D8] border-[#FDE68A]',
+                'iconClass'   => 'ph ph-clock text-[#92400E]',
+                'title'       => 'Menunggu tanggapan penjual',
+                'desc'        => 'Penjual sedang memeriksa alasan dan bukti pengembalian yang kamu kirim.',
+            ],
+            'disetujui' => [
+                'label'       => 'Disetujui',
+                'badgeClass'  => 'bg-emerald-50 text-[#158055]',
+                'bannerClass' => 'bg-emerald-50 border-emerald-200',
+                'iconClass'   => 'ph ph-check-circle text-[#158055]',
+                'title'       => 'Pengajuan pengembalian disetujui',
+                'desc'        => 'Penjual telah menyetujui pengajuan retur kamu. Silakan kirim barang retur sesuai instruksi.',
+            ],
+            'ditolak' => [
+                'label'       => 'Ditolak',
+                'badgeClass'  => 'bg-red-50 text-[#B91C1C]',
+                'bannerClass' => 'bg-red-50 border-red-200',
+                'iconClass'   => 'ph ph-x-circle text-[#B91C1C]',
+                'title'       => 'Pengajuan pengembalian ditolak',
+                'desc'        => 'Penjual menolak permintaan pengembalian barang yang kamu ajukan.',
+            ],
+            'selesai' => [
+                'label'       => 'Selesai',
+                'badgeClass'  => 'bg-emerald-50 text-[#158055]',
+                'bannerClass' => 'bg-emerald-50 border-emerald-200',
+                'iconClass'   => 'ph ph-check-circle text-[#158055]',
+                'title'       => 'Pengembalian selesai',
+                'desc'        => 'Barang retur telah diterima penjual dan dana pengembalian telah diproses.',
+            ],
+        ][$retStatus] ?? [
+            'label'       => 'Menunggu Tinjauan',
+            'badgeClass'  => 'bg-[#FEF3C7] text-[#92400E]',
+            'bannerClass' => 'bg-[#FEF6D8] border-[#FDE68A]',
+            'iconClass'   => 'ph ph-clock text-[#92400E]',
+            'title'       => 'Menunggu tanggapan penjual',
+            'desc'        => 'Penjual sedang memeriksa alasan dan bukti pengembalian yang kamu kirim.',
+        ];
+        ?>
+        <style>
+            #modal-status-pengembalian::backdrop {
+                background: rgba(24, 24, 27, 0.5);
+                backdrop-filter: blur(2px);
+            }
+        </style>
+        <dialog id="modal-status-pengembalian"
+            aria-labelledby="modal-return-status-title"
+            class="p-0 bg-transparent max-w-[500px] w-[calc(100%-2rem)] m-auto overflow-visible">
+            <div class="bg-white rounded-[2px] shadow-[0_12px_32px_rgba(0,0,0,0.16)] p-6 text-left max-h-[90vh] overflow-y-auto">
+                <div class="flex items-start justify-between gap-4">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 id="modal-return-status-title" class="text-lg font-bold text-[#272727] tracking-tight leading-snug">
+                                Status Pengembalian
+                            </h2>
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-[2px] text-[11px] font-semibold <?= htmlspecialchars($retStatusUi['badgeClass'], ENT_QUOTES, 'UTF-8') ?>">
+                                <?= htmlspecialchars($retStatusUi['label'], ENT_QUOTES, 'UTF-8') ?>
+                            </span>
+                        </div>
+                        <p class="text-xs text-[#6B7280] mt-1">
+                            <?= htmlspecialchars((string)$retReq['kode'], ENT_QUOTES, 'UTF-8') ?> &bull; Diajukan <?= htmlspecialchars((string)$retReq['created_at_formatted'], ENT_QUOTES, 'UTF-8') ?>
+                        </p>
+                    </div>
+                    <button type="button" data-close-return-status
+                        aria-label="Tutup modal status pengembalian"
+                        class="w-8 h-8 -mr-2 -mt-1 flex items-center justify-center text-[#52525B] hover:text-[#272727] hover:bg-gray-100 rounded-[2px] transition shrink-0 cursor-pointer">
+                        <i class="ph ph-x text-lg" aria-hidden="true"></i>
+                    </button>
+                </div>
+
+                <div class="mt-4 rounded-[2px] border px-4 py-3.5 <?= htmlspecialchars($retStatusUi['bannerClass'], ENT_QUOTES, 'UTF-8') ?>">
+                    <div class="flex items-start gap-2.5">
+                        <i class="<?= htmlspecialchars($retStatusUi['iconClass'], ENT_QUOTES, 'UTF-8') ?> text-lg shrink-0 mt-0.5" aria-hidden="true"></i>
+                        <div class="min-w-0">
+                            <p class="text-xs sm:text-[13px] font-bold text-[#272727] leading-snug">
+                                <?= htmlspecialchars($retStatusUi['title'], ENT_QUOTES, 'UTF-8') ?>
+                            </p>
+                            <p class="text-xs text-[#52525B] mt-0.5 leading-relaxed">
+                                <?= htmlspecialchars($retStatusUi['desc'], ENT_QUOTES, 'UTF-8') ?>
+                            </p>
+                        </div>
+                    </div>
+
+                    <?php if ($retStatus === 'ditolak' && $retAlasanTlk !== ''): ?>
+                        <div class="mt-3 pt-3 border-t border-red-200/80 pl-7">
+                            <p class="text-[11px] font-bold text-[#991B1B]">Alasan Penolakan dari Penjual:</p>
+                            <p class="text-xs text-[#7F1D1D] mt-0.5 leading-relaxed">
+                                <?= htmlspecialchars($retAlasanTlk, ENT_QUOTES, 'UTF-8') ?>
+                            </p>
+                        </div>
+                    <?php endif; ?>
+                </div>
+
+                <div class="mt-4 border border-gray-200 rounded-[2px] p-4 space-y-3 text-xs">
+                    <div class="flex items-center justify-between gap-3 pb-2.5 border-b border-gray-100">
+                        <span class="text-[#6B7280]">Estimasi Pengembalian Dana</span>
+                        <span class="text-sm font-extrabold text-[#272727] tabular-nums">
+                            <?= htmlspecialchars(formatRupiah((int)$retReq['estimasi_dana']), ENT_QUOTES, 'UTF-8') ?>
+                        </span>
+                    </div>
+                    <div>
+                        <span class="block text-[11px] text-[#6B7280]">Alasan Pengembalian</span>
+                        <span class="block font-semibold text-[#272727] mt-0.5">
+                            <?= htmlspecialchars((string)$retReq['alasan'], ENT_QUOTES, 'UTF-8') ?>
+                        </span>
+                    </div>
+                    <div>
+                        <span class="block text-[11px] text-[#6B7280]">Deskripsi Keluhan</span>
+                        <p class="text-[#374151] mt-0.5 leading-relaxed">
+                            <?= htmlspecialchars((string)$retReq['deskripsi'], ENT_QUOTES, 'UTF-8') ?>
+                        </p>
+                    </div>
+                    <div class="pt-2 border-t border-gray-100 flex items-center justify-between text-[11px] text-[#6B7280]">
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="ph ph-image text-sm text-[#52525B]" aria-hidden="true"></i>
+                            <span><?= (int)$retReq['jumlah_bukti'] ?> file bukti terlampir</span>
+                        </span>
+                        <a href="aju_pengembalian.php?id=<?= (int)$orderDetail['id'] ?>"
+                            class="font-semibold text-[#272727] underline underline-offset-2 hover:text-black transition">
+                            Lihat Detail &amp; Bukti
+                        </a>
+                    </div>
+                </div>
+
+                <div class="mt-5 flex items-center justify-end">
+                    <button type="button" data-close-return-status
+                        class="w-full sm:w-auto min-h-[42px] px-6 py-2.5 bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-bold rounded-[2px] transition cursor-pointer">
+                        Tutup
+                    </button>
+                </div>
+            </div>
+        </dialog>
+    <?php endif; ?>
 
     <!-- Toast Notifikasi -->
     <div id="detail-toast" role="status" aria-live="polite"
@@ -1817,11 +2003,20 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                         btnTerima.innerHTML = '<i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i><span>Terima Pesanan</span>';
                         el.statusActions.appendChild(btnTerima);
 
-                        const linkReturn = document.createElement('a');
-                        linkReturn.href = 'aju_pengembalian.php?id=' + encodeURIComponent(String(detail.id));
-                        linkReturn.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
-                        linkReturn.innerHTML = '<i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i><span>Ajukan Pengembalian</span>';
-                        el.statusActions.appendChild(linkReturn);
+                        if (detail.return_request) {
+                            const btnReturnStatus = document.createElement('button');
+                            btnReturnStatus.type = 'button';
+                            btnReturnStatus.setAttribute('data-open-return-status', '');
+                            btnReturnStatus.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
+                            btnReturnStatus.innerHTML = '<i class="ph ph-clock-counter-clockwise text-sm" aria-hidden="true"></i><span>Lihat Status Pengembalian</span>';
+                            el.statusActions.appendChild(btnReturnStatus);
+                        } else {
+                            const linkReturn = document.createElement('a');
+                            linkReturn.href = 'aju_pengembalian.php?id=' + encodeURIComponent(String(detail.id));
+                            linkReturn.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
+                            linkReturn.innerHTML = '<i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i><span>Ajukan Pengembalian</span>';
+                            el.statusActions.appendChild(linkReturn);
+                        }
 
                         const linkTrack = document.createElement('a');
                         linkTrack.href = 'lacak_pesanan.php?id=' + encodeURIComponent(String(detail.id));
@@ -1941,6 +2136,26 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 el.reportBtn.addEventListener('click', function () {
                     showToast('Demo: Fitur Laporkan Masalah Pesanan untuk ' + currentDetail.order_code + ' belum tersedia saat ini.', 'info');
                 });
+            }
+
+            const returnStatusModal = document.getElementById('modal-status-pengembalian');
+            document.addEventListener('click', function (e) {
+                if (e.target.closest('[data-open-return-status]') && returnStatusModal && !returnStatusModal.open) {
+                    returnStatusModal.showModal();
+                    return;
+                }
+                if (e.target.closest('[data-close-return-status]') && returnStatusModal && returnStatusModal.open) {
+                    returnStatusModal.close();
+                }
+            });
+            if (returnStatusModal) {
+                returnStatusModal.addEventListener('click', function (e) {
+                    if (e.target === returnStatusModal) returnStatusModal.close();
+                });
+                const urlParams = new URLSearchParams(window.location.search);
+                if (urlParams.get('open_return') === '1' && !returnStatusModal.open) {
+                    returnStatusModal.showModal();
+                }
             }
 
             scheduleDemoSync();
