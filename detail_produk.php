@@ -1,5 +1,6 @@
 <?php
 require_once "auth.php";
+require_once __DIR__ . "/includes/review_handler.php";
 
 if (!isLoggedIn()) {
     $redirectUrl = "detail_produk.php" . (!empty($_SERVER['QUERY_STRING']) ? '?' . $_SERVER['QUERY_STRING'] : '');
@@ -274,7 +275,7 @@ try {
         $relatedProducts = $stmtRel->fetchAll();
 
         $stmtRev = $db->prepare("
-            SELECT ul.id, ul.rating, ul.komentar, ul.created_at, pb.nama AS nama_pembeli
+            SELECT ul.id, ul.rating, ul.komentar, ul.foto_ulasan, ul.created_at, pb.nama AS nama_pembeli
             FROM ulasan ul
             JOIN pesanan ps ON ul.id_pesanan = ps.id
             JOIN pengguna pb ON ps.id_pembeli = pb.id
@@ -1275,6 +1276,28 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                                                 <?= nl2br(htmlspecialchars($rev['komentar'])) ?>
                                             </p>
                                         <?php endif; ?>
+                                        <?php $revFotos = decodeReviewPhotos($rev['foto_ulasan'] ?? null); ?>
+                                        <?php if (!empty($revFotos)): ?>
+                                            <div class="mt-2.5 flex flex-wrap gap-2">
+                                                <?php foreach ($revFotos as $rfIdx => $rfPath): ?>
+                                                    <?php $rfAlt = 'Foto ulasan ' . ($rfIdx + 1) . ' oleh ' . (string)$rev['nama_pembeli']; ?>
+                                                    <button type="button"
+                                                        data-review-lightbox-src="<?= htmlspecialchars($rfPath, ENT_QUOTES, 'UTF-8') ?>"
+                                                        data-review-lightbox-alt="<?= htmlspecialchars($rfAlt, ENT_QUOTES, 'UTF-8') ?>"
+                                                        aria-label="Perbesar <?= htmlspecialchars($rfAlt, ENT_QUOTES, 'UTF-8') ?>"
+                                                        class="relative group block w-16 h-16 rounded-[4px] border border-gray-200 overflow-hidden bg-gray-50 cursor-pointer">
+                                                        <img src="<?= htmlspecialchars($rfPath, ENT_QUOTES, 'UTF-8') ?>"
+                                                            alt="<?= htmlspecialchars($rfAlt, ENT_QUOTES, 'UTF-8') ?>"
+                                                            width="64" height="64"
+                                                            class="w-full h-full object-cover" />
+                                                        <span aria-hidden="true"
+                                                            class="absolute inset-0 bg-black/0 group-hover:bg-black/30 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition">
+                                                            <i class="ph-bold ph-corners-out text-sm"></i>
+                                                        </span>
+                                                    </button>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </article>
                                 <?php endforeach; ?>
                             </div>
@@ -1365,6 +1388,28 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                                     <p class="text-xs text-gray-700 leading-normal">
                                         <?= nl2br(htmlspecialchars($rev['komentar'])) ?>
                                     </p>
+                                <?php endif; ?>
+                                <?php $revFotos = decodeReviewPhotos($rev['foto_ulasan'] ?? null); ?>
+                                <?php if (!empty($revFotos)): ?>
+                                    <div class="mt-2 flex flex-wrap gap-2">
+                                        <?php foreach ($revFotos as $rfIdx => $rfPath): ?>
+                                            <?php $rfAlt = 'Foto ulasan ' . ($rfIdx + 1) . ' oleh ' . (string)$rev['nama_pembeli']; ?>
+                                            <button type="button"
+                                                data-review-lightbox-src="<?= htmlspecialchars($rfPath, ENT_QUOTES, 'UTF-8') ?>"
+                                                data-review-lightbox-alt="<?= htmlspecialchars($rfAlt, ENT_QUOTES, 'UTF-8') ?>"
+                                                aria-label="Perbesar <?= htmlspecialchars($rfAlt, ENT_QUOTES, 'UTF-8') ?>"
+                                                class="relative group block w-14 h-14 rounded-[4px] border border-gray-200 overflow-hidden bg-gray-50 cursor-pointer">
+                                                <img src="<?= htmlspecialchars($rfPath, ENT_QUOTES, 'UTF-8') ?>"
+                                                    alt="<?= htmlspecialchars($rfAlt, ENT_QUOTES, 'UTF-8') ?>"
+                                                    width="56" height="56"
+                                                    class="w-full h-full object-cover" />
+                                                <span aria-hidden="true"
+                                                    class="absolute inset-0 bg-black/0 group-hover:bg-black/30 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition">
+                                                    <i class="ph-bold ph-corners-out text-xs"></i>
+                                                </span>
+                                            </button>
+                                        <?php endforeach; ?>
+                                    </div>
                                 <?php endif; ?>
                             </article>
                         <?php endforeach; ?>
@@ -2390,8 +2435,60 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
             if (initialCheckoutFlash) {
                 showToast(initialCheckoutFlash);
             }
+
+            // Lightbox Preview Foto Ulasan (selaras dengan Detail Pengajuan Return)
+            const reviewLightbox = document.getElementById('modal-lightbox-ulasan');
+            const reviewLightboxImg = document.getElementById('review-lightbox-img');
+            const reviewLightboxCaption = document.getElementById('review-lightbox-caption');
+
+            document.addEventListener('click', function(e) {
+                const lbTrigger = e.target.closest('[data-review-lightbox-src]');
+                if (lbTrigger && reviewLightbox && reviewLightboxImg) {
+                    const src = lbTrigger.getAttribute('data-review-lightbox-src') || '';
+                    const alt = lbTrigger.getAttribute('data-review-lightbox-alt') || 'Foto ulasan';
+                    reviewLightboxImg.src = src;
+                    reviewLightboxImg.alt = alt;
+                    if (reviewLightboxCaption) reviewLightboxCaption.textContent = alt;
+                    if (!reviewLightbox.open) reviewLightbox.showModal();
+                    return;
+                }
+                if (e.target.closest('[data-close-review-lightbox]') && reviewLightbox && reviewLightbox.open) {
+                    reviewLightbox.close();
+                }
+            });
+
+            if (reviewLightbox) {
+                reviewLightbox.addEventListener('click', function(e) {
+                    if (e.target === reviewLightbox) reviewLightbox.close();
+                });
+            }
         });
     </script>
+
+    <!-- Lightbox Preview Foto Ulasan -->
+    <style>
+        #modal-lightbox-ulasan::backdrop {
+            background: rgba(24, 24, 27, 0.55);
+            backdrop-filter: blur(2px);
+        }
+    </style>
+    <dialog id="modal-lightbox-ulasan"
+        aria-label="Pratinjau foto ulasan pembeli"
+        class="p-0 bg-transparent max-w-3xl w-[calc(100%-2rem)] m-auto overflow-visible">
+        <div class="bg-[#18181B] rounded-[4px] overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
+                <p id="review-lightbox-caption" class="text-xs font-medium text-gray-200 truncate"></p>
+                <button type="button" data-close-review-lightbox
+                    aria-label="Tutup pratinjau foto"
+                    class="w-8 h-8 flex items-center justify-center text-gray-300 hover:text-white hover:bg-white/10 rounded-[2px] transition shrink-0 cursor-pointer">
+                    <i class="ph-bold ph-x text-sm" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="p-3 sm:p-4 flex items-center justify-center bg-black/40">
+                <img id="review-lightbox-img" src="" alt="" class="max-h-[72vh] max-w-full w-auto h-auto object-contain rounded-[2px]" />
+            </div>
+        </div>
+    </dialog>
 </body>
 
 </html>
