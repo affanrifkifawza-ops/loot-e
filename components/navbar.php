@@ -79,37 +79,38 @@ if ($_navUser && function_exists('getDbConnection')) {
             }
 
             $_stmtNotifNego = $_navNotifDb->prepare("
-                SELECT n.id, n.id_pembeli, n.id_produk, n.harga_deal, n.status, n.created_at,
+                SELECT n.id, n.id_pembeli, n.id_produk, n.harga_deal, n.status, n.created_at, n.updated_at,
                        pr.nama_produk
                 FROM negosiasi n
                 JOIN produk pr ON pr.id = n.id_produk
                 WHERE n.id_pembeli = ? OR pr.id_penjual = ?
-                ORDER BY n.created_at DESC, n.id DESC
+                ORDER BY n.updated_at DESC, n.id DESC
                 LIMIT 5
             ");
             $_stmtNotifNego->execute([(int)$_navUser['id'], (int)$_navUser['id']]);
             $_rowsNotifNego = $_stmtNotifNego->fetchAll();
 
-            $_negoDescMap = [
-                'pending'       => 'Penawaran harga menunggu tinjauan penjual.',
-                'counter_offer' => 'Penjual memberikan penawaran balik untuk produk ini.',
-                'diterima'      => 'Penawaran harga disetujui! Segera lanjutkan ke checkout.',
-                'ditolak'       => 'Penawaran harga belum disepakati.',
-                'expired'       => 'Batas waktu negosiasi telah habis.',
-                'gagal'         => 'Negosiasi ditutup otomatis karena stok tidak tersedia.',
-            ];
-
             foreach ($_rowsNotifNego as $_rowNego) {
-                $_desc = $_negoDescMap[$_rowNego['status'] ?? 'pending'] ?? 'Pembaruan status negosiasi.';
+                $_isBuyer = (int)$_rowNego['id_pembeli'] === (int)$_navUser['id'];
+                $_statusN = (string)($_rowNego['status'] ?? 'pending');
+                $_desc = match ($_statusN) {
+                    'pending'       => $_isBuyer ? 'Penawaran harga sedang menunggu respons penjual.' : 'Ada penawaran harga baru menunggu respons kamu.',
+                    'counter_offer' => $_isBuyer ? 'Penjual memberikan penawaran balik untuk produk ini.' : 'Penawaran balik dikirim, menunggu respons pembeli.',
+                    'diterima'      => $_isBuyer ? 'Penawaran harga disetujui! Segera lanjutkan ke checkout.' : 'Penawaran disetujui, menunggu pembeli checkout.',
+                    'ditolak'       => 'Penawaran harga belum disepakati.',
+                    'expired'       => 'Batas waktu negosiasi telah habis.',
+                    'gagal'         => 'Negosiasi ditutup otomatis karena stok tidak tersedia.',
+                    default         => 'Pembaruan status negosiasi.',
+                };
                 if (!empty($_rowNego['harga_deal'])) {
                     $_desc .= ' Harga deal: Rp' . number_format((int)$_rowNego['harga_deal'], 0, ',', '.') . '.';
                 }
-                $_isBuyer = (int)$_rowNego['id_pembeli'] === (int)$_navUser['id'];
+                $_eventTs = strtotime((string)($_rowNego['updated_at'] ?: $_rowNego['created_at']));
                 $_navNotifUpdates[] = [
                     'title' => 'Negosiasi: ' . $_rowNego['nama_produk'],
                     'desc'  => $_desc,
-                    'time'  => date('d M Y, H:i', strtotime($_rowNego['created_at'])) . ' WIB',
-                    'link'  => $_isBuyer ? ('status_negosiasi.php?id=' . (int)$_rowNego['id']) : 'pengajuan_nego.php',
+                    'time'  => ($_eventTs ? date('d M Y, H:i', $_eventTs) : '') . ' WIB',
+                    'link'  => 'status_negosiasi.php?id=' . (int)$_rowNego['id'],
                 ];
             }
         }
