@@ -1,5 +1,6 @@
 <?php
 require_once "auth.php";
+require_once __DIR__ . "/includes/review_handler.php";
 
 $requestedOrderId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
@@ -592,7 +593,27 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
         ],
         'seller_primary'       => $sellerPrimary,
         'return_request'       => null,
+        'review'               => null,
     ];
+
+    try {
+        $stmtRev = $db->prepare("
+            SELECT id_produk, rating
+            FROM ulasan
+            WHERE id_pesanan = ?
+            LIMIT 1
+        ");
+        $stmtRev->execute([$oid]);
+        $revRow = $stmtRev->fetch();
+        if ($revRow) {
+            $orderPayloadResult['review'] = [
+                'id_produk' => (int)$revRow['id_produk'],
+                'rating'    => (int)$revRow['rating'],
+            ];
+        }
+    } catch (Throwable $e) {
+        // Abaikan jika tabel ulasan belum siap
+    }
 
     try {
         $stmtRet = $db->prepare("
@@ -636,6 +657,11 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = (string)($_POST['csrf_token'] ?? '');
     $action      = (string)($_POST['action'] ?? '');
+
+    if ($action === 'kirim_ulasan') {
+        handleSubmitReviewRequest($db, $userId, $csrfToken);
+    }
+
     $orderIdPost = (int)($_POST['order_id'] ?? 0);
     $isAjax      = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
 
@@ -1321,11 +1347,18 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                                 <span>Lacak Pengiriman</span>
                             </a>
                         <?php elseif ($orderDetail['status_key'] === 'selesai'): ?>
-                            <button type="button" data-action-review
-                                class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
-                                <i class="ph-bold ph-star text-sm" aria-hidden="true"></i>
-                                <span>Beri Ulasan</span>
-                            </button>
+                            <?php if (!empty($orderDetail['review'])): ?>
+                                <div class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-4 py-2.5 rounded-[2px]">
+                                    <i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i>
+                                    <span>Sudah Diulas (<?= (int)$orderDetail['review']['rating'] ?>/5)</span>
+                                </div>
+                            <?php else: ?>
+                                <button type="button" data-action-review
+                                    class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                    <i class="ph-bold ph-star text-sm" aria-hidden="true"></i>
+                                    <span>Beri Ulasan</span>
+                                </button>
+                            <?php endif; ?>
                             <form method="POST" action="detail_pesanan.php?id=<?= (int)$orderDetail['id'] ?>">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
                                 <input type="hidden" name="action" value="beli_lagi" />
@@ -1681,6 +1714,8 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
         </dialog>
     <?php endif; ?>
 
+    <?php require_once 'components/modal_ulasan.php'; ?>
+
     <!-- Toast Notifikasi -->
     <div id="detail-toast" role="status" aria-live="polite"
         class="fixed bottom-6 left-6 z-50 hidden bg-brand-dark text-white border-l-4 border-brand-yellow px-4 py-3 rounded-md text-xs font-medium shadow-lg max-w-sm">
@@ -2024,12 +2059,19 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                         linkTrack.innerHTML = '<i class="ph-bold ph-truck text-sm" aria-hidden="true"></i><span>Lacak Pengiriman</span>';
                         el.statusActions.appendChild(linkTrack);
                     } else if (detail.status_key === 'selesai') {
-                        const btnReview = document.createElement('button');
-                        btnReview.type = 'button';
-                        btnReview.setAttribute('data-action-review', '');
-                        btnReview.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
-                        btnReview.innerHTML = '<i class="ph-bold ph-star text-sm" aria-hidden="true"></i><span>Beri Ulasan</span>';
-                        el.statusActions.appendChild(btnReview);
+                        if (detail.review && detail.review.rating) {
+                            const reviewDone = document.createElement('div');
+                            reviewDone.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-4 py-2.5 rounded-[2px]';
+                            reviewDone.innerHTML = '<i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i><span>Sudah Diulas (' + Number(detail.review.rating) + '/5)</span>';
+                            el.statusActions.appendChild(reviewDone);
+                        } else {
+                            const btnReview = document.createElement('button');
+                            btnReview.type = 'button';
+                            btnReview.setAttribute('data-action-review', '');
+                            btnReview.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
+                            btnReview.innerHTML = '<i class="ph-bold ph-star text-sm" aria-hidden="true"></i><span>Beri Ulasan</span>';
+                            el.statusActions.appendChild(btnReview);
+                        }
                     } else if (detail.status_key !== 'dibatalkan') {
                         const linkTrack = document.createElement('a');
                         linkTrack.href = 'lacak_pesanan.php?id=' + encodeURIComponent(String(detail.id));
@@ -2103,7 +2145,24 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                     return;
                 }
                 if (e.target.closest('[data-action-review]')) {
-                    showToast('Demo: Halaman Beri Ulasan untuk ' + (currentDetail.order_code || '') + ' belum tersedia saat ini.', 'info');
+                    if (currentDetail && Array.isArray(currentDetail.items) && currentDetail.items.length && typeof window.openReviewModal === 'function') {
+                        window.openReviewModal({
+                            orderId: currentDetail.id,
+                            orderCode: currentDetail.order_code || '',
+                            toko: currentDetail.seller_primary || 'Penjual Loot-E',
+                            items: currentDetail.items,
+                            submitUrl: 'detail_pesanan.php?id=' + encodeURIComponent(String(currentDetail.id)),
+                            csrfToken: csrfToken,
+                            onSuccess: function (res) {
+                                currentDetail.review = {
+                                    id_produk: Number(res.productId) || 0,
+                                    rating: Number(res.rating) || 0
+                                };
+                                renderDetailState(currentDetail);
+                                showToast(res.serverMessage || 'Terima kasih! Penilaian Anda berhasil disimpan.', 'success');
+                            }
+                        });
+                    }
                 }
             });
 

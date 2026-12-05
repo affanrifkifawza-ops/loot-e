@@ -1,5 +1,6 @@
 <?php
 require_once "auth.php";
+require_once __DIR__ . "/includes/review_handler.php";
 
 if (!isLoggedIn()) {
     header("Location: login.php?redirect=pesanan.php");
@@ -41,10 +42,15 @@ if (!empty($_SESSION['pesanan_flash']) && is_array($_SESSION['pesanan_flash'])) 
     unset($_SESSION['pesanan_flash']);
 }
 
-// Proses aksi POST (Batalkan Pesanan, Beli Lagi, Terima Pesanan, & Simulasi Demo Pengiriman)
+// Proses aksi POST (Batalkan Pesanan, Beli Lagi, Terima Pesanan, Kirim Ulasan, & Simulasi Demo Pengiriman)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = (string)($_POST['csrf_token'] ?? '');
     $action      = (string)($_POST['action'] ?? '');
+
+    if ($action === 'kirim_ulasan') {
+        handleSubmitReviewRequest($db, $userId, $csrfToken);
+    }
+
     $orderId     = (int)($_POST['order_id'] ?? 0);
     $isAjax      = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
 
@@ -464,6 +470,24 @@ try {
             $returnByOrder = [];
         }
 
+        $reviewByOrder = [];
+        try {
+            $stmtReviews = $db->prepare("
+                SELECT id_pesanan, id_produk, rating
+                FROM ulasan
+                WHERE id_pesanan IN ($placeholders)
+            ");
+            $stmtReviews->execute($orderIds);
+            foreach ($stmtReviews->fetchAll() as $revRow) {
+                $reviewByOrder[(int)$revRow['id_pesanan']] = [
+                    'id_produk' => (int)$revRow['id_produk'],
+                    'rating'    => (int)$revRow['rating'],
+                ];
+            }
+        } catch (Throwable $e) {
+            $reviewByOrder = [];
+        }
+
         foreach ($orderRows as $row) {
             $oid = (int)$row['id'];
             $rawItems = $itemsByOrder[$oid] ?? [];
@@ -512,6 +536,7 @@ try {
                 'db_status'    => $dbStatus,
                 'is_arrived'   => $isArrived,
                 'has_return'   => !empty($returnByOrder[$oid]),
+                'review'       => $reviewByOrder[$oid] ?? null,
                 'status_key'   => $meta['tab_key'],
                 'status_label' => $statusLabelDisplay,
                 'status_icon'  => $statusIconDisplay,
@@ -953,12 +978,21 @@ $hasAnyOrders = !empty($orders);
                                                 <span>Lacak Pengiriman</span>
                                             </a>
                                         <?php elseif ($order['db_status'] === 'selesai'): ?>
-                                            <button type="button"
-                                                data-demo-toast="Demo: Halaman Beri Ulasan untuk <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
-                                                class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                                                <i class="ph-bold ph-star text-sm" aria-hidden="true"></i>
-                                                <span>Beri Ulasan</span>
-                                            </button>
+                                            <?php if (!empty($order['review'])): ?>
+                                                <span data-review-badge
+                                                    class="inline-flex items-center justify-center gap-1.5 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-3.5 py-2 rounded-[2px]">
+                                                    <i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i>
+                                                    <span>Sudah Diulas (<?= (int)$order['review']['rating'] ?>/5)</span>
+                                                </span>
+                                            <?php else: ?>
+                                                <button type="button"
+                                                    data-open-review-modal
+                                                    data-order-id="<?= (int)$order['id'] ?>"
+                                                    class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                    <i class="ph-bold ph-star text-sm" aria-hidden="true"></i>
+                                                    <span>Beri Ulasan</span>
+                                                </button>
+                                            <?php endif; ?>
                                             <form method="POST" action="pesanan.php" class="inline-block">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
                                                 <input type="hidden" name="action" value="beli_lagi" />
@@ -1175,6 +1209,8 @@ $hasAnyOrders = !empty($orders);
         </div>
     </dialog>
 
+    <?php require_once 'components/modal_ulasan.php'; ?>
+
     <!-- Toast Notifikasi -->
     <div id="order-toast" role="status" aria-live="polite"
         class="fixed bottom-6 left-6 z-50 hidden bg-brand-dark text-white border-l-4 border-brand-yellow px-4 py-3 rounded-md text-xs font-medium shadow-lg max-w-sm">
@@ -1326,6 +1362,25 @@ $hasAnyOrders = !empty($orders);
 
             const csrfToken = <?= json_encode($csrfToken, JSON_UNESCAPED_UNICODE) ?>;
             const orderReturnsMap = <?= json_encode($returnByOrder ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            const orderReviewMap = <?= json_encode(
+                array_reduce($orders, function ($acc, $o) {
+                    $acc[(string)$o['id']] = [
+                        'orderId' => (int)$o['id'],
+                        'orderCode' => (string)$o['order_code'],
+                        'toko' => (string)$o['toko'],
+                        'items' => array_map(function ($it) {
+                            return [
+                                'id_produk' => (int)$it['id_produk'],
+                                'nama' => (string)$it['nama'],
+                                'foto' => (string)$it['foto'],
+                                'harga' => (int)$it['harga'],
+                            ];
+                        }, $o['items']),
+                    ];
+                    return $acc;
+                }, []),
+                JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            ) ?>;
             const receiveModal = document.getElementById('confirm-receive-modal');
             const receiveOrderIdInput = document.getElementById('receive-modal-order-id');
             const receiveOrderCodeEl = document.getElementById('receive-modal-order-code');
@@ -1383,6 +1438,33 @@ $hasAnyOrders = !empty($orders);
                         receiveTrigger.getAttribute('data-order-code'),
                         receiveTrigger.getAttribute('data-product-name')
                     );
+                    return;
+                }
+
+                const reviewTrigger = e.target.closest('[data-open-review-modal]');
+                if (reviewTrigger) {
+                    const orderId = String(reviewTrigger.getAttribute('data-order-id') || '');
+                    const payload = orderReviewMap[orderId];
+                    if (payload && typeof window.openReviewModal === 'function') {
+                        window.openReviewModal({
+                            orderId: payload.orderId,
+                            orderCode: payload.orderCode,
+                            toko: payload.toko,
+                            items: payload.items,
+                            submitUrl: 'pesanan.php',
+                            csrfToken: csrfToken,
+                            onSuccess: function (res) {
+                                const badge = document.createElement('span');
+                                badge.setAttribute('data-review-badge', '');
+                                badge.className = 'inline-flex items-center justify-center gap-1.5 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-3.5 py-2 rounded-[2px]';
+                                badge.innerHTML = '<i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i><span>Sudah Diulas (' + Number(res.rating) + '/5)</span>';
+                                if (reviewTrigger.parentNode) {
+                                    reviewTrigger.parentNode.replaceChild(badge, reviewTrigger);
+                                }
+                                showToast(res.serverMessage || 'Terima kasih! Penilaian Anda berhasil disimpan.', 'success');
+                            }
+                        });
+                    }
                     return;
                 }
 
