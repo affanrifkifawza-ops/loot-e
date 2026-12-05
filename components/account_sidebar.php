@@ -17,6 +17,7 @@ $_tokoSubmenuItems = [
     ['id' => 'toko_nego',       'label' => 'Pengajuan Nego',   'href' => 'pengajuan_nego.php'],
     ['id' => 'toko_barter',     'label' => 'Pengajuan Barter', 'href' => null],
     ['id' => 'toko_pengiriman', 'label' => 'Pengiriman Saya',  'href' => null],
+    ['id' => 'toko_return',     'label' => 'Kelola Return',    'href' => 'kelola_return.php'],
 ];
 
 $_tokoSubmenuIds = array_column($_tokoSubmenuItems, 'id');
@@ -213,7 +214,7 @@ if (!$_isVerifiedUser) {
         toggleBtn.dataset.bound = '1';
 
         // Mainkan animasi turun sekali saat baru masuk ke area Toko Saya dari halaman lain
-        const tokoPages = ['dashboard_seller.php', 'katalog.php', 'pengajuan_nego.php'];
+        const tokoPages = ['dashboard_seller.php', 'katalog.php', 'pengajuan_nego.php', 'kelola_return.php', 'detail_return.php'];
         const cameFromToko = tokoPages.some(function(page) {
             return document.referrer.indexOf(page) !== -1;
         });
