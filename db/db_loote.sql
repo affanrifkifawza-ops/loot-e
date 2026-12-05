@@ -236,6 +236,7 @@ CREATE TABLE `ulasan` (
   `id_produk` INT NOT NULL,
   `rating` TINYINT NOT NULL COMMENT '1 sampai 5',
   `komentar` TEXT DEFAULT NULL,
+  `foto_ulasan` TEXT DEFAULT NULL COMMENT 'JSON array path foto ulasan (maks 3)',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_ulasan_pesanan` (`id_pesanan`),
