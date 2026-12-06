@@ -339,7 +339,7 @@ if ($filterBarter) {
     require_once 'components/navbar.php';
     ?>
 
-    <main class="flex-1 max-w-7xl w-full mx-auto px-6 md:px-12 py-8">
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-12 py-5 sm:py-8">
         <div class="bg-white border border-gray-200/80 rounded-lg px-2.5 py-1.5 shadow-2xs mb-5">
             <nav aria-label="Breadcrumb">
                 <ol class="flex items-center flex-wrap gap-1 text-xs">
@@ -399,8 +399,8 @@ if ($filterBarter) {
             </nav>
         </div>
         <!-- Header Judul Pencarian -->
-        <div class="mb-6">
-            <h1 class="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#272727] tracking-tight">
+        <div class="mb-4 sm:mb-6">
+            <h1 class="text-xl sm:text-3xl md:text-4xl font-extrabold text-[#272727] tracking-tight break-words">
                 &ldquo;<?= htmlspecialchars($pageHeading) ?>&rdquo;
             </h1>
             <p class="text-xs sm:text-sm text-gray-500 font-medium mt-1">
@@ -436,7 +436,7 @@ if ($filterBarter) {
             </button>
         </div>
 
-        <div class="flex flex-col md:flex-row items-start gap-8">
+        <div class="flex flex-col md:flex-row items-start gap-5 md:gap-8">
             <!-- Sidebar Filter Kiri -->
             <aside id="filterSidebar" class="hidden md:block w-full md:w-60 lg:w-64 shrink-0 bg-transparent">
                 <form action="search.php" method="GET" class="bg-white border border-gray-100 p-5 shadow-2xs">
@@ -522,9 +522,9 @@ if ($filterBarter) {
             </aside>
 
             <!-- Kolom Kanan: Hasil Pencarian Real dari Database -->
-            <section aria-label="Hasil Produk" class="flex-1 w-full">
+            <section aria-label="Hasil Produk" class="flex-1 w-full min-w-0">
                 <?php if (!empty($products)): ?>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div class="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
                         <?php foreach ($products as $item): ?>
                             <?php require 'components/product_card.php'; ?>
                         <?php endforeach; ?>

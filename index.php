@@ -291,9 +291,9 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                             fetchpriority="high" width="1440" height="420" />
                         <div class="absolute inset-0 bg-gradient-to-r from-brand-yellow via-brand-yellow/90 to-transparent"></div>
                     </div>
-                    <div class="parallax-fg relative z-10 max-w-7xl w-full mx-auto px-6 md:px-12 pt-10 pb-16 sm:pt-14 sm:pb-20 md:pt-32 md:pb-24" data-parallax-fg="-0.14">
+                    <div class="parallax-fg relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-12 pt-8 pb-20 sm:pt-14 sm:pb-24 md:pt-28 md:pb-24" data-parallax-fg="-0.14">
                         <div class="max-w-xl">
-                            <h1 class="font-hd text-3xl sm:text-4xl md:text-[44px] font-bold text-[#272727] leading-[1.15] tracking-tight">
+                            <h1 class="font-hd text-2xl sm:text-4xl md:text-[44px] font-bold text-[#272727] leading-[1.15] tracking-tight">
                                 Upgrade Your Setup
                             </h1>
                             <p class="mt-3.5 text-xs sm:text-sm md:text-base font-normal text-[#272727]/85 leading-relaxed max-w-md">
@@ -325,12 +325,12 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                             loading="lazy" width="1440" height="420" />
                         <div class="absolute inset-0 bg-gradient-to-r from-[#272727] via-[#272727]/90 to-[#272727]/50"></div>
                     </div>
-                    <div class="parallax-fg relative z-10 max-w-7xl w-full mx-auto px-6 md:px-12 pt-10 pb-16 sm:pt-14 sm:pb-20 md:pt-32 md:pb-24" data-parallax-fg="-0.14">
+                    <div class="parallax-fg relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-12 pt-8 pb-20 sm:pt-14 sm:pb-24 md:pt-28 md:pb-24" data-parallax-fg="-0.14">
                         <div class="max-w-xl">
                             <p class="text-[11px] font-semibold tracking-wider text-brand-yellow uppercase mb-2">
                                 Opsi Tukar Tambah Terstruktur
                             </p>
-                            <h2 class="font-hd text-3xl sm:text-4xl md:text-[42px] font-bold text-white leading-[1.15] tracking-tight">
+                            <h2 class="font-hd text-2xl sm:text-4xl md:text-[42px] font-bold text-white leading-[1.15] tracking-tight">
                                 Tukar Hardware Lama ke Unit Incaran
                             </h2>
                             <p class="mt-3.5 text-xs sm:text-sm md:text-base font-normal text-gray-300 leading-relaxed max-w-md">
@@ -360,12 +360,12 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                             data-parallax-bg="0.28"
                             loading="lazy" width="400" height="285" />
                     </div>
-                    <div class="parallax-fg relative z-10 max-w-7xl w-full mx-auto px-6 md:px-12 pt-10 pb-16 sm:pt-14 sm:pb-20 md:pt-32 md:pb-24" data-parallax-fg="-0.14">
+                    <div class="parallax-fg relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-12 pt-8 pb-20 sm:pt-14 sm:pb-24 md:pt-28 md:pb-24" data-parallax-fg="-0.14">
                         <div class="max-w-xl">
                             <p class="text-[11px] font-semibold tracking-wider text-brand-yellow uppercase mb-2">
                                 Fitur Unggulan Anti-Bottleneck
                             </p>
-                            <h2 class="font-hd text-3xl sm:text-4xl md:text-[42px] font-bold text-white leading-[1.15] tracking-tight">
+                            <h2 class="font-hd text-2xl sm:text-4xl md:text-[42px] font-bold text-white leading-[1.15] tracking-tight">
                                 Pastikan Komponen Pilihanmu Saling Seimbang
                             </h2>
                             <p class="mt-3.5 text-xs sm:text-sm md:text-base font-normal text-gray-300 leading-relaxed max-w-md">
@@ -383,24 +383,26 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                 </article>
 
                 <!-- Kontrol Carousel -->
-                <div class="absolute bottom-10 sm:bottom-12 right-4 sm:right-6 md:right-12 z-20 flex items-center gap-2">
+                <div class="absolute bottom-8 sm:bottom-11 left-4 right-4 sm:left-auto sm:right-6 md:right-12 z-20 flex items-center justify-between sm:justify-end gap-2">
                     <div class="flex items-center gap-1.5 bg-[#272727]/85 px-2.5 py-1.5 rounded-md border border-white/15" role="tablist" aria-label="Pilih slide sorotan">
                         <button type="button" class="hero-dot h-2 w-6 rounded-sm bg-brand-yellow transition-all" data-go="0" role="tab" aria-selected="true" aria-label="Slide 1: Upgrade Your Setup"></button>
                         <button type="button" class="hero-dot h-2 w-2.5 rounded-sm bg-white/40 hover:bg-white/70 transition-all" data-go="1" role="tab" aria-selected="false" aria-label="Slide 2: Tukar Hardware"></button>
                         <button type="button" class="hero-dot h-2 w-2.5 rounded-sm bg-white/40 hover:bg-white/70 transition-all" data-go="2" role="tab" aria-selected="false" aria-label="Slide 3: Fitur Anti-Bottleneck"></button>
                     </div>
-                    <button type="button" id="hero-pause-btn" aria-label="Jeda pergantian slide otomatis" aria-pressed="false"
-                        class="w-10 h-10 rounded-md bg-[#272727]/90 text-white border border-white/15 hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition">
-                        <i id="hero-pause-icon" class="ph-bold ph-pause text-sm" aria-hidden="true"></i>
-                    </button>
-                    <button type="button" id="hero-prev" aria-label="Slide sebelumnya"
-                        class="w-10 h-10 rounded-md bg-[#272727]/90 text-white border border-white/15 hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition">
-                        <i class="ph-bold ph-caret-left text-sm" aria-hidden="true"></i>
-                    </button>
-                    <button type="button" id="hero-next" aria-label="Slide berikutnya"
-                        class="w-10 h-10 rounded-md bg-[#272727]/90 text-white border border-white/15 hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition">
-                        <i class="ph-bold ph-caret-right text-sm" aria-hidden="true"></i>
-                    </button>
+                    <div class="flex items-center gap-1.5 sm:gap-2">
+                        <button type="button" id="hero-pause-btn" aria-label="Jeda pergantian slide otomatis" aria-pressed="false"
+                            class="w-10 h-10 rounded-md bg-[#272727]/90 text-white border border-white/15 hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition">
+                            <i id="hero-pause-icon" class="ph-bold ph-pause text-sm" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" id="hero-prev" aria-label="Slide sebelumnya"
+                            class="w-10 h-10 rounded-md bg-[#272727]/90 text-white border border-white/15 hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition">
+                            <i class="ph-bold ph-caret-left text-sm" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" id="hero-next" aria-label="Slide berikutnya"
+                            class="w-10 h-10 rounded-md bg-[#272727]/90 text-white border border-white/15 hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition">
+                            <i class="ph-bold ph-caret-right text-sm" aria-hidden="true"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
         </section>
@@ -408,27 +410,27 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
         <!-- 2. KATEGORI & FLAGSHIP CONTAINER -->
         <div class="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 -mt-6 sm:-mt-8 relative z-20">
             <!-- 8 Kategori Berjajar dengan Jumlah Stok Aktif -->
-            <section aria-label="Kategori Produk" class="bg-white shadow-sm border border-gray-200/80 p-3 sm:p-6">
-                <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-4 text-center">
+            <section aria-label="Kategori Produk" class="bg-white shadow-sm border border-gray-200/80 p-3 sm:p-5 md:p-6">
+                <div class="grid grid-cols-4 md:grid-cols-8 gap-2 sm:gap-3.5 md:gap-4 text-center">
                     <?php foreach ($topCategories as $cat): ?>
-                        <a href="search.php?kategori=<?= (int)$cat['id'] ?>" class="flex flex-col items-center gap-1.5 sm:gap-2 group min-h-[44px]">
-                            <div class="w-12 h-12 sm:w-20 sm:h-16 rounded-xl bg-[#F4F4F4] border border-transparent group-hover:bg-brand-yellow/25 group-hover:border-brand-yellow group-hover:-translate-y-0.5 flex items-center justify-center transition-all duration-200 shadow-2xs">
-                                <i class="ph <?= htmlspecialchars(kategoriIcon($cat['nama_kategori']), ENT_QUOTES, 'UTF-8') ?> text-xl sm:text-3xl text-gray-700 group-hover:text-brand-dark group-hover:scale-105 transition-transform" aria-hidden="true"></i>
+                        <a href="search.php?kategori=<?= (int)$cat['id'] ?>" class="flex flex-col items-center gap-1.5 sm:gap-2 group min-h-[44px] py-1">
+                            <div class="w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-14 rounded-xl bg-[#F4F4F4] border border-transparent group-hover:bg-brand-yellow/25 group-hover:border-brand-yellow group-hover:-translate-y-0.5 flex items-center justify-center transition-all duration-200 shadow-2xs">
+                                <i class="ph <?= htmlspecialchars(kategoriIcon($cat['nama_kategori']), ENT_QUOTES, 'UTF-8') ?> text-xl sm:text-2xl md:text-3xl text-gray-700 group-hover:text-brand-dark group-hover:scale-105 transition-transform" aria-hidden="true"></i>
                             </div>
                             <span class="text-[10px] sm:text-xs font-medium text-gray-700 group-hover:text-gray-900 transition leading-tight">
                                 <?= htmlspecialchars($cat['nama_kategori'], ENT_QUOTES, 'UTF-8') ?>
                             </span>
-                            <span class="text-[10px] text-gray-500 font-normal leading-none">
+                            <span class="text-[9px] sm:text-[10px] text-gray-500 font-normal leading-none">
                                 <?= (int)$cat['total_produk'] ?> unit
                             </span>
                         </a>
                     <?php endforeach; ?>
-                    <a href="categories.php" class="flex flex-col items-center gap-1.5 sm:gap-2 group min-h-[44px]">
-                        <div class="w-12 h-12 sm:w-20 sm:h-16 rounded-xl bg-[#F4F4F4] border border-transparent group-hover:bg-brand-yellow/25 group-hover:border-brand-yellow group-hover:-translate-y-0.5 flex items-center justify-center transition-all duration-200 shadow-2xs">
-                            <i class="ph ph-dots-three text-xl sm:text-3xl text-gray-700 group-hover:text-brand-dark group-hover:scale-105 transition-transform" aria-hidden="true"></i>
+                    <a href="categories.php" class="flex flex-col items-center gap-1.5 sm:gap-2 group min-h-[44px] py-1">
+                        <div class="w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-14 rounded-xl bg-[#F4F4F4] border border-transparent group-hover:bg-brand-yellow/25 group-hover:border-brand-yellow group-hover:-translate-y-0.5 flex items-center justify-center transition-all duration-200 shadow-2xs">
+                            <i class="ph ph-dots-three text-xl sm:text-2xl md:text-3xl text-gray-700 group-hover:text-brand-dark group-hover:scale-105 transition-transform" aria-hidden="true"></i>
                         </div>
                         <span class="text-[10px] sm:text-xs font-medium text-gray-700 group-hover:text-gray-900 transition leading-tight">Lainnya</span>
-                        <span class="text-[10px] text-gray-500 font-normal leading-none">Semua</span>
+                        <span class="text-[9px] sm:text-[10px] text-gray-500 font-normal leading-none">Semua</span>
                     </a>
                 </div>
             </section>
@@ -543,7 +545,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                         <a href="search.php" class="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-gray-800 underline">Lihat semua produk tersedia</a>
                     </div>
                 <?php else: ?>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
                         <?php foreach ($negoBarterProducts as $item): ?>
                             <?php require 'components/product_card.php'; ?>
                         <?php endforeach; ?>
@@ -594,7 +596,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                             <div id="new-arrivals-rail" class="rail-scroll flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2">
                                 <?php foreach ($newArrivalsProducts as $item): ?>
                                     <?php
-                                    $cardExtraClass = 'w-[272px] sm:w-[285px] shrink-0 snap-start';
+                                    $cardExtraClass = 'w-[205px] sm:w-[265px] lg:w-[285px] shrink-0 snap-start';
                                     require 'components/product_card.php';
                                     ?>
                                 <?php endforeach; ?>
@@ -616,7 +618,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
             <section id="sorotan-ganda" class="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 reveal-section">
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <!-- Panel Kiri: Siap Tukar Tambah (Barter) -->
-                    <div class="bg-white border border-gray-200/80 p-5 sm:p-6 shadow-2xs flex flex-col">
+                    <div class="bg-white border border-gray-200/80 p-3.5 sm:p-6 shadow-2xs flex flex-col">
                         <div class="flex items-center justify-between gap-3 pb-4 mb-5 border-b border-gray-100">
                             <div class="flex items-center gap-3 min-w-0">
                                 <div class="w-10 h-10 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-700 flex items-center justify-center shrink-0">
@@ -639,7 +641,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                                 Belum ada produk dengan opsi barter saat ini.
                             </div>
                         <?php else: ?>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="grid grid-cols-2 gap-2.5 sm:gap-4">
                                 <?php foreach ($barterOnlyProducts as $item): ?>
                                     <?php require 'components/product_card.php'; ?>
                                 <?php endforeach; ?>
@@ -648,7 +650,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                     </div>
 
                     <!-- Panel Kanan: Populer & Banyak Diulas -->
-                    <div class="bg-white border border-gray-200/80 p-5 sm:p-6 shadow-2xs flex flex-col">
+                    <div class="bg-white border border-gray-200/80 p-3.5 sm:p-6 shadow-2xs flex flex-col">
                         <div class="flex items-center justify-between gap-3 pb-4 mb-5 border-b border-gray-100">
                             <div class="flex items-center gap-3 min-w-0">
                                 <div class="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-800 flex items-center justify-center shrink-0">
@@ -671,7 +673,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                                 Belum ada produk populer yang tersedia.
                             </div>
                         <?php else: ?>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="grid grid-cols-2 gap-2.5 sm:gap-4">
                                 <?php foreach ($popularProducts as $item): ?>
                                     <?php require 'components/product_card.php'; ?>
                                 <?php endforeach; ?>
@@ -795,7 +797,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                     </div>
 
                     <!-- Grid Produk Eksplorasi -->
-                    <div id="explorer-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    <div id="explorer-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
                         <?php foreach ($allProducts as $idx => $item): ?>
                             <?php
                             $condGroup  = strtolower(trim((string)$item['kondisi'])) === 'baru' ? 'baru' : 'bekas';
@@ -874,7 +876,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
 
     <!-- Back to Top Button (muncul setelah scroll > 500px, di atas FAB Help) -->
     <button type="button" id="btn-back-to-top" aria-label="Kembali ke atas halaman"
-        class="fixed bottom-24 right-6 z-40 w-11 h-11 rounded-full bg-[#272727] text-white border border-gray-600 shadow-lg hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition-all duration-200 opacity-0 pointer-events-none translate-y-2">
+        class="fixed bottom-20 right-4 sm:bottom-24 sm:right-6 z-40 w-11 h-11 rounded-full bg-[#272727] text-white border border-gray-600 shadow-lg hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition-all duration-200 opacity-0 pointer-events-none translate-y-2">
         <i class="ph-bold ph-arrow-up text-base" aria-hidden="true"></i>
     </button>
 
