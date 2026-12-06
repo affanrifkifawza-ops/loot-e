@@ -104,61 +104,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   </script>
 </head>
 
-<body class="bg-[#F8F9FA] font-sans antialiased text-gray-900 min-h-screen">
-  <div class="min-h-screen flex flex-col lg:flex-row">
+<body class="bg-[#F8F9FA] font-sans antialiased text-gray-900 min-h-[100dvh]">
+  <div class="min-h-[100dvh] flex flex-col lg:flex-row">
     <!-- Bagian Kiri: Formulir Login -->
-    <div class="w-full lg:w-1/2 flex flex-col justify-between p-6 sm:p-10 md:p-14 lg:p-16 bg-white shadow-sm z-10">
+    <div class="w-full lg:w-1/2 flex-1 flex flex-col justify-between px-4 py-5 sm:p-8 md:p-12 lg:p-14 bg-[#F8F9FA] lg:bg-white lg:shadow-sm z-10">
       <!-- Header Brand -->
-      <div>
-        <a href="landingpage.php" class="inline-flex items-center gap-3 group">
-          <img src="assets/logo.png" alt="Logo Loot - E"
-            class="w-10 h-10 rounded-full object-cover border border-gray-200 shadow-sm" />
-          <span class="font-bold text-xl tracking-tight text-gray-900">Loot - <span class="text-brand-yellow">E</span></span>
+      <div class="w-full max-w-[440px] lg:max-w-md mx-auto lg:mx-0">
+        <a href="landingpage.php" class="inline-flex items-center gap-2.5 sm:gap-3 min-h-[44px] group">
+          <img src="assets/logo.png" alt="Logo Loot-E" width="40" height="40"
+            class="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-gray-200 shadow-sm shrink-0" />
+          <span class="font-bold text-lg sm:text-xl tracking-tight text-[#272727]">Loot - <span class="text-[#D9A700] lg:text-brand-yellow">E</span></span>
         </a>
       </div>
 
       <!-- Konten Utama Login -->
-      <div class="w-full max-w-md mx-auto my-8">
-        <div class="mb-8">
-          <h1 class="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight">
+      <div class="w-full max-w-[440px] lg:max-w-md mx-auto my-4 sm:my-8 bg-white lg:bg-transparent border border-gray-200/80 lg:border-0 p-5 sm:p-8 lg:p-0 shadow-sm lg:shadow-none">
+        <div class="mb-5 sm:mb-7">
+          <h1 class="text-[22px] sm:text-3xl lg:text-4xl font-extrabold text-[#272727] tracking-tight leading-snug">
             Selamat Datang Kembali
           </h1>
-          <p class="text-gray-500 text-sm sm:text-base mt-2">
+          <p class="text-gray-600 text-xs sm:text-sm lg:text-base mt-1.5 sm:mt-2 leading-relaxed">
             Masuk dengan email dan kata sandi Anda untuk melanjutkan.
           </p>
         </div>
 
         <!-- Alert Info -->
         <?php if (!empty($info)): ?>
-          <div class="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-start gap-3">
-            <i class="ph ph-info text-xl flex-shrink-0 text-amber-600 mt-0.5"></i>
-            <div class="flex-1 font-medium"><?= htmlspecialchars($info) ?></div>
+          <div class="mb-5 p-3.5 sm:p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm flex items-start gap-2.5 sm:gap-3">
+            <i class="ph ph-info text-lg sm:text-xl flex-shrink-0 text-amber-700 mt-0.5" aria-hidden="true"></i>
+            <div class="flex-1 font-medium leading-relaxed"><?= htmlspecialchars($info) ?></div>
           </div>
         <?php endif; ?>
 
         <!-- Alert Error -->
         <?php if (!empty($error)): ?>
-          <div class="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-3">
-            <i class="ph ph-warning-circle text-xl flex-shrink-0 text-red-600 mt-0.5"></i>
-            <div class="flex-1 font-medium"><?= htmlspecialchars($error) ?></div>
+          <div class="mb-5 p-3.5 sm:p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm flex items-start gap-2.5 sm:gap-3">
+            <i class="ph ph-warning-circle text-lg sm:text-xl flex-shrink-0 text-red-600 mt-0.5" aria-hidden="true"></i>
+            <div class="flex-1 font-medium leading-relaxed"><?= htmlspecialchars($error) ?></div>
           </div>
         <?php endif; ?>
 
-        <form id="form-login" action="login.php<?= $redirect !== 'index.php' ? '?redirect=' . urlencode($redirect) : '' ?>" method="POST" class="space-y-5" novalidate>
+        <form id="form-login" action="login.php<?= $redirect !== 'index.php' ? '?redirect=' . urlencode($redirect) : '' ?>" method="POST" class="space-y-4 sm:space-y-5" novalidate>
           <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirect) ?>" />
           <!-- Input Email -->
           <div>
-            <label for="email" class="block text-sm font-semibold text-gray-700 mb-1.5">Alamat Email</label>
+            <label for="email" class="block text-xs sm:text-sm font-semibold text-[#272727] mb-1.5">Alamat Email</label>
             <div class="relative">
-              <i class="ph ph-envelope absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-lg pointer-events-none"></i>
+              <i class="ph ph-envelope absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 text-gray-500 text-lg pointer-events-none" aria-hidden="true"></i>
               <input type="email" id="email" name="email" placeholder="nama@contoh.com" required
+                autocomplete="email" inputmode="email"
                 value="<?= htmlspecialchars($_POST['email'] ?? '') ?>"
                 aria-describedby="email-error"
                 aria-invalid="<?= isset($fieldErrors['email']) ? 'true' : 'false' ?>"
-                class="w-full pl-11 pr-4 py-3 rounded-xl border <?= isset($fieldErrors['email']) ? 'border-red-400 bg-red-50/20 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-300 bg-white focus:border-brand-yellow focus:ring-brand-yellow/30' ?> text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 transition shadow-sm" />
+                class="w-full min-h-[46px] pl-10 sm:pl-11 pr-4 py-2.5 sm:py-3 rounded-xl border <?= isset($fieldErrors['email']) ? 'border-red-400 bg-red-50/20 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-300 bg-white focus:border-brand-yellow focus:ring-brand-yellow/30' ?> text-gray-900 text-sm placeholder-gray-500 focus:outline-none focus:ring-2 transition shadow-xs" />
             </div>
             <p id="email-error" class="<?= isset($fieldErrors['email']) ? 'flex' : 'hidden' ?> items-center gap-1.5 text-xs text-red-600 font-medium mt-1.5" role="alert">
-              <i class="ph ph-warning-circle text-base flex-shrink-0 text-red-500"></i>
+              <i class="ph ph-warning-circle text-base flex-shrink-0 text-red-500" aria-hidden="true"></i>
               <span class="error-text"><?= htmlspecialchars($fieldErrors['email'] ?? '') ?></span>
             </p>
           </div>
@@ -166,46 +167,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <!-- Input Kata Sandi -->
           <div>
             <div class="flex items-center justify-between mb-1.5">
-              <label for="password" class="block text-sm font-semibold text-gray-700">Kata Sandi</label>
+              <label for="password" class="block text-xs sm:text-sm font-semibold text-[#272727]">Kata Sandi</label>
             </div>
             <div class="relative">
-              <i class="ph ph-lock-key absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-lg pointer-events-none"></i>
+              <i class="ph ph-lock-key absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 text-gray-500 text-lg pointer-events-none" aria-hidden="true"></i>
               <input type="password" id="password" name="password" placeholder="Masukkan kata sandi" required
+                autocomplete="current-password"
                 aria-describedby="password-error"
                 aria-invalid="<?= isset($fieldErrors['password']) ? 'true' : 'false' ?>"
-                class="w-full pl-11 pr-11 py-3 rounded-xl border <?= isset($fieldErrors['password']) ? 'border-red-400 bg-red-50/20 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-300 bg-white focus:border-brand-yellow focus:ring-brand-yellow/30' ?> text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 transition shadow-sm" />
+                class="w-full min-h-[46px] pl-10 sm:pl-11 pr-12 py-2.5 sm:py-3 rounded-xl border <?= isset($fieldErrors['password']) ? 'border-red-400 bg-red-50/20 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-300 bg-white focus:border-brand-yellow focus:ring-brand-yellow/30' ?> text-gray-900 text-sm placeholder-gray-500 focus:outline-none focus:ring-2 transition shadow-xs" />
               <button type="button" onclick="toggleVis('password', this)" aria-label="Tampilkan atau sembunyikan kata sandi"
-                class="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition cursor-pointer p-1">
-                <i class="ph ph-eye text-lg"></i>
+                class="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-gray-500 hover:text-[#272727] rounded-lg transition cursor-pointer">
+                <i class="ph ph-eye-slash text-lg" aria-hidden="true"></i>
               </button>
             </div>
             <p id="password-error" class="<?= isset($fieldErrors['password']) ? 'flex' : 'hidden' ?> items-center gap-1.5 text-xs text-red-600 font-medium mt-1.5" role="alert">
-              <i class="ph ph-warning-circle text-base flex-shrink-0 text-red-500"></i>
+              <i class="ph ph-warning-circle text-base flex-shrink-0 text-red-500" aria-hidden="true"></i>
               <span class="error-text"><?= htmlspecialchars($fieldErrors['password'] ?? '') ?></span>
             </p>
           </div>
 
           <!-- Tombol Masuk -->
           <button type="submit" id="btn-submit"
-            class="w-full py-3.5 px-4 rounded-xl font-bold text-white bg-brand-yellow hover:bg-yellow-500 active:scale-[0.99] transition shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed">
+            class="w-full min-h-[48px] py-3 px-4 rounded-xl font-bold text-[#272727] bg-brand-yellow hover:brightness-95 active:scale-[0.99] transition shadow-sm hover:shadow flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed">
             <span class="btn-text">Masuk</span>
-            <i class="ph ph-arrow-right font-bold text-lg btn-icon"></i>
-            <i class="ph ph-spinner animate-spin text-xl hidden btn-loading"></i>
+            <i class="ph ph-arrow-right font-bold text-lg btn-icon" aria-hidden="true"></i>
+            <i class="ph ph-spinner animate-spin text-xl hidden btn-loading" aria-hidden="true"></i>
           </button>
         </form>
 
         <!-- Tautan Pendaftaran -->
-        <p class="text-center text-sm text-gray-500 mt-8">
+        <p class="text-center text-xs sm:text-sm text-gray-600 mt-6 sm:mt-8">
           Belum punya akun?
-          <a href="register.php" class="font-bold text-brand-yellow hover:text-yellow-600 hover:underline transition ml-1">Daftar Akun Baru</a>
+          <a href="register.php" class="inline-flex items-center min-h-[44px] px-1 font-bold text-[#9A6B00] hover:text-[#272727] underline decoration-brand-yellow decoration-2 underline-offset-4 transition ml-0.5">Daftar Akun Baru</a>
         </p>
       </div>
 
       <!-- Footer Halaman -->
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-2 pt-6 border-t border-gray-100 text-xs text-gray-400">
+      <div class="w-full max-w-[440px] lg:max-w-none mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 pt-4 sm:pt-6 border-t border-gray-200/80 lg:border-gray-100 text-xs text-gray-500">
         <span>&copy; <?= date('Y') ?> Loot-E. All rights reserved.</span>
         <div class="flex gap-4">
-          <a href="landingpage.php" class="hover:text-gray-600 transition">Beranda</a>
+          <a href="landingpage.php" class="inline-flex items-center min-h-[44px] px-2 hover:text-[#272727] transition">Beranda</a>
         </div>
       </div>
     </div>
@@ -227,8 +229,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       var isPassword = inp.type === 'password';
       inp.type = isPassword ? 'text' : 'password';
       btn.innerHTML = isPassword ?
-        '<i class="ph ph-eye-slash text-lg"></i>' :
-        '<i class="ph ph-eye text-lg"></i>';
+        '<i class="ph ph-eye text-lg" aria-hidden="true"></i>' :
+        '<i class="ph ph-eye-slash text-lg" aria-hidden="true"></i>';
     }
 
     (() => {
@@ -242,7 +244,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       const btnIcon = submitBtn.querySelector('.btn-icon');
       const btnLoading = submitBtn.querySelector('.btn-loading');
 
-      const touched = { email: false, password: false };
+      const touched = {
+        email: false,
+        password: false
+      };
 
       function setFieldError(input, errorId, message) {
         const errEl = document.getElementById(errorId);
