@@ -947,14 +947,6 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
     <!-- Konten Utama -->
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-7">
 
-        <!-- Tombol Aksi Kembali ke Pesanan Saya -->
-        <div class="mb-3.5">
-            <a href="pesanan.php" id="btn-back-orders"
-                class="inline-flex items-center gap-2 min-h-[44px] px-3 -ml-3 text-xs sm:text-[13px] font-semibold text-gray-600 hover:text-[#272727] rounded-[2px] transition">
-                <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
-                <span>Kembali ke Pesanan Saya</span>
-            </a>
-        </div>
 
         <!-- Layout 2 Kolom: Detail Logistik (Kiri) + Peta Logistik Live (Kanan) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
