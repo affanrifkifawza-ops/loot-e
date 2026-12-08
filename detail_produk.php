@@ -711,11 +711,6 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                     </li>
                 </ol>
             </nav>
-            <button type="button" onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = 'search.php?kategori=<?= (int)$produk['id_kategori'] ?>'; }"
-                class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-gray-600 hover:text-brand-dark hover:bg-gray-100 transition shrink-0 cursor-pointer">
-                <i class="ph ph-arrow-left text-xs" aria-hidden="true"></i>
-                <span>Kembali</span>
-            </button>
         </div>
 
         <!-- Baris Utama Produk: Galeri (Kiri) + Info & Harga (Tengah) + Info Penjual (Kanan) -->
