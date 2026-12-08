@@ -553,20 +553,39 @@ if ($isReadOnly) {
 
     <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
 
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs text-gray-500">
-                <a href="pesanan.php" class="hover:text-[#111827] transition">Pesanan Saya</a>
-                <span aria-hidden="true">/</span>
-                <a href="<?= htmlspecialchars($detailPesananUrl, ENT_QUOTES, 'UTF-8') ?>" class="hover:text-[#111827] transition">Detail Pesanan</a>
-                <span aria-hidden="true">/</span>
-                <span class="font-semibold text-[#111827]">Ajukan Pengembalian</span>
+        <div class="bg-white border border-gray-200/80 rounded-lg px-2.5 py-1.5 shadow-2xs mb-5 flex flex-wrap items-center justify-between gap-2">
+            <nav aria-label="Breadcrumb" class="min-w-0 flex-1">
+                <ol class="flex items-center flex-wrap gap-1 text-xs">
+                    <li>
+                        <a href="index.php" class="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium text-gray-600 hover:text-brand-dark hover:bg-gray-100 transition">
+                            <i class="ph ph-house text-sm" aria-hidden="true"></i>
+                            <span>Beranda</span>
+                        </a>
+                    </li>
+                    <li aria-hidden="true" class="text-gray-300 flex items-center">
+                        <i class="ph ph-caret-right text-[11px]"></i>
+                    </li>
+                    <li>
+                        <a href="pesanan.php" class="px-2 py-1 rounded-md font-medium text-gray-600 hover:text-brand-dark hover:bg-gray-100 transition">
+                            Pesanan Saya
+                        </a>
+                    </li>
+                    <li aria-hidden="true" class="text-gray-300 flex items-center">
+                        <i class="ph ph-caret-right text-[11px]"></i>
+                    </li>
+                    <li>
+                        <a href="<?= htmlspecialchars($detailPesananUrl, ENT_QUOTES, 'UTF-8') ?>" class="px-2 py-1 rounded-md font-medium text-gray-600 hover:text-brand-dark hover:bg-gray-100 transition">
+                            Detail Pesanan
+                        </a>
+                    </li>
+                    <li aria-hidden="true" class="text-gray-300 flex items-center">
+                        <i class="ph ph-caret-right text-[11px]"></i>
+                    </li>
+                    <li class="px-1.5 py-1 font-semibold text-gray-900" aria-current="page">
+                        Ajukan Pengembalian
+                    </li>
+                </ol>
             </nav>
-
-            <a href="<?= htmlspecialchars($detailPesananUrl, ENT_QUOTES, 'UTF-8') ?>"
-                class="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2 -mr-2 sm:mr-0 sm:px-0 text-xs font-medium text-[#111827] hover:text-black rounded-[3px] transition">
-                <i class="ph ph-arrow-left text-sm" aria-hidden="true"></i>
-                <span>Kembali ke Detail Pesanan</span>
-            </a>
         </div>
 
         <header class="mb-5">
