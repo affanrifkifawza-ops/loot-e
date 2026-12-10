@@ -2,9 +2,13 @@
 require_once "auth.php";
 
 $requestedOrderId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+$isSellerMode     = (($_GET['role'] ?? '') === 'seller');
 
 if (!isLoggedIn()) {
-    $redirectTarget = 'lacak_pesanan.php' . ($requestedOrderId > 0 ? '?id=' . $requestedOrderId : '');
+    $redirectQuery  = [];
+    if ($requestedOrderId > 0) $redirectQuery['id'] = $requestedOrderId;
+    if ($isSellerMode) $redirectQuery['role'] = 'seller';
+    $redirectTarget = 'lacak_pesanan.php' . (!empty($redirectQuery) ? '?' . http_build_query($redirectQuery) : '');
     header("Location: login.php?redirect=" . urlencode($redirectTarget));
     exit;
 }
@@ -208,8 +212,32 @@ function resolveCourierMeta(?string $rawKurir): array
     ];
 }
 
-function fetchBuyerOrderForTracking(PDO $db, int $userId, int $orderId): ?array
+function fetchBuyerOrderForTracking(PDO $db, int $userId, int $orderId, bool $isSellerMode = false): ?array
 {
+    if ($isSellerMode) {
+        if ($orderId <= 0) {
+            return null;
+        }
+        $stmt = $db->prepare("
+            SELECT ps.id, ps.id_pembeli, ps.tipe_transaksi, ps.kurir, ps.biaya_pengiriman,
+                   ps.biaya_layanan, ps.biaya_proteksi, ps.total_harga, ps.metode_bayar,
+                   ps.provider_bayar, ps.alamat_kirim, ps.catatan_penjual, ps.nomor_resi,
+                   ps.status_pesanan, ps.created_at
+            FROM pesanan ps
+            WHERE ps.id = ?
+              AND EXISTS (
+                  SELECT 1
+                  FROM detail_pesanan dp
+                  INNER JOIN produk p ON p.id = dp.id_produk
+                  WHERE dp.id_pesanan = ps.id AND p.id_penjual = ?
+              )
+            LIMIT 1
+        ");
+        $stmt->execute([$orderId, $userId]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
     if ($orderId > 0) {
         $stmt = $db->prepare("
             SELECT id, id_pembeli, tipe_transaksi, kurir, biaya_pengiriman,
@@ -575,6 +603,18 @@ function buildTrackingPayload(PDO $db, array $orderRow, array $buyerRow): array
 // PROSES AKSI POST (Batalkan Pesanan + Sinkronisasi Demo Timer)
 // ==========================================================
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if ($isSellerMode) {
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+        if ($isAjax) {
+            header('Content-Type: application/json; charset=utf-8');
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Aksi ini hanya tersedia untuk pembeli.']);
+            exit;
+        }
+        header("Location: pengiriman_saya.php");
+        exit;
+    }
+
     $postedToken = (string)($_POST['csrf_token'] ?? '');
     $action      = (string)($_POST['action'] ?? '');
     $orderIdPost = (int)($_POST['order_id'] ?? 0);
@@ -769,9 +809,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // ==========================================================
 // MUAT DATA PESANAN AKTUAL DARI DATABASE
 // ==========================================================
-$orderRow = fetchBuyerOrderForTracking($db, $userId, $requestedOrderId);
+$orderRow = fetchBuyerOrderForTracking($db, $userId, $requestedOrderId, $isSellerMode);
 
 if (!$orderRow) {
+    if ($isSellerMode) {
+        header("Location: pengiriman_saya.php");
+        exit;
+    }
     $_SESSION['pesanan_flash'] = [
         'type'    => 'error',
         'message' => $requestedOrderId > 0
@@ -782,10 +826,20 @@ if (!$orderRow) {
     exit;
 }
 
-$initialShipment = buildTrackingPayload($db, $orderRow, $userRow);
+$buyerForPayload = $userRow;
+if ($isSellerMode) {
+    $stmtBuyer = $db->prepare("SELECT id, nama, email, no_hp, alamat FROM pengguna WHERE id = ? LIMIT 1");
+    $stmtBuyer->execute([(int)$orderRow['id_pembeli']]);
+    $buyerForPayload = $stmtBuyer->fetch() ?: $userRow;
+}
+
+$initialShipment = buildTrackingPayload($db, $orderRow, $buyerForPayload);
+if ($isSellerMode) {
+    $initialShipment['can_cancel'] = false;
+}
 
 $currentUser = getCurrentUser();
-$navActivePage = 'pesanan';
+$navActivePage = $isSellerMode ? 'pengiriman_saya' : 'pesanan';
 
 $statusBadgeClass = match ($initialShipment['status_key']) {
     'dibatalkan'     => 'inline-flex items-center bg-red-100 text-red-700 border border-red-200 text-[10px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
@@ -949,10 +1003,10 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
 
         <!-- Tombol Kembali ke Pesanan Saya -->
         <div class="mb-2.5">
-            <a href="pesanan.php" id="btn-back-orders"
+            <a href="<?= $isSellerMode ? 'pengiriman_saya.php' : 'pesanan.php' ?>" id="btn-back-orders"
                 class="inline-flex items-center gap-2 min-h-[40px] px-3 -ml-3 text-xs sm:text-[13px] font-semibold text-gray-600 hover:text-[#272727] rounded-[2px] transition">
                 <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
-                <span>Kembali ke Pesanan Saya</span>
+                <span><?= $isSellerMode ? 'Kembali ke Pengiriman Saya' : 'Kembali ke Pesanan Saya' ?></span>
             </a>
         </div>
 
@@ -2042,6 +2096,7 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
             }
 
             function scheduleDemoSync() {
+                if (<?= $isSellerMode ? 'true' : 'false' ?>) return;
                 clearDemoTimers();
                 if (!currentShipment || !currentShipment.id) return;
 

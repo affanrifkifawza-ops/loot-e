@@ -3,9 +3,13 @@ require_once "auth.php";
 require_once __DIR__ . "/includes/review_handler.php";
 
 $requestedOrderId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+$isSellerMode     = (($_GET['role'] ?? '') === 'seller');
 
 if (!isLoggedIn()) {
-    $redirectTarget = 'detail_pesanan.php' . ($requestedOrderId > 0 ? '?id=' . $requestedOrderId : '');
+    $redirectQuery = [];
+    if ($requestedOrderId > 0) $redirectQuery['id'] = $requestedOrderId;
+    if ($isSellerMode) $redirectQuery['role'] = 'seller';
+    $redirectTarget = 'detail_pesanan.php' . (!empty($redirectQuery) ? '?' . http_build_query($redirectQuery) : '');
     header("Location: login.php?redirect=" . urlencode($redirectTarget));
     exit;
 }
@@ -204,8 +208,32 @@ function resolveCourierDetailMeta(?string $rawKurir): array
     ];
 }
 
-function fetchOrderDetailRow(PDO $db, int $userId, int $orderId): ?array
+function fetchOrderDetailRow(PDO $db, int $userId, int $orderId, bool $isSellerMode = false): ?array
 {
+    if ($isSellerMode) {
+        if ($orderId <= 0) {
+            return null;
+        }
+        $stmt = $db->prepare("
+            SELECT ps.id, ps.id_pembeli, ps.id_barter, ps.tipe_transaksi, ps.kurir, ps.biaya_pengiriman,
+                   ps.biaya_layanan, ps.biaya_proteksi, ps.total_harga, ps.metode_bayar,
+                   ps.provider_bayar, ps.alamat_kirim, ps.catatan_penjual, ps.nomor_resi,
+                   ps.status_pesanan, ps.created_at
+            FROM pesanan ps
+            WHERE ps.id = ?
+              AND EXISTS (
+                  SELECT 1
+                  FROM detail_pesanan dp
+                  INNER JOIN produk p ON p.id = dp.id_produk
+                  WHERE dp.id_pesanan = ps.id AND p.id_penjual = ?
+              )
+            LIMIT 1
+        ");
+        $stmt->execute([$orderId, $userId]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
     if ($orderId > 0) {
         $stmt = $db->prepare("
             SELECT id, id_pembeli, id_barter, tipe_transaksi, kurir, biaya_pengiriman,
@@ -674,6 +702,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = (string)($_POST['csrf_token'] ?? '');
     $action      = (string)($_POST['action'] ?? '');
 
+    if ($isSellerMode) {
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+        if ($isAjax) {
+            header('Content-Type: application/json; charset=utf-8');
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Aksi ini hanya tersedia untuk pembeli.']);
+            exit;
+        }
+        header("Location: pengiriman_saya.php");
+        exit;
+    }
+
     if ($action === 'kirim_ulasan') {
         handleSubmitReviewRequest($db, $userId, $csrfToken);
     }
@@ -884,9 +924,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // ==========================================================
 // MUAT DATA PESANAN AKTUAL DARI DATABASE
 // ==========================================================
-$orderRow = fetchOrderDetailRow($db, $userId, $requestedOrderId);
+$orderRow = fetchOrderDetailRow($db, $userId, $requestedOrderId, $isSellerMode);
 
 if (!$orderRow) {
+    if ($isSellerMode) {
+        header("Location: pengiriman_saya.php");
+        exit;
+    }
     $_SESSION['pesanan_flash'] = [
         'type'    => 'error',
         'message' => $requestedOrderId > 0
@@ -897,10 +941,17 @@ if (!$orderRow) {
     exit;
 }
 
-$orderDetail = buildOrderDetailPayload($db, $orderRow, $userRow);
+$buyerForPayload = $userRow;
+if ($isSellerMode) {
+    $stmtBuyer = $db->prepare("SELECT id, nama, email, no_hp, alamat FROM pengguna WHERE id = ? LIMIT 1");
+    $stmtBuyer->execute([(int)$orderRow['id_pembeli']]);
+    $buyerForPayload = $stmtBuyer->fetch() ?: $userRow;
+}
+
+$orderDetail = buildOrderDetailPayload($db, $orderRow, $buyerForPayload);
 
 $currentUser = getCurrentUser();
-$navActivePage = 'pesanan';
+$navActivePage = $isSellerMode ? 'pengiriman_saya' : 'pesanan';
 
 $headerBadgeClass = match ($orderDetail['status_key']) {
     'dibatalkan'     => 'inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
@@ -986,10 +1037,10 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
 
         <!-- Tombol Kembali ke Pesanan Saya -->
         <div class="mb-2.5">
-            <a href="pesanan.php" id="btn-back-orders"
+            <a href="<?= $isSellerMode ? 'pengiriman_saya.php' : 'pesanan.php' ?>" id="btn-back-orders"
                 class="inline-flex items-center gap-2 min-h-[40px] px-3 -ml-3 text-xs sm:text-[13px] font-semibold text-gray-600 hover:text-[#272727] rounded-[2px] transition">
                 <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
-                <span>Kembali ke Pesanan Saya</span>
+                <span><?= $isSellerMode ? 'Kembali ke Pengiriman Saya' : 'Kembali ke Pesanan Saya' ?></span>
             </a>
         </div>
 
@@ -1348,7 +1399,20 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                     </div>
 
                     <div id="detail-status-actions" class="mt-4 space-y-2.5">
-                        <?php if ($orderDetail['status_key'] === 'tiba_di_tujuan'): ?>
+                        <?php if ($isSellerMode): ?>
+                            <?php if (in_array($orderDetail['status_key'], ['dikirim', 'tiba_di_tujuan'], true)): ?>
+                                <a href="lacak_pesanan.php?id=<?= (int)$orderDetail['id'] ?>&role=seller"
+                                    class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                    <i class="ph-bold ph-truck text-sm" aria-hidden="true"></i>
+                                    <span>Lacak Pengiriman</span>
+                                </a>
+                            <?php endif; ?>
+                            <a href="pengiriman_saya.php"
+                                class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
+                                <span>Kembali ke Pengiriman Saya</span>
+                            </a>
+                        <?php elseif ($orderDetail['status_key'] === 'tiba_di_tujuan'): ?>
                             <button type="button" id="btn-open-receive-modal"
                                 class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
                                 <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
@@ -1414,11 +1478,13 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                             </a>
                         <?php endif; ?>
 
-                        <button type="button" id="btn-contact-seller"
-                            class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
-                            <i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i>
-                            <span>Hubungi Penjual</span>
-                        </button>
+                        <?php if (!$isSellerMode): ?>
+                            <button type="button" id="btn-contact-seller"
+                                class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                <i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i>
+                                <span>Hubungi Penjual</span>
+                            </button>
+                        <?php endif; ?>
                     </div>
 
                     <div class="mt-3.5 pt-3 border-t border-gray-100">
@@ -2133,6 +2199,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
             }
 
             function scheduleDemoSync() {
+                if (<?= $isSellerMode ? 'true' : 'false' ?>) return;
                 clearDemoTimers();
                 if (!currentDetail || !currentDetail.id) return;
 
