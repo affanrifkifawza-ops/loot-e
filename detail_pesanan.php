@@ -62,9 +62,18 @@ function formatRupiahCompact(int $angka): string
 function formatTanggalPanjangId(int $ts): string
 {
     static $bulan = [
-        1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
-        5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
-        9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        1 => 'Januari',
+        2 => 'Februari',
+        3 => 'Maret',
+        4 => 'April',
+        5 => 'Mei',
+        6 => 'Juni',
+        7 => 'Juli',
+        8 => 'Agustus',
+        9 => 'September',
+        10 => 'Oktober',
+        11 => 'November',
+        12 => 'Desember',
     ];
     return date('j', $ts) . ' ' . $bulan[(int)date('n', $ts)] . ' ' . date('Y', $ts);
 }
@@ -72,9 +81,18 @@ function formatTanggalPanjangId(int $ts): string
 function formatTanggalRingkasId(int $ts): string
 {
     static $bulan = [
-        1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
-        5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
-        9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        1 => 'Jan',
+        2 => 'Feb',
+        3 => 'Mar',
+        4 => 'Apr',
+        5 => 'Mei',
+        6 => 'Jun',
+        7 => 'Jul',
+        8 => 'Agu',
+        9 => 'Sep',
+        10 => 'Okt',
+        11 => 'Nov',
+        12 => 'Des',
     ];
     return date('j', $ts) . ' ' . $bulan[(int)date('n', $ts)] . ' ' . date('Y', $ts);
 }
@@ -361,14 +379,32 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
     $etaStartTs = $createdTs + (2 * 86400);
     $etaEndTs = $createdTs + (3 * 86400);
     static $bulanFull = [
-        1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
-        5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
-        9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        1 => 'Januari',
+        2 => 'Februari',
+        3 => 'Maret',
+        4 => 'April',
+        5 => 'Mei',
+        6 => 'Juni',
+        7 => 'Juli',
+        8 => 'Agustus',
+        9 => 'September',
+        10 => 'Oktober',
+        11 => 'November',
+        12 => 'Desember',
     ];
     static $bulanShort = [
-        1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
-        5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
-        9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        1 => 'Jan',
+        2 => 'Feb',
+        3 => 'Mar',
+        4 => 'Apr',
+        5 => 'Mei',
+        6 => 'Jun',
+        7 => 'Jul',
+        8 => 'Agu',
+        9 => 'Sep',
+        10 => 'Okt',
+        11 => 'Nov',
+        12 => 'Des',
     ];
     $etaLong = date('j', $etaStartTs) . ' - ' . date('j', $etaEndTs) . ' ' . $bulanFull[(int)date('n', $etaEndTs)] . ' ' . date('Y', $etaEndTs);
     $etaShort = date('j', $etaStartTs) . ' - ' . date('j', $etaEndTs) . ' ' . $bulanShort[(int)date('n', $etaEndTs)] . ' ' . date('Y', $etaEndTs);
@@ -1001,6 +1037,480 @@ if ($isSellerMode) {
 }
 
 $orderDetail = buildOrderDetailPayload($db, $orderRow, $buyerForPayload);
+
+if (($_GET['download_invoice'] ?? '') === '1') {
+    require_once __DIR__ . '/vendor/autoload.php';
+
+    $invoiceImageToDataUri = static function (?string $relativePath): ?string {
+        if ($relativePath === null || trim($relativePath) === '') {
+            return null;
+        }
+        $clean = ltrim(str_replace(['\\', "\0"], ['/', ''], trim($relativePath)), '/');
+        $baseDir = realpath(__DIR__);
+        if ($baseDir === false) {
+            return null;
+        }
+        $fullPath = realpath($baseDir . DIRECTORY_SEPARATOR . $clean);
+        if ($fullPath === false || !str_starts_with($fullPath, $baseDir) || !is_file($fullPath)) {
+            return null;
+        }
+        $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'png'         => 'image/png',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp'        => 'image/webp',
+            'gif'         => 'image/gif',
+            default       => null,
+        };
+        if ($mime === null) {
+            return null;
+        }
+        $data = @file_get_contents($fullPath);
+        return $data !== false ? 'data:' . $mime . ';base64,' . base64_encode($data) : null;
+    };
+
+    $invOrderCode = (string)$orderDetail['order_code'];
+    $invCreatedTs = strtotime((string)$orderRow['created_at']) ?: time();
+    $invCode      = 'INV/' . date('Ymd', $invCreatedTs) . '/' . str_pad((string)$orderDetail['id'], 3, '0', STR_PAD_LEFT);
+    $invDate      = formatTanggalPanjangId($invCreatedTs) . ', ' . date('H.i', $invCreatedTs) . ' WIB';
+    $invBuyer     = trim((string)($orderDetail['address']['nama_penerima'] ?? '')) ?: 'Pembeli Loot-E';
+    $invSeller    = trim((string)($orderDetail['seller_primary'] ?? '')) ?: 'Penjual Loot-E';
+    $invPayment   = $orderDetail['payment'];
+    $invKurir     = strtoupper(trim((string)($orderDetail['shipping']['courier'] ?? '')) ?: 'REGULER');
+    $invDbStatus  = (string)$orderDetail['db_status'];
+
+    $invBadgeText   = 'LUNAS';
+    $invBadgeBg     = '#ECFDF5';
+    $invBadgeBorder = '#6EE7B7';
+    $invBadgeColor  = '#047857';
+    if ($invDbStatus === 'menunggu_bayar') {
+        $invBadgeText   = 'MENUNGGU PEMBAYARAN';
+        $invBadgeBg     = '#FFFBEB';
+        $invBadgeBorder = '#FCD34D';
+        $invBadgeColor  = '#B45309';
+    } elseif ($invDbStatus === 'dibatalkan') {
+        $invBadgeText   = 'DIBATALKAN';
+        $invBadgeBg     = '#FEF2F2';
+        $invBadgeBorder = '#FCA5A5';
+        $invBadgeColor  = '#B91C1C';
+    }
+
+    $invLogoUri = $invoiceImageToDataUri('assets/logo-no_bg.png');
+    $invRootDir = realpath(__DIR__) ?: __DIR__;
+    $invFontDir = str_replace('\\', '/', $invRootDir . '/assets/fonts');
+
+    ob_start();
+?>
+    <!DOCTYPE html>
+    <html lang="id">
+
+    <head>
+        <meta charset="UTF-8">
+        <title>Invoice <?= htmlspecialchars($invOrderCode, ENT_QUOTES, 'UTF-8') ?></title>
+        <style>
+            @font-face {
+                font-family: 'Plus Jakarta Sans';
+                font-style: normal;
+                font-weight: 400;
+                src: url('<?= $invFontDir ?>/PlusJakartaSans-Regular.ttf') format('truetype');
+            }
+
+            @font-face {
+                font-family: 'Plus Jakarta Sans';
+                font-style: normal;
+                font-weight: 700;
+                src: url('<?= $invFontDir ?>/PlusJakartaSans-Bold.ttf') format('truetype');
+            }
+
+            @font-face {
+                font-family: 'Plus Jakarta Sans';
+                font-style: italic;
+                font-weight: 400;
+                src: url('<?= $invFontDir ?>/PlusJakartaSans-Italic.ttf') format('truetype');
+            }
+
+            @page {
+                margin: 28px 32px;
+            }
+
+            body {
+                font-family: 'Plus Jakarta Sans', 'DejaVu Sans', Helvetica, Arial, sans-serif;
+                font-size: 11px;
+                color: #272727;
+                margin: 0;
+                padding: 0;
+                line-height: 1.45;
+            }
+
+            .invoice-card {
+                border-radius: 4px;
+                padding: 26px 28px;
+            }
+
+            table {
+                border-collapse: collapse;
+                width: 100%;
+            }
+
+            .brand-title {
+                font-size: 20px;
+                font-weight: bold;
+                color: #272727;
+                letter-spacing: -0.3px;
+            }
+
+            .brand-yellow {
+                color: #FFC914;
+            }
+
+            .brand-tagline {
+                font-size: 10px;
+                color: #6B7280;
+                margin-top: 4px;
+            }
+
+            .invoice-heading {
+                font-size: 18px;
+                font-weight: bold;
+                color: #272727;
+                letter-spacing: 0.5px;
+            }
+
+            .invoice-number {
+                font-size: 10.5px;
+                color: #6B7280;
+                margin-top: 2px;
+            }
+
+            .status-badge {
+                display: inline-block;
+                margin-top: 8px;
+                padding: 3px 10px;
+                border-radius: 12px;
+                font-size: 9.5px;
+                font-weight: bold;
+                letter-spacing: 0.4px;
+                background-color: <?= $invBadgeBg ?>;
+                border: 1px solid <?= $invBadgeBorder ?>;
+                color: <?= $invBadgeColor ?>;
+            }
+
+            .accent-bar {
+                height: 3px;
+                background-color: #FFC914;
+                margin: 18px 0 20px 0;
+            }
+
+            .section-label {
+                font-size: 9px;
+                font-weight: bold;
+                color: #6B7280;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+                margin-bottom: 4px;
+            }
+
+            .party-name {
+                font-size: 12.5px;
+                font-weight: bold;
+                color: #272727;
+                margin-bottom: 2px;
+            }
+
+            .party-sub {
+                font-size: 10px;
+                color: #6B7280;
+            }
+
+            .divider {
+                border-top: 1px solid #E5E7EB;
+                margin: 18px 0;
+            }
+
+            .meta-label {
+                font-size: 9.5px;
+                color: #6B7280;
+                margin-bottom: 3px;
+            }
+
+            .meta-value {
+                font-size: 11px;
+                font-weight: bold;
+                color: #272727;
+            }
+
+            .items-table {
+                margin-top: 18px;
+            }
+
+            .items-table th {
+                background-color: #272727;
+                color: #FFFFFF;
+                font-size: 10px;
+                font-weight: bold;
+                padding: 9px 10px;
+                text-align: left;
+            }
+
+            .items-table th.center,
+            .items-table td.center {
+                text-align: center;
+            }
+
+            .items-table th.right,
+            .items-table td.right {
+                text-align: right;
+            }
+
+            .items-table td {
+                padding: 11px 10px;
+                border-bottom: 1px solid #E5E7EB;
+                vertical-align: middle;
+            }
+
+            .prod-thumb {
+                width: 34px;
+                height: 34px;
+                object-fit: cover;
+                border: 1px solid #E5E7EB;
+                border-radius: 3px;
+                vertical-align: middle;
+            }
+
+            .prod-name {
+                font-weight: bold;
+                color: #272727;
+                font-size: 11px;
+            }
+
+            .summary-wrap {
+                margin-top: 16px;
+            }
+
+            .summary-table td {
+                padding: 4px 0;
+                font-size: 10.5px;
+            }
+
+            .summary-label {
+                color: #6B7280;
+            }
+
+            .summary-val {
+                text-align: right;
+                font-weight: bold;
+                color: #272727;
+            }
+
+            .total-box {
+                background-color: #FFC914;
+                padding: 10px 14px;
+                margin-top: 8px;
+            }
+
+            .total-label {
+                font-size: 11px;
+                font-weight: bold;
+                color: #272727;
+            }
+
+            .total-val {
+                text-align: right;
+                font-size: 14px;
+                font-weight: bold;
+                color: #272727;
+            }
+
+            .protection-title {
+                font-size: 11px;
+                font-weight: bold;
+                color: #272727;
+                margin-bottom: 2px;
+            }
+
+            .protection-desc {
+                font-size: 9.5px;
+                color: #6B7280;
+            }
+
+            .thank-you {
+                text-align: center;
+                font-style: italic;
+                font-size: 10px;
+                color: #4B5563;
+                margin-top: 22px;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div class="invoice-card">
+            <table>
+                <tr>
+                    <td style="width: 55%; vertical-align: top;">
+                        <table>
+                            <tr>
+                                <?php if ($invLogoUri !== null): ?>
+                                    <td style="width: 34px; vertical-align: middle; padding-right: 8px;">
+                                        <img src="<?= $invLogoUri ?>" alt="Loot-E" style="width: 28px; height: 28px;">
+                                    </td>
+                                <?php endif; ?>
+                                <td style="vertical-align: middle;">
+                                    <span class="brand-title">Loot-<span class="brand-yellow">E</span></span>
+                                </td>
+                            </tr>
+                        </table>
+                        <div class="brand-tagline">Find Better, Trade Smarter.</div>
+                    </td>
+                    <td style="width: 45%; text-align: right; vertical-align: top;">
+                        <div class="invoice-heading">INVOICE</div>
+                        <div class="invoice-number"><?= htmlspecialchars($invCode, ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="status-badge"><?= htmlspecialchars($invBadgeText, ENT_QUOTES, 'UTF-8') ?></div>
+                    </td>
+                </tr>
+            </table>
+
+            <div class="accent-bar"></div>
+
+            <table>
+                <tr>
+                    <td style="width: 50%; vertical-align: top; padding-right: 16px; border-right: 1px solid #E5E7EB;">
+                        <div class="section-label">DITERBITKAN UNTUK</div>
+                        <div class="party-name"><?= htmlspecialchars($invBuyer, ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="party-sub">Pembeli Loot-E</div>
+                    </td>
+                    <td style="width: 50%; vertical-align: top; padding-left: 18px;">
+                        <div class="section-label">PENJUAL</div>
+                        <div class="party-name"><?= htmlspecialchars($invSeller, ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="party-sub">Mitra Marketplace Loot-E</div>
+                    </td>
+                </tr>
+            </table>
+
+            <div class="divider"></div>
+
+            <table>
+                <tr>
+                    <td style="width: 34%; vertical-align: top; padding-right: 12px; border-right: 1px solid #E5E7EB;">
+                        <div class="meta-label">Nomor Pesanan</div>
+                        <div class="meta-value"><?= htmlspecialchars($invOrderCode, ENT_QUOTES, 'UTF-8') ?></div>
+                    </td>
+                    <td style="width: 38%; vertical-align: top; padding: 0 12px; border-right: 1px solid #E5E7EB;">
+                        <div class="meta-label">Tanggal Pembayaran</div>
+                        <div class="meta-value"><?= htmlspecialchars($invDate, ENT_QUOTES, 'UTF-8') ?></div>
+                    </td>
+                    <td style="width: 28%; vertical-align: top; padding-left: 12px;">
+                        <div class="meta-label">Metode Pembayaran</div>
+                        <div class="meta-value"><?= htmlspecialchars((string)$invPayment['metode_label'], ENT_QUOTES, 'UTF-8') ?></div>
+                    </td>
+                </tr>
+            </table>
+
+            <table class="items-table">
+                <thead>
+                    <tr>
+                        <th style="width: 48%;">Nama Produk</th>
+                        <th class="center" style="width: 12%;">Jumlah</th>
+                        <th class="right" style="width: 20%;">Harga Satuan</th>
+                        <th class="right" style="width: 20%;">Subtotal</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($orderDetail['items'] as $invItem): ?>
+                        <?php $itemFotoUri = $invoiceImageToDataUri($invItem['foto'] ?? null); ?>
+                        <tr>
+                            <td>
+                                <table>
+                                    <tr>
+                                        <?php if ($itemFotoUri !== null): ?>
+                                            <td style="width: 42px; padding: 0; border: none;">
+                                                <img src="<?= $itemFotoUri ?>" alt="" class="prod-thumb">
+                                            </td>
+                                        <?php endif; ?>
+                                        <td style="padding: 0; border: none;">
+                                            <span class="prod-name"><?= htmlspecialchars((string)$invItem['nama'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                            <td class="center"><?= (int)$invItem['qty'] ?></td>
+                            <td class="right"><?= formatRupiahCompact((int)$invItem['harga']) ?></td>
+                            <td class="right"><?= formatRupiahCompact((int)$invItem['subtotal']) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+
+            <table class="summary-wrap">
+                <tr>
+                    <td style="width: 48%;"></td>
+                    <td style="width: 52%; vertical-align: top;">
+                        <table class="summary-table">
+                            <tr>
+                                <td class="summary-label">Subtotal Produk</td>
+                                <td class="summary-val"><?= formatRupiahCompact((int)$invPayment['subtotal']) ?></td>
+                            </tr>
+                            <tr>
+                                <td class="summary-label">Biaya Pengiriman (<?= htmlspecialchars($invKurir, ENT_QUOTES, 'UTF-8') ?>)</td>
+                                <td class="summary-val"><?= formatRupiahCompact((int)$invPayment['biaya_pengiriman']) ?></td>
+                            </tr>
+                            <?php if ((int)$invPayment['biaya_proteksi'] > 0): ?>
+                                <tr>
+                                    <td class="summary-label">Asuransi &amp; Proteksi</td>
+                                    <td class="summary-val"><?= formatRupiahCompact((int)$invPayment['biaya_proteksi']) ?></td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php if ((int)$invPayment['biaya_layanan'] > 0): ?>
+                                <tr>
+                                    <td class="summary-label">Biaya Layanan</td>
+                                    <td class="summary-val"><?= formatRupiahCompact((int)$invPayment['biaya_layanan']) ?></td>
+                                </tr>
+                            <?php endif; ?>
+                        </table>
+
+                        <div class="total-box">
+                            <table>
+                                <tr>
+                                    <td class="total-label">Total Pembayaran</td>
+                                    <td class="total-val"><?= formatRupiahCompact((int)$invPayment['total_pembayaran']) ?></td>
+                                </tr>
+                            </table>
+                        </div>
+                    </td>
+                </tr>
+            </table>
+
+            <div class="divider" style="margin-top: 22px;"></div>
+
+            <div>
+                <div class="protection-title">Loot-E Protection</div>
+                <div class="protection-desc">Dokumen ini merupakan bukti transaksi elektronik yang diterbitkan oleh Loot-E.</div>
+            </div>
+
+            <div class="thank-you">Terima kasih telah bertransaksi melalui Loot-E.</div>
+        </div>
+    </body>
+
+    </html>
+<?php
+    $pdfHtml = ob_get_clean();
+
+    $dompdfOptions = new \Dompdf\Options();
+    $dompdfOptions->set('isRemoteEnabled', false);
+    $dompdfOptions->set('chroot', $invRootDir);
+    $dompdfOptions->set('fontDir', $invRootDir . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'fonts');
+    $dompdfOptions->set('fontCache', $invRootDir . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'fonts');
+    $dompdfOptions->set('defaultFont', 'Plus Jakarta Sans');
+
+    $dompdf = new \Dompdf\Dompdf($dompdfOptions);
+    $dompdf->loadHtml($pdfHtml, 'UTF-8');
+    $dompdf->setPaper('A4', 'portrait');
+    $dompdf->render();
+
+    $pdfFilename = 'Invoice-' . preg_replace('/[^A-Za-z0-9\-_]/', '', $invOrderCode) . '.pdf';
+    $dompdf->stream($pdfFilename, ['Attachment' => true]);
+    exit;
+}
 
 $currentUser = getCurrentUser();
 $navActivePage = $isSellerMode ? 'pengiriman_saya' : 'pesanan';
@@ -1886,6 +2396,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
     <?php endif; ?>
 
     <?php require_once 'components/modal_ulasan.php'; ?>
+    <?php require_once 'components/modal_invoice.php'; ?>
 
     <!-- Toast Notifikasi -->
     <div id="detail-toast" role="status" aria-live="polite"
@@ -1896,7 +2407,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
     <?php require_once 'components/footer.php'; ?>
 
     <script>
-        (function () {
+        (function() {
             let currentDetail = <?= json_encode($orderDetail, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
             const csrfToken = <?= json_encode($csrfToken, JSON_UNESCAPED_UNICODE) ?>;
             const initialFlash = <?= json_encode($flash, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
@@ -1960,7 +2471,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                     el.toast.classList.add('border-brand-yellow');
                 }
                 if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(function () {
+                toastTimer = setTimeout(function() {
                     el.toast.classList.add('hidden');
                 }, 4000);
             }
@@ -1981,14 +2492,14 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
             }
 
             if (el.receiveCheck && el.receiveSubmit) {
-                el.receiveCheck.addEventListener('change', function () {
+                el.receiveCheck.addEventListener('change', function() {
                     el.receiveSubmit.disabled = !el.receiveCheck.checked;
                 });
             }
             if (el.receiveCancel) el.receiveCancel.addEventListener('click', closeReceiveModal);
             if (el.receiveCloseX) el.receiveCloseX.addEventListener('click', closeReceiveModal);
             if (el.receiveModal) {
-                el.receiveModal.addEventListener('click', function (e) {
+                el.receiveModal.addEventListener('click', function(e) {
                     if (e.target === el.receiveModal) closeReceiveModal();
                 });
             }
@@ -2001,11 +2512,11 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 const isGreen = detail.status_key === 'tiba_di_tujuan' || detail.status_key === 'selesai';
 
                 if (el.headerBadge) {
-                    el.headerBadge.className = isCancelled
-                        ? 'inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none'
-                        : (isGreen
-                            ? 'inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none'
-                            : 'inline-flex items-center gap-1.5 bg-[#FFF8DC] border border-[#F5E09A] text-[#7A5900] text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none');
+                    el.headerBadge.className = isCancelled ?
+                        'inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none' :
+                        (isGreen ?
+                            'inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none' :
+                            'inline-flex items-center gap-1.5 bg-[#FFF8DC] border border-[#F5E09A] text-[#7A5900] text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none');
                 }
                 if (el.headerIcon) {
                     el.headerIcon.className = 'ph ' + detail.status_icon + ' text-xs';
@@ -2029,7 +2540,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
 
                 if (el.stepperList) {
                     el.stepperList.innerHTML = '';
-                    detail.steps.forEach(function (step, idx) {
+                    detail.steps.forEach(function(step, idx) {
                         const num = idx + 1;
                         const isDone = !isCancelled && num < detail.active_step;
                         const isActive = !isCancelled && num === detail.active_step;
@@ -2048,9 +2559,9 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                             boxClass = 'bg-[#272727] text-white border border-[#272727]';
                             labelClass = 'text-[11px] font-bold text-[#272727]';
                         } else if (isActive) {
-                            boxClass = isGreen
-                                ? 'bg-emerald-600 text-white border border-emerald-600 shadow-sm'
-                                : 'bg-brand-yellow text-[#272727] border border-brand-yellow shadow-sm';
+                            boxClass = isGreen ?
+                                'bg-emerald-600 text-white border border-emerald-600 shadow-sm' :
+                                'bg-brand-yellow text-[#272727] border border-brand-yellow shadow-sm';
                             labelClass = 'text-[11px] font-bold text-[#272727]';
                             timeClass = 'text-[10px] font-semibold text-[#272727]';
                         }
@@ -2087,7 +2598,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 if (el.checkpointList) {
                     el.checkpointList.innerHTML = '';
                     const cps = detail.shipping.checkpoints || [];
-                    cps.forEach(function (cp, idx) {
+                    cps.forEach(function(cp, idx) {
                         const isLatest = Boolean(cp.latest);
                         const isCancelledItem = Boolean(cp.is_cancelled);
                         const li = document.createElement('li');
@@ -2102,18 +2613,18 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
 
                         const dot = document.createElement('span');
                         dot.setAttribute('aria-hidden', 'true');
-                        dot.className = isCancelledItem
-                            ? 'absolute left-0 top-3.5 bg-red-600 w-2.5 h-2.5 rounded-full ring-4 ring-white'
-                            : (isLatest
-                                ? 'absolute left-0 top-3.5 bg-brand-yellow w-2.5 h-2.5 rounded-full ring-4 ring-white'
-                                : 'absolute left-0 top-1.5 bg-[#272727] w-2.5 h-2.5 rounded-full ring-4 ring-white');
+                        dot.className = isCancelledItem ?
+                            'absolute left-0 top-3.5 bg-red-600 w-2.5 h-2.5 rounded-full ring-4 ring-white' :
+                            (isLatest ?
+                                'absolute left-0 top-3.5 bg-brand-yellow w-2.5 h-2.5 rounded-full ring-4 ring-white' :
+                                'absolute left-0 top-1.5 bg-[#272727] w-2.5 h-2.5 rounded-full ring-4 ring-white');
                         li.appendChild(dot);
 
                         if (isLatest) {
                             const box = document.createElement('div');
-                            box.className = isCancelledItem
-                                ? 'bg-red-50 border border-red-200 px-3.5 py-3 rounded-[2px]'
-                                : 'bg-[#FFFBEB] border border-[#F5E09A]/80 px-3.5 py-3 rounded-[2px]';
+                            box.className = isCancelledItem ?
+                                'bg-red-50 border border-red-200 px-3.5 py-3 rounded-[2px]' :
+                                'bg-[#FFFBEB] border border-[#F5E09A]/80 px-3.5 py-3 rounded-[2px]';
 
                             const topRow = document.createElement('div');
                             topRow.className = 'flex flex-wrap items-center justify-between gap-2';
@@ -2126,18 +2637,18 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                             h3.textContent = cp.title;
 
                             const tag = document.createElement('span');
-                            tag.className = isCancelledItem
-                                ? 'bg-red-600 text-white text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded-[2px]'
-                                : 'bg-brand-yellow text-[#272727] text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded-[2px]';
+                            tag.className = isCancelledItem ?
+                                'bg-red-600 text-white text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded-[2px]' :
+                                'bg-brand-yellow text-[#272727] text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded-[2px]';
                             tag.textContent = isCancelledItem ? 'Dibatalkan' : 'Terbaru';
 
                             leftWrap.appendChild(h3);
                             leftWrap.appendChild(tag);
 
                             const timeEl = document.createElement('time');
-                            timeEl.className = isCancelledItem
-                                ? 'text-[10px] font-semibold text-red-700 tabular-nums'
-                                : 'text-[10px] font-semibold text-[#8F6900] tabular-nums';
+                            timeEl.className = isCancelledItem ?
+                                'text-[10px] font-semibold text-red-700 tabular-nums' :
+                                'text-[10px] font-semibold text-[#8F6900] tabular-nums';
                             timeEl.textContent = cp.time;
 
                             topRow.appendChild(leftWrap);
@@ -2180,11 +2691,11 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 // Kartu Status Pesanan (kanan)
                 if (el.statusIconWrap) {
                     el.statusIconWrap.className = 'w-9 h-9 rounded-full flex items-center justify-center shrink-0 ' + (
-                        isCancelled
-                            ? 'bg-red-50 border border-red-200 text-red-600'
-                            : (isGreen
-                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
-                                : 'bg-[#FFF8DC] border border-[#F5E09A] text-[#8F6900]')
+                        isCancelled ?
+                        'bg-red-50 border border-red-200 text-red-600' :
+                        (isGreen ?
+                            'bg-emerald-50 border border-emerald-200 text-emerald-700' :
+                            'bg-[#FFF8DC] border border-[#F5E09A] text-[#8F6900]')
                     );
                 }
                 if (el.statusCardIcon) {
@@ -2268,12 +2779,20 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 fd.append('order_id', String(orderId));
                 return fetch('detail_pesanan.php?id=' + encodeURIComponent(String(orderId)), {
                     method: 'POST',
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
                     body: fd
-                }).then(function (res) {
-                    return res.json().catch(function () { return { success: false }; });
-                }).catch(function () {
-                    return { success: false };
+                }).then(function(res) {
+                    return res.json().catch(function() {
+                        return {
+                            success: false
+                        };
+                    });
+                }).catch(function() {
+                    return {
+                        success: false
+                    };
                 });
             }
 
@@ -2283,9 +2802,9 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 if (!currentDetail || !currentDetail.id) return;
 
                 if (currentDetail.db_status === 'dibayar' && !currentDetail.barter_waiting_partner) {
-                    demoShipTimer = setTimeout(function () {
+                    demoShipTimer = setTimeout(function() {
                         if (!currentDetail || currentDetail.db_status !== 'dibayar') return;
-                        postDemoAction('demo_ship_order', currentDetail.id).then(function (data) {
+                        postDemoAction('demo_ship_order', currentDetail.id).then(function(data) {
                             if (data && data.success && data.detail) {
                                 renderDetailState(data.detail);
                                 showToast('Notifikasi Demo: Pesanan ' + data.detail.order_code + ' telah diserahkan ke kurir dan sedang dikirim.', 'info');
@@ -2294,9 +2813,9 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                         });
                     }, DEMO_SHIP_DELAY_MS);
                 } else if (currentDetail.db_status === 'dikirim' && !currentDetail.is_arrived && !currentDetail.return_request) {
-                    demoArriveTimer = setTimeout(function () {
+                    demoArriveTimer = setTimeout(function() {
                         if (!currentDetail || currentDetail.db_status !== 'dikirim' || currentDetail.is_arrived || currentDetail.return_request) return;
-                        postDemoAction('demo_arrive_order', currentDetail.id).then(function (data) {
+                        postDemoAction('demo_arrive_order', currentDetail.id).then(function(data) {
                             if (data && data.success && data.detail) {
                                 renderDetailState(data.detail);
                                 showToast('Notifikasi Demo: Paket ' + data.detail.order_code + ' telah tiba di lokasi tujuan! Klik Terima Pesanan untuk menyelesaikan.', 'success');
@@ -2307,7 +2826,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
             }
 
             // Delegasi klik untuk tombol aksi dinamis
-            document.addEventListener('click', function (e) {
+            document.addEventListener('click', function(e) {
                 if (e.target.closest('#btn-open-receive-modal')) {
                     openReceiveModal();
                     return;
@@ -2325,7 +2844,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                             items: currentDetail.items,
                             submitUrl: 'detail_pesanan.php?id=' + encodeURIComponent(String(currentDetail.id)),
                             csrfToken: csrfToken,
-                            onSuccess: function (res) {
+                            onSuccess: function(res) {
                                 currentDetail.review = {
                                     id_produk: Number(res.productId) || 0,
                                     rating: Number(res.rating) || 0
@@ -2339,16 +2858,16 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
             });
 
             if (el.copyResiBtn) {
-                el.copyResiBtn.addEventListener('click', function () {
+                el.copyResiBtn.addEventListener('click', function() {
                     if (!currentDetail || !currentDetail.shipping.has_resi) {
                         showToast('Nomor resi belum diterbitkan karena pesanan masih diproses penjual.', 'info');
                         return;
                     }
                     const resi = currentDetail.shipping.resi;
                     if (navigator.clipboard && navigator.clipboard.writeText) {
-                        navigator.clipboard.writeText(resi).then(function () {
+                        navigator.clipboard.writeText(resi).then(function() {
                             showToast('Nomor Resi ' + resi + ' berhasil disalin.', 'info');
-                        }).catch(function () {
+                        }).catch(function() {
                             showToast('Nomor Resi: ' + resi, 'info');
                         });
                     } else {
@@ -2358,19 +2877,21 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
             }
 
             if (el.downloadBtn) {
-                el.downloadBtn.addEventListener('click', function () {
-                    showToast('Demo: Fitur Download Invoice untuk ' + currentDetail.order_code + ' belum tersedia saat ini.', 'info');
+                el.downloadBtn.addEventListener('click', function() {
+                    if (currentDetail && typeof window.openInvoiceModal === 'function') {
+                        window.openInvoiceModal(currentDetail);
+                    }
                 });
             }
 
             if (el.reportBtn) {
-                el.reportBtn.addEventListener('click', function () {
+                el.reportBtn.addEventListener('click', function() {
                     showToast('Demo: Fitur Laporkan Masalah Pesanan untuk ' + currentDetail.order_code + ' belum tersedia saat ini.', 'info');
                 });
             }
 
             const returnStatusModal = document.getElementById('modal-status-pengembalian');
-            document.addEventListener('click', function (e) {
+            document.addEventListener('click', function(e) {
                 if (e.target.closest('[data-open-return-status]') && returnStatusModal && !returnStatusModal.open) {
                     returnStatusModal.showModal();
                     return;
@@ -2380,7 +2901,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 }
             });
             if (returnStatusModal) {
-                returnStatusModal.addEventListener('click', function (e) {
+                returnStatusModal.addEventListener('click', function(e) {
                     if (e.target === returnStatusModal) returnStatusModal.close();
                 });
                 const urlParams = new URLSearchParams(window.location.search);
