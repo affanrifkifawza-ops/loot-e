@@ -52,6 +52,7 @@ $filterTabs = [
     ['key' => 'semua',            'label' => 'Semua'],
     ['key' => 'perlu_diproses',   'label' => 'Perlu Diproses'],
     ['key' => 'dalam_pengiriman', 'label' => 'Dalam Pengiriman'],
+    ['key' => 'pengembalian',     'label' => 'Pengembalian'],
     ['key' => 'selesai',          'label' => 'Selesai'],
     ['key' => 'dibatalkan',       'label' => 'Dibatalkan'],
     ['key' => 'menunggu_kurir',   'label' => 'Menunggu Kurir'],
@@ -156,6 +157,11 @@ $statusMetaMap = [
         'icon'      => 'ph ph-hourglass',
         'textClass' => 'text-[#7E22CE]',
     ],
+    'pengembalian' => [
+        'label'     => 'Pengembalian',
+        'icon'      => 'ph ph-clock-counter-clockwise',
+        'textClass' => 'text-[#B45309]',
+    ],
 ];
 
 $shipmentList = [];
@@ -194,6 +200,29 @@ try {
     $stmtShipments->execute([$userId]);
     $rows = $stmtShipments->fetchAll();
 
+    $returnByOrder = [];
+    if (!empty($rows)) {
+        try {
+            $shipmentOrderIds = array_map(static fn(array $r): int => (int)$r['id'], $rows);
+            $retPlaceholders  = implode(',', array_fill(0, count($shipmentOrderIds), '?'));
+            $stmtRetMap = $db->prepare("
+                SELECT id, id_pesanan, status, created_at
+                FROM pengembalian
+                WHERE id_pesanan IN ($retPlaceholders)
+            ");
+            $stmtRetMap->execute($shipmentOrderIds);
+            foreach ($stmtRetMap->fetchAll() as $retRow) {
+                $returnByOrder[(int)$retRow['id_pesanan']] = [
+                    'id'         => (int)$retRow['id'],
+                    'status'     => (string)$retRow['status'],
+                    'created_at' => (string)$retRow['created_at'],
+                ];
+            }
+        } catch (Throwable $e) {
+            $returnByOrder = [];
+        }
+    }
+
     foreach ($rows as $row) {
         $orderId  = (int)$row['id'];
         $dbStatus = (string)$row['status_pesanan'];
@@ -209,6 +238,9 @@ try {
         $deadlineTs = $createdTs + (2 * 86400);
 
         $statusKey     = 'perlu_diproses';
+        $statusLabel   = '';
+        $statusIcon    = '';
+        $statusClass   = '';
         $subPrefix     = '';
         $subStrong     = '';
         $subSuffix     = '';
@@ -216,11 +248,50 @@ try {
         $ctaLabel      = 'Lihat Detail';
         $ctaHref       = 'detail_pesanan.php?id=' . $orderId . '&role=seller';
 
-        if ($dbStatus === 'dibayar') {
+        $retInfo = $returnByOrder[$orderId] ?? null;
+        if ($retInfo !== null) {
+            $statusKey = 'pengembalian';
+            $retSt     = (string)$retInfo['status'];
+            if ($retSt === 'disetujui') {
+                $statusLabel = 'Return Disetujui';
+                $statusIcon  = 'ph-bold ph-check-circle';
+                $statusClass = 'text-[#0369A1]';
+                $subStrong   = 'Pengembalian telah disetujui';
+                $subAccent   = 'text-[#0369A1]';
+                $ctaLabel    = 'Lihat Return';
+                $ctaHref     = 'kelola_return.php?tab=disetujui';
+            } elseif ($retSt === 'ditolak') {
+                $statusLabel = 'Return Ditolak';
+                $statusIcon  = 'ph ph-x-circle';
+                $statusClass = 'text-[#DC2626]';
+                $subStrong   = 'Pengajuan pengembalian ditolak';
+                $subAccent   = 'text-[#DC2626]';
+                $ctaLabel    = 'Lihat Return';
+                $ctaHref     = 'kelola_return.php?tab=ditolak';
+            } elseif ($retSt === 'selesai') {
+                $statusLabel = 'Return Selesai';
+                $statusIcon  = 'ph-bold ph-check-circle';
+                $statusClass = 'text-[#15803D]';
+                $subStrong   = 'Pengembalian dana selesai diproses';
+                $subAccent   = 'text-[#15803D]';
+                $ctaLabel    = 'Lihat Return';
+                $ctaHref     = 'kelola_return.php?tab=selesai';
+            } else {
+                $statusLabel = 'Return Diajukan';
+                $statusIcon  = 'ph ph-clock-counter-clockwise';
+                $statusClass = 'text-[#B45309]';
+                $subStrong   = 'Pembeli mengajukan pengembalian — perlu ditinjau';
+                $subAccent   = 'text-[#B45309]';
+                $ctaLabel    = 'Kelola Return';
+                $ctaHref     = 'kelola_return.php?tab=menunggu_persetujuan';
+            }
+        } elseif ($dbStatus === 'dibayar') {
             $statusKey = 'perlu_diproses';
             $subPrefix = 'Kirim sebelum ';
             $subStrong = formatTanggalWaktuId(date('Y-m-d H:i:s', $deadlineTs));
             $subAccent = 'text-[#C2410C]';
+            $ctaLabel  = 'Lacak Pengiriman';
+            $ctaHref   = 'lacak_pesanan.php?id=' . $orderId . '&role=seller';
         } elseif ($dbStatus === 'dikirim') {
             $statusKey = 'dalam_pengiriman';
             $subPrefix = 'Terakhir diperbarui: ' . formatTanggalWaktuId((string)$row['created_at']);
@@ -254,6 +325,9 @@ try {
             'resi'           => trim((string)($row['nomor_resi'] ?? '')),
             'estimasi'       => estimasiKurirRingkas($kurirNama),
             'status'         => $statusKey,
+            'status_label'   => $statusLabel,
+            'status_icon'    => $statusIcon,
+            'status_class'   => $statusClass,
             'subtext_prefix' => $subPrefix,
             'subtext_strong' => $subStrong,
             'subtext_suffix' => $subSuffix,
@@ -403,6 +477,13 @@ try {
                                 $estimasi     = (string)$item['estimasi'];
                                 $statusKey    = (string)$item['status'];
                                 $statusMeta   = $statusMetaMap[$statusKey] ?? $statusMetaMap['perlu_diproses'];
+                                if (!empty($item['status_label'])) {
+                                    $statusMeta = [
+                                        'label'     => (string)$item['status_label'],
+                                        'icon'      => (string)$item['status_icon'],
+                                        'textClass' => (string)$item['status_class'],
+                                    ];
+                                }
                                 $ctaLabel     = (string)$item['cta_label'];
                                 $ctaHref      = (string)$item['cta_href'];
                                 $subPrefix    = (string)$item['subtext_prefix'];
