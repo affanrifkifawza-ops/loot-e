@@ -51,7 +51,7 @@ if (!empty($_SESSION['pengajuan_nego_flash']) && is_array($_SESSION['pengajuan_n
     unset($_SESSION['pengajuan_nego_flash']);
 }
 
-$validTabs = ['semua', 'tersedia', 'draft', 'habis', 'nonaktif'];
+$validTabs = ['semua', 'menunggu_respon', 'disetujui', 'berakhir'];
 $initialTab = in_array($_GET['tab'] ?? '', $validTabs, true) ? (string)$_GET['tab'] : 'semua';
 
 function formatTanggalPengajuanNego(?string $datetime): string
@@ -373,11 +373,13 @@ try {
                 ? (int)$row['harga_deal']
                 : $lastBuyerOffer;
 
-            // Kelompok tab mengikuti status produk aktual (selaras dengan katalog.php & ADR-0002)
-            if ($statusProdukDb === 'tersedia' && $stokProduk <= 0) {
-                $tabGroup = 'habis';
+            // Kelompok tab mengikuti status pengajuan negosiasi
+            if (in_array($statusNego, ['pending', 'counter_offer'], true)) {
+                $tabGroup = 'menunggu_respon';
+            } elseif ($statusNego === 'diterima') {
+                $tabGroup = 'disetujui';
             } else {
-                $tabGroup = $statusProdukDb;
+                $tabGroup = 'berakhir';
             }
 
             // Tampilkan catatan asli dari DB; jika kosong tampilkan keterangan status faktual (tanpa kalimat fiktif)
@@ -470,11 +472,10 @@ $accountSidebarUser = [
 ];
 
 $filterTabs = [
-    ['key' => 'semua',    'label' => 'Semua'],
-    ['key' => 'tersedia', 'label' => 'Sedang Tayang'],
-    ['key' => 'draft',    'label' => 'Draft'],
-    ['key' => 'habis',    'label' => 'Terjual'],
-    ['key' => 'nonaktif', 'label' => 'Nonaktif'],
+    ['key' => 'semua',           'label' => 'Semua'],
+    ['key' => 'menunggu_respon', 'label' => 'Menunggu Respon'],
+    ['key' => 'disetujui',       'label' => 'Disetujui'],
+    ['key' => 'berakhir',        'label' => 'Ditolak / Berakhir'],
 ];
 
 $statusMetaMap = [

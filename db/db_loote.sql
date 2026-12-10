@@ -160,8 +160,12 @@ CREATE TABLE `barter` (
   `id_produk_ditawarkan` INT NOT NULL,
   `kuantitas_diincar` INT NOT NULL DEFAULT 1,
   `tambah_dana_deal` INT NOT NULL DEFAULT 0,
+  `penanggung_dana_deal` ENUM('tidak_ada', 'pembeli', 'penjual') NOT NULL DEFAULT 'tidak_ada' COMMENT 'Pihak penambah dana tunai yang disepakati saat deal',
+  `stok_ditahan` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = Stok kedua produk sedang ditahan sejak status diterima',
   `status` ENUM('pending', 'counter_offer', 'diterima', 'ditolak', 'expired', 'gagal') NOT NULL DEFAULT 'pending' COMMENT 'gagal=ditutup otomatis saat stok habis/tidak cukup/produk nonaktif',
-  `batas_waktu` DATETIME NOT NULL COMMENT 'Timer 30 menit, reset saat counter_offer',
+  `ditolak_oleh` ENUM('pembeli', 'penjual') DEFAULT NULL COMMENT 'Pihak yang menolak sesi barter',
+  `alasan_tolak` VARCHAR(255) DEFAULT NULL COMMENT 'Alasan opsional saat menolak penawaran barter',
+  `batas_waktu` DATETIME NOT NULL COMMENT 'Timer 30 menit saat tawar-menawar, menjadi 1 jam batas Dual-Checkout saat diterima',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -179,12 +183,17 @@ CREATE TABLE `barter` (
 CREATE TABLE `riwayat_barter` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `id_barter` INT NOT NULL,
+  `id_produk_ditawarkan` INT DEFAULT NULL COMMENT 'Snapshot produk yang ditawarkan pembeli pada putaran ini',
   `pengirim_tawaran` ENUM('pembeli', 'penjual') NOT NULL,
+  `penanggung_dana` ENUM('tidak_ada', 'pembeli', 'penjual') NOT NULL DEFAULT 'tidak_ada' COMMENT 'Pihak yang diusulkan menambah dana pada putaran ini',
   `tambah_dana` INT NOT NULL DEFAULT 0,
+  `catatan` VARCHAR(300) DEFAULT NULL COMMENT 'Catatan opsional pengirim saat mengajukan atau counter barter',
   `waktu` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_riwayat_barter` (`id_barter`),
-  CONSTRAINT `fk_riwayat_barter` FOREIGN KEY (`id_barter`) REFERENCES `barter` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+  KEY `idx_riwayat_barter_produk` (`id_produk_ditawarkan`),
+  CONSTRAINT `fk_riwayat_barter` FOREIGN KEY (`id_barter`) REFERENCES `barter` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_riwayat_barter_produk` FOREIGN KEY (`id_produk_ditawarkan`) REFERENCES `produk` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ----------------------------------------------------------
@@ -193,6 +202,7 @@ CREATE TABLE `riwayat_barter` (
 CREATE TABLE `pesanan` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `id_pembeli` INT NOT NULL,
+  `id_barter` INT DEFAULT NULL COMMENT 'Pengikat pasangan pesanan Dual-Checkout pada transaksi hasil_barter',
   `tipe_transaksi` ENUM('beli_langsung', 'hasil_nego', 'hasil_barter') NOT NULL,
   `kurir` VARCHAR(50) DEFAULT NULL COMMENT 'Nama layanan kurir pilihan pembeli (misal: JNE REG)',
   `biaya_pengiriman` INT NOT NULL DEFAULT 0 COMMENT 'Tarif ongkos kirim per pesanan/toko',
@@ -208,7 +218,9 @@ CREATE TABLE `pesanan` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_pesanan_pembeli` (`id_pembeli`),
-  CONSTRAINT `fk_pesanan_pembeli` FOREIGN KEY (`id_pembeli`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+  KEY `idx_pesanan_barter` (`id_barter`),
+  CONSTRAINT `fk_pesanan_pembeli` FOREIGN KEY (`id_pembeli`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pesanan_barter` FOREIGN KEY (`id_barter`) REFERENCES `barter` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ----------------------------------------------------------

@@ -389,3 +389,797 @@ function hitungAturanCounterNego(
         'suggested'         => $suggested,
     ];
 }
+
+/**
+ * Migrasi idempoten skema Barter Dua Arah & Dual-Checkout agar database lokal tim
+ * langsung kompatibel meskipun belum mengimpor ulang db_loote.sql.
+ */
+function ensureBarterSchemaColumns(PDO $db): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+
+    try {
+        $barterCols = array_flip($db->query("SHOW COLUMNS FROM barter")->fetchAll(PDO::FETCH_COLUMN));
+        $barterAlters = [
+            'penanggung_dana_deal' => "ALTER TABLE barter ADD COLUMN penanggung_dana_deal ENUM('tidak_ada', 'pembeli', 'penjual') NOT NULL DEFAULT 'tidak_ada' AFTER tambah_dana_deal",
+            'stok_ditahan'         => "ALTER TABLE barter ADD COLUMN stok_ditahan TINYINT(1) NOT NULL DEFAULT 0 AFTER penanggung_dana_deal",
+            'ditolak_oleh'         => "ALTER TABLE barter ADD COLUMN ditolak_oleh ENUM('pembeli', 'penjual') DEFAULT NULL AFTER status",
+            'alasan_tolak'         => "ALTER TABLE barter ADD COLUMN alasan_tolak VARCHAR(255) DEFAULT NULL AFTER ditolak_oleh",
+        ];
+        $barterMigrated = false;
+        foreach ($barterAlters as $col => $sql) {
+            if (!isset($barterCols[$col])) {
+                $db->exec($sql);
+                $barterMigrated = true;
+            }
+        }
+        if ($barterMigrated) {
+            $db->exec("UPDATE barter SET penanggung_dana_deal = 'pembeli' WHERE tambah_dana_deal > 0 AND penanggung_dana_deal = 'tidak_ada'");
+        }
+
+        $riwayatCols = array_flip($db->query("SHOW COLUMNS FROM riwayat_barter")->fetchAll(PDO::FETCH_COLUMN));
+        $riwayatAlters = [
+            'id_produk_ditawarkan' => "ALTER TABLE riwayat_barter ADD COLUMN id_produk_ditawarkan INT DEFAULT NULL AFTER id_barter",
+            'penanggung_dana'      => "ALTER TABLE riwayat_barter ADD COLUMN penanggung_dana ENUM('tidak_ada', 'pembeli', 'penjual') NOT NULL DEFAULT 'tidak_ada' AFTER pengirim_tawaran",
+            'catatan'              => "ALTER TABLE riwayat_barter ADD COLUMN catatan VARCHAR(300) DEFAULT NULL AFTER tambah_dana",
+        ];
+        $riwayatMigrated = false;
+        foreach ($riwayatAlters as $col => $sql) {
+            if (!isset($riwayatCols[$col])) {
+                $db->exec($sql);
+                $riwayatMigrated = true;
+            }
+        }
+        if ($riwayatMigrated) {
+            $db->exec("UPDATE riwayat_barter SET penanggung_dana = 'pembeli' WHERE tambah_dana > 0 AND penanggung_dana = 'tidak_ada'");
+            $db->exec("UPDATE riwayat_barter rb INNER JOIN barter b ON b.id = rb.id_barter SET rb.id_produk_ditawarkan = b.id_produk_ditawarkan WHERE rb.id_produk_ditawarkan IS NULL");
+        }
+
+        $pesananCols = array_flip($db->query("SHOW COLUMNS FROM pesanan")->fetchAll(PDO::FETCH_COLUMN));
+        if (!isset($pesananCols['id_barter'])) {
+            $db->exec("ALTER TABLE pesanan ADD COLUMN id_barter INT DEFAULT NULL AFTER id_pembeli");
+            $db->exec("ALTER TABLE pesanan ADD INDEX idx_pesanan_barter (id_barter)");
+        }
+    } catch (PDOException $e) {
+        // Lewati bila user DB tidak memiliki izin DDL
+    }
+}
+
+/**
+ * Konversi pasangan (penanggung_dana, tambah_dana) ke garis angka NetCash dari sudut pandang Penjual:
+ * +nominal = pembeli tambah uang, 0 = tukar setara, -nominal = penjual tambah uang.
+ */
+function barterToNetCash(string $penanggung, int $nominal): int
+{
+    $cleanNominal = max(0, $nominal);
+    if ($cleanNominal === 0 || $penanggung === 'tidak_ada') {
+        return 0;
+    }
+    if ($penanggung === 'pembeli') {
+        return $cleanNominal;
+    }
+    if ($penanggung === 'penjual') {
+        return -$cleanNominal;
+    }
+    return 0;
+}
+
+/**
+ * Konversi nilai NetCash kembali menjadi pasangan ['penanggung_dana' => ..., 'tambah_dana' => ...].
+ */
+function netCashToBarter(int $netCash): array
+{
+    if ($netCash > 0) {
+        return ['penanggung_dana' => 'pembeli', 'tambah_dana' => $netCash];
+    }
+    if ($netCash < 0) {
+        return ['penanggung_dana' => 'penjual', 'tambah_dana' => abs($netCash)];
+    }
+    return ['penanggung_dana' => 'tidak_ada', 'tambah_dana' => 0];
+}
+
+/**
+ * Validasi input penyesuaian nilai barter (wajib kelipatan Rp 1.000 bila ada tambahan uang).
+ */
+function validasiInputPenyesuaianBarter(string $penanggung, int $nominal): array
+{
+    $step = 1000;
+    $maxCap = 2000000000;
+    if (!in_array($penanggung, ['tidak_ada', 'pembeli', 'penjual'], true)) {
+        return [
+            'ok'      => false,
+            'message' => 'Opsi penyesuaian nilai barter tidak valid.',
+        ];
+    }
+
+    if ($penanggung === 'tidak_ada') {
+        return [
+            'ok'              => true,
+            'penanggung_dana' => 'tidak_ada',
+            'tambah_dana'     => 0,
+            'net_cash'        => 0,
+        ];
+    }
+
+    if ($nominal < $step || $nominal > $maxCap) {
+        return [
+            'ok'      => false,
+            'message' => 'Nominal tambahan uang minimal Rp 1.000. Jika tanpa tambahan uang, pilih Tukar Setara.',
+        ];
+    }
+
+    if ($nominal % $step !== 0) {
+        $rounded = max($step, (int)(round($nominal / $step) * $step));
+        return [
+            'ok'        => false,
+            'suggested' => $rounded,
+            'message'   => 'Nominal tambahan uang wajib kelipatan Rp 1.000 (tanpa angka perak), misalnya ' . formatRupiah($rounded) . '.',
+        ];
+    }
+
+    return [
+        'ok'              => true,
+        'penanggung_dana' => $penanggung,
+        'tambah_dana'     => $nominal,
+        'net_cash'        => barterToNetCash($penanggung, $nominal),
+    ];
+}
+
+/**
+ * Menghasilkan teks badge subjek penyesuaian barter yang eksplisit sesuai peran pembaca ('pembeli', 'penjual', 'publik').
+ */
+function formatBadgePenyesuaianBarter(string $penanggung, int $nominal, string $viewerRole = 'pembeli'): array
+{
+    $cleanNominal = max(0, $nominal);
+    if ($cleanNominal === 0 || $penanggung === 'tidak_ada') {
+        return [
+            'penanggung_dana' => 'tidak_ada',
+            'tambah_dana'     => 0,
+            'net_cash'        => 0,
+            'label'           => 'Tukar Setara (Rp 0)',
+            'short_label'     => 'Tukar Setara',
+            'detail'          => 'Tukar barang 1:1 tanpa tambahan dana tunai',
+            'badge_class'     => 'bg-gray-100 text-gray-800 border border-gray-300',
+            'icon'            => 'ph-scales',
+        ];
+    }
+
+    $rp = formatRupiah($cleanNominal);
+    if ($penanggung === 'pembeli') {
+        if ($viewerRole === 'pembeli') {
+            return [
+                'penanggung_dana' => 'pembeli',
+                'tambah_dana'     => $cleanNominal,
+                'net_cash'        => $cleanNominal,
+                'label'           => 'Kamu Tambah ' . $rp,
+                'short_label'     => 'Kamu +' . $rp,
+                'detail'          => 'Kamu menambah dana tunai ke penjual melalui Rekber',
+                'badge_class'     => 'bg-[#FFF8E1] text-[#92400E] border border-amber-300',
+                'icon'            => 'ph-arrow-up-right',
+            ];
+        }
+        if ($viewerRole === 'penjual') {
+            return [
+                'penanggung_dana' => 'pembeli',
+                'tambah_dana'     => $cleanNominal,
+                'net_cash'        => $cleanNominal,
+                'label'           => 'Pembeli Tambah ' . $rp,
+                'short_label'     => 'Pembeli +' . $rp,
+                'detail'          => 'Pembeli menawarkan tambahan dana tunai untukmu',
+                'badge_class'     => 'bg-emerald-50 text-emerald-800 border border-emerald-300',
+                'icon'            => 'ph-hand-coins',
+            ];
+        }
+        return [
+            'penanggung_dana' => 'pembeli',
+            'tambah_dana'     => $cleanNominal,
+            'net_cash'        => $cleanNominal,
+            'label'           => 'Pembeli Tambah ' . $rp,
+            'short_label'     => 'Pembeli +' . $rp,
+            'detail'          => 'Pembeli menambah dana tunai ke penjual',
+            'badge_class'     => 'bg-[#FFF8E1] text-[#92400E] border border-amber-300',
+            'icon'            => 'ph-arrows-left-right',
+        ];
+    }
+
+    // penanggung === 'penjual'
+    if ($viewerRole === 'pembeli') {
+        return [
+            'penanggung_dana' => 'penjual',
+            'tambah_dana'     => $cleanNominal,
+            'net_cash'        => -$cleanNominal,
+            'label'           => 'Penjual Tambah ' . $rp,
+            'short_label'     => 'Penjual +' . $rp,
+            'detail'          => 'Kamu meminta penjual menambah dana tunai melalui Rekber',
+            'badge_class'     => 'bg-emerald-50 text-emerald-800 border border-emerald-300',
+            'icon'            => 'ph-hand-coins',
+        ];
+    }
+    if ($viewerRole === 'penjual') {
+        return [
+            'penanggung_dana' => 'penjual',
+            'tambah_dana'     => $cleanNominal,
+            'net_cash'        => -$cleanNominal,
+            'label'           => 'Kamu Tambah ' . $rp,
+            'short_label'     => 'Kamu +' . $rp,
+            'detail'          => 'Pembeli meminta kamu menambah dana tunai melalui Rekber',
+            'badge_class'     => 'bg-[#FFF8E1] text-[#92400E] border border-amber-300',
+            'icon'            => 'ph-arrow-up-right',
+        ];
+    }
+
+    return [
+        'penanggung_dana' => 'penjual',
+        'tambah_dana'     => $cleanNominal,
+        'net_cash'        => -$cleanNominal,
+        'label'           => 'Penjual Tambah ' . $rp,
+        'short_label'     => 'Penjual +' . $rp,
+        'detail'          => 'Penjual menambah dana tunai ke pembeli',
+        'badge_class'     => 'bg-[#FFF8E1] text-[#92400E] border border-amber-300',
+        'icon'            => 'ph-arrows-left-right',
+    ];
+}
+
+/**
+ * Mengekstrak tawaran terakhir pembeli & penjual pada epoch produk tukaran aktif saat ini
+ * (berhenti saat riwayat terdahulu menggunakan id_produk_ditawarkan yang berbeda).
+ * Parameter $riwayatDesc harus terurut terbaru lebih dulu (waktu DESC, id DESC).
+ */
+function ekstrakEpochRiwayatBarter(array $riwayatDesc, int $currentOfferedId): array
+{
+    $latestOverall = null;
+    $lastBuyer     = null;
+    $lastSeller    = null;
+
+    foreach ($riwayatDesc as $idx => $rw) {
+        $penanggung = (string)($rw['penanggung_dana'] ?? ((int)($rw['tambah_dana'] ?? 0) > 0 ? 'pembeli' : 'tidak_ada'));
+        $nominal    = max(0, (int)($rw['tambah_dana'] ?? 0));
+        $netCash    = barterToNetCash($penanggung, $nominal);
+        $prodId     = isset($rw['id_produk_ditawarkan']) && (int)$rw['id_produk_ditawarkan'] > 0
+            ? (int)$rw['id_produk_ditawarkan']
+            : $currentOfferedId;
+
+        $normalized = [
+            'id'                   => (int)($rw['id'] ?? 0),
+            'id_produk_ditawarkan' => $prodId,
+            'pengirim_tawaran'     => (string)($rw['pengirim_tawaran'] ?? 'pembeli'),
+            'penanggung_dana'      => $nominal === 0 ? 'tidak_ada' : $penanggung,
+            'tambah_dana'          => $nominal,
+            'net_cash'             => $netCash,
+            'catatan'              => trim((string)($rw['catatan'] ?? '')),
+            'waktu'                => (string)($rw['waktu'] ?? ''),
+        ];
+
+        if ($idx === 0) {
+            $latestOverall = $normalized;
+        }
+
+        if ($prodId !== $currentOfferedId) {
+            break;
+        }
+
+        if ($normalized['pengirim_tawaran'] === 'pembeli' && $lastBuyer === null) {
+            $lastBuyer = $normalized;
+        } elseif ($normalized['pengirim_tawaran'] === 'penjual' && $lastSeller === null) {
+            $lastSeller = $normalized;
+        }
+    }
+
+    return [
+        'latest'      => $latestOverall,
+        'last_buyer'  => $lastBuyer,
+        'last_seller' => $lastSeller,
+    ];
+}
+
+/**
+ * Menghitung koridor mengerucut counter-offer barter berbasis NetCash (kelipatan Rp 1.000).
+ * Jika pembeli mengganti produk tukaran ($isSameOfferedProduct = false), koridor di-reset penuh.
+ */
+function hitungAturanCounterBarter(
+    ?int $lastBuyerNet,
+    ?int $lastSellerNet,
+    string $role = 'pembeli',
+    bool $isSameOfferedProduct = true
+): array {
+    $step   = 1000;
+    $absCap = 2000000000;
+
+    if ($role === 'pembeli' && !$isSameOfferedProduct) {
+        return [
+            'role'              => $role,
+            'step'              => $step,
+            'is_corridor_reset' => true,
+            'last_buyer_net'    => $lastBuyerNet,
+            'last_seller_net'   => $lastSellerNet,
+            'min_net_allowed'   => -$absCap,
+            'max_net_allowed'   => $absCap,
+            'can_counter'       => true,
+            'suggested_net'     => 0,
+            'min_label'         => 'Penjual Tambah ' . formatRupiah($absCap),
+            'max_label'         => 'Pembeli Tambah ' . formatRupiah($absCap),
+        ];
+    }
+
+    $minNet = ($lastBuyerNet !== null)
+        ? (int)(ceil(($lastBuyerNet + 1) / $step) * $step)
+        : -$absCap;
+    if ($lastBuyerNet !== null && $minNet <= $lastBuyerNet) {
+        $minNet = $lastBuyerNet + $step;
+    }
+
+    $maxNet = ($lastSellerNet !== null)
+        ? (int)(floor(($lastSellerNet - 1) / $step) * $step)
+        : $absCap;
+    if ($lastSellerNet !== null && $maxNet >= $lastSellerNet) {
+        $maxNet = $lastSellerNet - $step;
+    }
+
+    $minNet = max(-$absCap, $minNet);
+    $maxNet = min($absCap, $maxNet);
+
+    $canCounter = $minNet <= $maxNet;
+    if ($canCounter) {
+        if ($lastBuyerNet !== null && $lastSellerNet !== null) {
+            $suggestedNet = (int)(round((($minNet + $maxNet) / 2) / $step) * $step);
+        } elseif ($lastBuyerNet !== null) {
+            $suggestedNet = $minNet;
+        } else {
+            $suggestedNet = 0;
+        }
+        $suggestedNet = min($maxNet, max($minNet, $suggestedNet));
+    } else {
+        $suggestedNet = $minNet;
+    }
+
+    $minBarter = netCashToBarter($minNet);
+    $maxBarter = netCashToBarter($maxNet);
+    $viewer    = $role === 'penjual' ? 'penjual' : 'pembeli';
+
+    return [
+        'role'              => $role,
+        'step'              => $step,
+        'is_corridor_reset' => false,
+        'last_buyer_net'    => $lastBuyerNet,
+        'last_seller_net'   => $lastSellerNet,
+        'min_net_allowed'   => $minNet,
+        'max_net_allowed'   => $maxNet,
+        'can_counter'       => $canCounter,
+        'suggested_net'     => $suggestedNet,
+        'min_label'         => formatBadgePenyesuaianBarter($minBarter['penanggung_dana'], $minBarter['tambah_dana'], $viewer)['label'],
+        'max_label'         => formatBadgePenyesuaianBarter($maxBarter['penanggung_dana'], $maxBarter['tambah_dana'], $viewer)['label'],
+    ];
+}
+
+/**
+ * Mengambil status pembayaran Dual-Checkout kedua belah pihak untuk satu id_barter.
+ */
+function ambilStatusCheckoutBarter(PDO $db, int $barterId, int $buyerId, int $sellerId): array
+{
+    ensureBarterSchemaColumns($db);
+
+    $result = [
+        'buyer_order'  => null,
+        'seller_order' => null,
+        'buyer_paid'   => false,
+        'seller_paid'  => false,
+        'both_paid'    => false,
+        'paid_count'   => 0,
+    ];
+
+    if ($barterId <= 0) {
+        return $result;
+    }
+
+    $stmt = $db->prepare("
+        SELECT id, id_pembeli, status_pesanan, total_harga, created_at
+        FROM pesanan
+        WHERE id_barter = ?
+          AND status_pesanan <> 'dibatalkan'
+        ORDER BY id ASC
+    ");
+    $stmt->execute([$barterId]);
+    $rows = $stmt->fetchAll();
+
+    foreach ($rows as $row) {
+        $uid = (int)$row['id_pembeli'];
+        if ($uid === $buyerId && $result['buyer_order'] === null) {
+            $result['buyer_order'] = $row;
+            $result['buyer_paid']  = in_array((string)$row['status_pesanan'], ['dibayar', 'dikirim', 'selesai'], true);
+        } elseif ($uid === $sellerId && $result['seller_order'] === null) {
+            $result['seller_order'] = $row;
+            $result['seller_paid']  = in_array((string)$row['status_pesanan'], ['dibayar', 'dikirim', 'selesai'], true);
+        }
+    }
+
+    $result['paid_count'] = ($result['buyer_paid'] ? 1 : 0) + ($result['seller_paid'] ? 1 : 0);
+    $result['both_paid']  = $result['buyer_paid'] && $result['seller_paid'];
+
+    return $result;
+}
+
+/**
+ * Mengecek apakah pesanan hasil_barter masih harus ditahan pengirimannya
+ * karena lawan barter belum menyelesaikan pembayaran Dual-Checkout.
+ */
+function apakahPengirimanBarterTerkunci(PDO $db, ?int $barterId): array
+{
+    if ($barterId === null || $barterId <= 0) {
+        return ['locked' => false, 'paid_sides' => 2, 'sisa_detik' => 0];
+    }
+
+    ensureBarterSchemaColumns($db);
+
+    $stmt = $db->prepare("
+        SELECT b.status,
+               TIMESTAMPDIFF(SECOND, NOW(), b.batas_waktu) AS sisa_detik,
+               (
+                   SELECT COUNT(DISTINCT ps.id_pembeli)
+                   FROM pesanan ps
+                   WHERE ps.id_barter = b.id
+                     AND ps.status_pesanan <> 'dibatalkan'
+               ) AS paid_sides
+        FROM barter b
+        WHERE b.id = ?
+        LIMIT 1
+    ");
+    $stmt->execute([$barterId]);
+    $row = $stmt->fetch();
+
+    if (!$row) {
+        return ['locked' => false, 'paid_sides' => 2, 'sisa_detik' => 0];
+    }
+
+    $paidSides = (int)($row['paid_sides'] ?? 0);
+    $sisaDetik = max(0, (int)($row['sisa_detik'] ?? 0));
+    $locked    = ((string)$row['status'] === 'diterima') && ($paidSides < 2);
+
+    return [
+        'locked'     => $locked,
+        'paid_sides' => $paidSides,
+        'sisa_detik' => $sisaDetik,
+    ];
+}
+
+/**
+ * Sinkronisasi kedaluwarsa barter:
+ * 1) Sesi tawar-menawar ('pending' / 'counter_offer') lewat 30 menit -> 'expired'.
+ * 2) Sesi kesepakatan ('diterima') lewat 1 jam dengan jumlah checkout aktif < 2 ->
+ *    batalkan pesanan sepihak, pulihkan stok kedua produk bila stok_ditahan = 1, dan ubah barter -> 'expired'.
+ */
+function sinkronkanKadaluarsaBarter(PDO $db, ?int $onlyBarterId = null): void
+{
+    ensureBarterSchemaColumns($db);
+
+    try {
+        if ($onlyBarterId !== null && $onlyBarterId > 0) {
+            $stmtExpActive = $db->prepare("
+                UPDATE barter
+                SET status = 'expired'
+                WHERE id = ?
+                  AND status IN ('pending', 'counter_offer')
+                  AND batas_waktu <= NOW()
+            ");
+            $stmtExpActive->execute([$onlyBarterId]);
+        } else {
+            $db->exec("
+                UPDATE barter
+                SET status = 'expired'
+                WHERE status IN ('pending', 'counter_offer')
+                  AND batas_waktu <= NOW()
+            ");
+        }
+
+        $sqlCandidates = "
+            SELECT b.id
+            FROM barter b
+            WHERE b.status = 'diterima'
+              AND b.batas_waktu <= NOW()
+              AND (
+                  SELECT COUNT(DISTINCT ps.id_pembeli)
+                  FROM pesanan ps
+                  WHERE ps.id_barter = b.id
+                    AND ps.status_pesanan <> 'dibatalkan'
+              ) < 2
+        ";
+        $params = [];
+        if ($onlyBarterId !== null && $onlyBarterId > 0) {
+            $sqlCandidates .= " AND b.id = ?";
+            $params[] = $onlyBarterId;
+        }
+
+        $stmtCand = $db->prepare($sqlCandidates);
+        $stmtCand->execute($params);
+        $expiredDealIds = $stmtCand->fetchAll(PDO::FETCH_COLUMN);
+
+        if (empty($expiredDealIds)) {
+            return;
+        }
+
+        $stmtRestoreProd = $db->prepare("
+            UPDATE produk
+            SET stok = stok + ?,
+                status_produk = CASE WHEN status_produk = 'habis' THEN 'tersedia' ELSE status_produk END
+            WHERE id = ?
+        ");
+        $stmtCancelOrders = $db->prepare("
+            UPDATE pesanan
+            SET status_pesanan = 'dibatalkan'
+            WHERE id_barter = ?
+              AND status_pesanan IN ('menunggu_pembayaran', 'dibayar')
+        ");
+        $stmtExpireBarter = $db->prepare("
+            UPDATE barter
+            SET status = 'expired', stok_ditahan = 0
+            WHERE id = ?
+        ");
+
+        foreach ($expiredDealIds as $bidRaw) {
+            $bid = (int)$bidRaw;
+            $ownTx = !$db->inTransaction();
+            if ($ownTx) {
+                $db->beginTransaction();
+            }
+
+            try {
+                $stmtLock = $db->prepare("
+                    SELECT b.id, b.id_produk_diincar, b.id_produk_ditawarkan, b.kuantitas_diincar,
+                           b.stok_ditahan, b.status,
+                           TIMESTAMPDIFF(SECOND, NOW(), b.batas_waktu) AS sisa_detik,
+                           (
+                               SELECT COUNT(DISTINCT ps.id_pembeli)
+                               FROM pesanan ps
+                               WHERE ps.id_barter = b.id
+                                 AND ps.status_pesanan <> 'dibatalkan'
+                           ) AS paid_sides
+                    FROM barter b
+                    WHERE b.id = ?
+                    FOR UPDATE
+                ");
+                $stmtLock->execute([$bid]);
+                $locked = $stmtLock->fetch();
+
+                if (
+                    $locked
+                    && (string)$locked['status'] === 'diterima'
+                    && (int)$locked['sisa_detik'] <= 0
+                    && (int)$locked['paid_sides'] < 2
+                ) {
+                    $stmtCancelOrders->execute([$bid]);
+
+                    if ((int)$locked['stok_ditahan'] === 1) {
+                        $qtyInc = max(1, (int)$locked['kuantitas_diincar']);
+                        $stmtRestoreProd->execute([$qtyInc, (int)$locked['id_produk_diincar']]);
+                        $stmtRestoreProd->execute([1, (int)$locked['id_produk_ditawarkan']]);
+                    }
+
+                    $stmtExpireBarter->execute([$bid]);
+                }
+
+                if ($ownTx) {
+                    $db->commit();
+                }
+            } catch (Throwable $innerErr) {
+                if ($ownTx && $db->inTransaction()) {
+                    $db->rollBack();
+                }
+            }
+        }
+    } catch (PDOException $e) {
+        // Abaikan kegagalan sinkronisasi latar agar halaman tetap dapat dirender
+    }
+}
+
+/**
+ * Menyetujui kesepakatan barter secara atomik (dipakai bersama oleh status_barter.php & pengajuan_barter.php):
+ * mengunci stok kedua produk (stok_ditahan = 1), menjalankan BR-03 pada tawaran kompetitor,
+ * dan mengaktifkan jendela Dual-Checkout 1 jam.
+ */
+function terimaKesepakatanBarterAtomik(PDO $db, int $barterId, int $actorUserId, string $actorRole): array
+{
+    ensureBarterSchemaColumns($db);
+
+    if (!in_array($actorRole, ['pembeli', 'penjual'], true)) {
+        throw new RuntimeException('Peran persetujuan barter tidak valid.');
+    }
+
+    $ownTx = !$db->inTransaction();
+    if ($ownTx) {
+        $db->beginTransaction();
+    }
+
+    try {
+        $stmtBarter = $db->prepare("
+            SELECT b.*,
+                   TIMESTAMPDIFF(SECOND, NOW(), b.batas_waktu) AS sisa_batas_detik,
+                   p_inc.id_penjual AS penjual_diincar,
+                   p_inc.nama_produk AS nama_diincar,
+                   p_taw.id_penjual AS pemilik_tawar,
+                   p_taw.nama_produk AS nama_ditawarkan
+            FROM barter b
+            INNER JOIN produk p_inc ON p_inc.id = b.id_produk_diincar
+            INNER JOIN produk p_taw ON p_taw.id = b.id_produk_ditawarkan
+            WHERE b.id = ?
+            FOR UPDATE
+        ");
+        $stmtBarter->execute([$barterId]);
+        $barterRow = $stmtBarter->fetch();
+
+        if (!$barterRow) {
+            throw new RuntimeException('Data pengajuan barter tidak ditemukan.');
+        }
+
+        $buyerId  = (int)$barterRow['id_pembeli'];
+        $sellerId = (int)$barterRow['penjual_diincar'];
+        $status   = (string)$barterRow['status'];
+
+        if ($buyerId === $sellerId) {
+            throw new RuntimeException('Transaksi barter dengan produk milik sendiri tidak diizinkan (BR-01).');
+        }
+
+        if ($actorRole === 'pembeli') {
+            if ($actorUserId !== $buyerId) {
+                throw new RuntimeException('Kamu tidak berhak menyetujui sesi barter ini.');
+            }
+            if ($status !== 'counter_offer') {
+                throw new RuntimeException('Penawaran barter hanya dapat diterima saat status Penawaran Balik.');
+            }
+        } else {
+            if ($actorUserId !== $sellerId) {
+                throw new RuntimeException('Pengajuan barter ini bukan milik tokomu.');
+            }
+            if ($status !== 'pending') {
+                throw new RuntimeException('Pengajuan barter hanya dapat disetujui saat giliran penjual merespons.');
+            }
+        }
+
+        if ((int)$barterRow['sisa_batas_detik'] <= 0) {
+            $stmtExp = $db->prepare("UPDATE barter SET status = 'expired' WHERE id = ?");
+            $stmtExp->execute([$barterId]);
+            if ($ownTx) {
+                $db->commit();
+            }
+            throw new RuntimeException('Batas waktu respons 30 menit pada sesi barter ini telah habis.');
+        }
+
+        $incId  = (int)$barterRow['id_produk_diincar'];
+        $tawId  = (int)$barterRow['id_produk_ditawarkan'];
+        $qtyInc = max(1, (int)$barterRow['kuantitas_diincar']);
+
+        // Kunci kedua baris produk dengan urutan ID menaik untuk mencegah deadlock
+        $firstLockId  = min($incId, $tawId);
+        $secondLockId = max($incId, $tawId);
+        $stmtProdLock = $db->prepare("
+            SELECT id, id_penjual, nama_produk, stok, status_produk, bisa_barter
+            FROM produk
+            WHERE id IN (?, ?)
+            ORDER BY id ASC
+            FOR UPDATE
+        ");
+        $stmtProdLock->execute([$firstLockId, $secondLockId]);
+        $lockedProds = [];
+        foreach ($stmtProdLock->fetchAll() as $pr) {
+            $lockedProds[(int)$pr['id']] = $pr;
+        }
+
+        $prodInc = $lockedProds[$incId] ?? null;
+        $prodTaw = $lockedProds[$tawId] ?? null;
+
+        if (!$prodInc || (string)$prodInc['status_produk'] !== 'tersedia' || (int)$prodInc['stok'] < $qtyInc) {
+            throw new RuntimeException('Stok produk yang diincar sudah tidak mencukupi atau tidak tersedia.');
+        }
+        if (!$prodTaw || (int)$prodTaw['id_penjual'] !== $buyerId || (string)$prodTaw['status_produk'] !== 'tersedia' || (int)$prodTaw['stok'] < 1) {
+            throw new RuntimeException('Barang tukaran dari katalog pembeli sudah tidak tersedia atau stok habis.');
+        }
+
+        // Ambil tawaran terakhir pihak lawan yang disetujui
+        $opponentSender = $actorRole === 'pembeli' ? 'penjual' : 'pembeli';
+        $stmtOffer = $db->prepare("
+            SELECT penanggung_dana, tambah_dana
+            FROM riwayat_barter
+            WHERE id_barter = ? AND pengirim_tawaran = ?
+            ORDER BY waktu DESC, id DESC
+            LIMIT 1
+        ");
+        $stmtOffer->execute([$barterId, $opponentSender]);
+        $offerRow = $stmtOffer->fetch();
+
+        if (!$offerRow) {
+            $stmtAny = $db->prepare("
+                SELECT penanggung_dana, tambah_dana
+                FROM riwayat_barter
+                WHERE id_barter = ?
+                ORDER BY waktu DESC, id DESC
+                LIMIT 1
+            ");
+            $stmtAny->execute([$barterId]);
+            $offerRow = $stmtAny->fetch();
+        }
+
+        $dealNominal    = max(0, (int)($offerRow['tambah_dana'] ?? 0));
+        $rawPenanggung  = (string)($offerRow['penanggung_dana'] ?? ($dealNominal > 0 ? 'pembeli' : 'tidak_ada'));
+        $dealPenanggung = ($dealNominal > 0 && in_array($rawPenanggung, ['pembeli', 'penjual'], true))
+            ? $rawPenanggung
+            : 'tidak_ada';
+        if ($dealPenanggung === 'tidak_ada') {
+            $dealNominal = 0;
+        }
+
+        // BR-02: Potong/tahan stok kedua produk saat kesepakatan tercapai
+        $stmtDecStok = $db->prepare("
+            UPDATE produk
+            SET stok = stok - ?,
+                status_produk = CASE WHEN stok - ? <= 0 THEN 'habis' ELSE status_produk END
+            WHERE id = ?
+        ");
+        $stmtDecStok->execute([$qtyInc, $qtyInc, $incId]);
+        $stmtDecStok->execute([1, 1, $tawId]);
+
+        $remStokInc = max(0, (int)$prodInc['stok'] - $qtyInc);
+        $remStokTaw = max(0, (int)$prodTaw['stok'] - 1);
+
+        // BR-03: Tutup otomatis penawaran nego & barter aktif lain yang kuantitasnya melebihi sisa stok
+        $stmtFailNego = $db->prepare("
+            UPDATE negosiasi
+            SET status = 'gagal'
+            WHERE id_produk = ?
+              AND status IN ('pending', 'counter_offer')
+              AND (? <= 0 OR kuantitas > ?)
+        ");
+        $stmtFailBarterInc = $db->prepare("
+            UPDATE barter
+            SET status = 'gagal'
+            WHERE id <> ?
+              AND id_produk_diincar = ?
+              AND status IN ('pending', 'counter_offer')
+              AND (? <= 0 OR kuantitas_diincar > ?)
+        ");
+        $stmtFailBarterTaw = $db->prepare("
+            UPDATE barter
+            SET status = 'gagal'
+            WHERE id <> ?
+              AND id_produk_ditawarkan = ?
+              AND status IN ('pending', 'counter_offer')
+              AND ? <= 0
+        ");
+
+        foreach ([$incId => $remStokInc, $tawId => $remStokTaw] as $pid => $rem) {
+            $stmtFailNego->execute([$pid, $rem, $rem]);
+            $stmtFailBarterInc->execute([$barterId, $pid, $rem, $rem]);
+            $stmtFailBarterTaw->execute([$barterId, $pid, $rem]);
+        }
+
+        // Set status diterima + batas waktu Dual-Checkout 1 jam
+        $stmtAccept = $db->prepare("
+            UPDATE barter
+            SET status = 'diterima',
+                penanggung_dana_deal = ?,
+                tambah_dana_deal = ?,
+                stok_ditahan = 1,
+                batas_waktu = DATE_ADD(NOW(), INTERVAL 1 HOUR)
+            WHERE id = ?
+        ");
+        $stmtAccept->execute([$dealPenanggung, $dealNominal, $barterId]);
+
+        if ($ownTx) {
+            $db->commit();
+        }
+
+        return [
+            'barter_id'            => $barterId,
+            'penanggung_dana_deal' => $dealPenanggung,
+            'tambah_dana_deal'     => $dealNominal,
+            'nama_diincar'         => (string)$barterRow['nama_diincar'],
+            'nama_ditawarkan'      => (string)$barterRow['nama_ditawarkan'],
+        ];
+    } catch (Throwable $e) {
+        if ($ownTx && $db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}

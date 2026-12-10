@@ -79,91 +79,8 @@ function formatTanggalNotif(?string $datetime): string
     return date('j', $ts) . ' ' . $bulan[(int)date('n', $ts)] . ' ' . date('Y, H:i', $ts) . ' WIB';
 }
 
-// Proses aksi POST (Terima / Tolak pengajuan barter oleh penjual; negosiasi diproses dari Room / Pengajuan Nego)
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $postedToken = (string)($_POST['csrf_token'] ?? '');
-    $actionType  = (string)($_POST['action_type'] ?? '');
-    $targetId    = (int)($_POST['target_id'] ?? 0);
-
-    if (!hash_equals($csrfNotif, $postedToken)) {
-        $_SESSION['notif_flash'] = [
-            'type'    => 'error',
-            'message' => 'Sesi formulir tidak valid. Silakan muat ulang halaman dan coba lagi.',
-        ];
-        header("Location: notifikasi_page.php");
-        exit;
-    }
-
-    if ($targetId > 0 && in_array($actionType, ['accept_barter', 'reject_barter'], true)) {
-        try {
-            $db->beginTransaction();
-
-            $stmtLock = $db->prepare("
-                SELECT b.id, b.id_pembeli, b.id_produk_diincar, b.kuantitas_diincar, b.status,
-                       pr.id_penjual, pr.nama_produk, pr.stok, pr.status_produk
-                FROM barter b
-                JOIN produk pr ON pr.id = b.id_produk_diincar
-                WHERE b.id = ?
-                FOR UPDATE
-            ");
-            $stmtLock->execute([$targetId]);
-            $barterRow = $stmtLock->fetch();
-
-            if (!$barterRow || (int)$barterRow['id_penjual'] !== $userId) {
-                throw new RuntimeException('Pengajuan barter tidak ditemukan atau bukan milik tokomu.');
-            }
-            if (!in_array($barterRow['status'], ['pending', 'counter_offer'], true)) {
-                throw new RuntimeException('Pengajuan barter ini sudah diproses sebelumnya.');
-            }
-
-            if ($actionType === 'accept_barter') {
-                if ($barterRow['status_produk'] !== 'tersedia' || (int)$barterRow['stok'] < (int)$barterRow['kuantitas_diincar']) {
-                    throw new RuntimeException('Stok produk tidak mencukupi untuk menerima barter.');
-                }
-
-                $stmtLatest = $db->prepare("
-                    SELECT tambah_dana
-                    FROM riwayat_barter
-                    WHERE id_barter = ?
-                    ORDER BY waktu DESC, id DESC
-                    LIMIT 1
-                ");
-                $stmtLatest->execute([$targetId]);
-                $latestDana = (int)($stmtLatest->fetchColumn() ?: 0);
-
-                $stmtUpd = $db->prepare("
-                    UPDATE barter
-                    SET status = 'diterima', tambah_dana_deal = ?
-                    WHERE id = ?
-                ");
-                $stmtUpd->execute([$latestDana, $targetId]);
-                $msg = 'Pengajuan barter untuk ' . $barterRow['nama_produk'] . ' berhasil diterima.';
-            } else {
-                $stmtUpd = $db->prepare("
-                    UPDATE barter
-                    SET status = 'ditolak'
-                    WHERE id = ?
-                ");
-                $stmtUpd->execute([$targetId]);
-                $msg = 'Pengajuan barter untuk ' . $barterRow['nama_produk'] . ' telah ditolak.';
-            }
-
-            $db->commit();
-            $_SESSION['notif_flash'] = ['type' => 'success', 'message' => $msg];
-        } catch (Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-            $_SESSION['notif_flash'] = [
-                'type'    => 'error',
-                'message' => $e instanceof RuntimeException ? $e->getMessage() : 'Gagal memproses notifikasi. Silakan coba lagi.',
-            ];
-        }
-    }
-
-    header("Location: notifikasi_page.php");
-    exit;
-}
+ensureBarterSchemaColumns($db);
+sinkronkanKadaluarsaBarter($db);
 
 // Kumpulkan seluruh notifikasi dari database (tanpa data fallback/mock)
 $notifications = [];
@@ -273,12 +190,39 @@ foreach ($stmtNego->fetchAll() as $row) {
     ];
 }
 
-// 2. Notifikasi Barter (sebagai penjual maupun pembeli)
+// 2. Notifikasi Barter (berbasis giliran & status Dual-Checkout, selaras dengan Negosiasi)
 $stmtBarter = $db->prepare("
-    SELECT b.id, b.id_pembeli, b.id_produk_diincar, b.status, b.created_at, b.updated_at,
+    SELECT b.id, b.id_pembeli, b.id_produk_diincar, b.tambah_dana_deal, b.penanggung_dana_deal,
+           b.status, b.ditolak_oleh, b.alasan_tolak, b.created_at, b.updated_at,
            pr.id_penjual, pr.nama_produk AS nama_produk_diincar, pr.foto, kt.nama_kategori,
            pr_tawar.nama_produk AS nama_produk_ditawarkan,
-           pembeli.nama AS nama_pembeli
+           pembeli.nama AS nama_pembeli,
+           (
+               SELECT rb.tambah_dana
+               FROM riwayat_barter rb
+               WHERE rb.id_barter = b.id
+               ORDER BY rb.waktu DESC, rb.id DESC
+               LIMIT 1
+           ) AS dana_terakhir,
+           (
+               SELECT rb.penanggung_dana
+               FROM riwayat_barter rb
+               WHERE rb.id_barter = b.id
+               ORDER BY rb.waktu DESC, rb.id DESC
+               LIMIT 1
+           ) AS pihak_terakhir,
+           EXISTS (
+               SELECT 1 FROM pesanan ps
+               WHERE ps.id_barter = b.id
+                 AND ps.id_pembeli = b.id_pembeli
+                 AND ps.status_pesanan <> 'dibatalkan'
+           ) AS buyer_paid,
+           EXISTS (
+               SELECT 1 FROM pesanan ps
+               WHERE ps.id_barter = b.id
+                 AND ps.id_pembeli = pr.id_penjual
+                 AND ps.status_pesanan <> 'dibatalkan'
+           ) AS seller_paid
     FROM barter b
     JOIN produk pr ON pr.id = b.id_produk_diincar
     JOIN produk pr_tawar ON pr_tawar.id = b.id_produk_ditawarkan
@@ -290,75 +234,94 @@ $stmtBarter = $db->prepare("
 ");
 $stmtBarter->execute([$userId, $userId]);
 foreach ($stmtBarter->fetchAll() as $row) {
-    $isSeller  = (int)$row['id_penjual'] === $userId;
-    $status    = (string)$row['status'];
-    $eventTime = (string)($row['updated_at'] ?: $row['created_at']);
+    $isSeller   = (int)$row['id_penjual'] === $userId;
+    $status     = (string)$row['status'];
+    $eventTime  = (string)($row['updated_at'] ?: $row['created_at']);
+    $viewerRole = $isSeller ? 'penjual' : 'pembeli';
+    $detailHref = $isSeller ? 'pengajuan_barter.php' : ('status_barter.php?id=' . (int)$row['id']);
 
-    if ($isSeller && in_array($status, ['pending', 'counter_offer'], true)) {
-        $notifications[] = [
-            'id'             => 'barter-' . (int)$row['id'],
-            'target_id'      => (int)$row['id'],
-            'sort_ts'        => strtotime($eventTime) ?: 0,
-            'is_unread'      => true,
-            'badge_label'    => 'Barter',
-            'badge_variant'  => 'amber',
-            'subtitle'       => 'Pengajuan Barter',
-            'title'          => $row['nama_pembeli'] . ' mengajukan barter untuk ' . $row['nama_produk_diincar'] . '.',
-            'meta_icon'      => 'ph-tag',
-            'meta_prefix'    => '',
-            'meta_highlight' => '',
-            'desc'           => 'Barang ditawarkan: ' . $row['nama_produk_ditawarkan'] . '.',
-            'time'           => formatTanggalNotif($eventTime),
-            'kategori'       => (string)($row['nama_kategori'] ?? ''),
-            'foto'           => (string)($row['foto'] ?? ''),
-            'thumb_icon'     => '',
-            'actions'        => [
-                ['type' => 'post', 'action_type' => 'reject_barter', 'label' => 'Tolak', 'style' => 'outline', 'icon' => ''],
-                ['type' => 'post', 'action_type' => 'accept_barter', 'label' => 'Terima Barter', 'style' => 'yellow', 'icon' => ''],
-            ],
-        ];
+    $activeDana  = $status === 'diterima' ? (int)$row['tambah_dana_deal'] : (int)($row['dana_terakhir'] ?? 0);
+    $activePihak = $status === 'diterima'
+        ? (string)($row['penanggung_dana_deal'] ?? 'tidak_ada')
+        : (string)($row['pihak_terakhir'] ?? 'tidak_ada');
+    $badgeMeta   = formatBadgePenyesuaianBarter($activePihak, $activeDana, $viewerRole);
+
+    $buyerPaid  = !empty($row['buyer_paid']);
+    $sellerPaid = !empty($row['seller_paid']);
+    $mySidePaid = $isSeller ? $sellerPaid : $buyerPaid;
+
+    $isActionNeeded = ($isSeller && $status === 'pending')
+        || (!$isSeller && $status === 'counter_offer')
+        || ($status === 'diterima' && !$mySidePaid);
+
+    $metaIcon      = 'ph-arrows-left-right';
+    $metaPrefix    = 'Penyesuaian:';
+    $metaHighlight = $badgeMeta['label'];
+    $desc          = 'Barang ditawarkan: ' . $row['nama_produk_ditawarkan'] . '.';
+
+    if ($isSeller && $status === 'pending') {
+        $subtitle = 'Menunggu Respon Kamu';
+        $title    = $row['nama_pembeli'] . ' mengajukan barter untuk ' . $row['nama_produk_diincar'] . '.';
+    } elseif (!$isSeller && $status === 'counter_offer') {
+        $subtitle = 'Penawaran Balik Barter';
+        $title    = 'Penjual mengirim tawar balik untuk barter ' . $row['nama_produk_diincar'] . '.';
+    } elseif ($status === 'diterima') {
+        if ($buyerPaid && $sellerPaid) {
+            $subtitle = 'Dual-Checkout Barter Lunas';
+            $title    = 'Kedua pihak telah melunasi pembayaran Rekber untuk ' . $row['nama_produk_diincar'] . '.';
+        } elseif (!$mySidePaid) {
+            $subtitle = 'Segera Selesaikan Checkout Barter';
+            $title    = 'Kesepakatan barter tercapai untuk ' . $row['nama_produk_diincar'] . '. Selesaikan bagian checkoutmu dalam 1 jam.';
+        } else {
+            $subtitle = 'Menunggu Lawan Barter Checkout';
+            $title    = 'Pembayaran Rekbermu sudah diterima. Menunggu lawan barter menyelesaikan checkout.';
+        }
     } else {
         $subtitleMap = [
             'pending'       => 'Menunggu Tinjauan Penjual',
-            'counter_offer' => 'Penawaran Balik Barter',
-            'diterima'      => 'Barter Disetujui',
+            'counter_offer' => 'Menunggu Respons Pembeli',
             'ditolak'       => 'Barter Ditolak',
             'expired'       => 'Barter Kedaluwarsa',
             'gagal'         => 'Barter Ditutup',
         ];
-        $descMap = [
-            'pending'       => 'Pengajuan barter sedang menunggu respons pemilik produk.',
-            'counter_offer' => 'Ada penawaran balik tambah dana untuk pengajuan barter ini.',
-            'diterima'      => 'Pengajuan barter disepakati. Silakan lanjutkan ke tahap berikutnya.',
-            'ditolak'       => 'Pengajuan barter belum disepakati.',
-            'expired'       => 'Batas waktu pengajuan barter telah habis.',
-            'gagal'         => 'Pengajuan barter ditutup otomatis karena stok tidak mencukupi atau produk nonaktif.',
-        ];
-        $isUnreadBuyer = !$isSeller && $status === 'counter_offer';
-        $detailHref    = !$isSeller ? 'barter_buyer.php' : 'dashboard_seller.php';
-
-        $notifications[] = [
-            'id'             => 'barter-' . (int)$row['id'],
-            'target_id'      => (int)$row['id'],
-            'sort_ts'        => strtotime($eventTime) ?: 0,
-            'is_unread'      => $isUnreadBuyer,
-            'badge_label'    => 'Barter',
-            'badge_variant'  => $isUnreadBuyer ? 'amber' : 'neutral',
-            'subtitle'       => $subtitleMap[$status] ?? 'Pembaruan Barter',
-            'title'          => 'Barter ' . $row['nama_produk_diincar'] . '.',
-            'meta_icon'      => '',
-            'meta_prefix'    => '',
-            'meta_highlight' => '',
-            'desc'           => $descMap[$status] ?? 'Status barter diperbarui.',
-            'time'           => formatTanggalNotif($eventTime),
-            'kategori'       => (string)($row['nama_kategori'] ?? ''),
-            'foto'           => (string)($row['foto'] ?? ''),
-            'thumb_icon'     => '',
-            'actions'        => [
-                ['type' => 'link', 'href' => $detailHref, 'label' => 'Lihat Detail', 'style' => 'dark', 'icon' => 'ph-eye'],
-            ],
-        ];
+        if ($status === 'ditolak' && !empty($row['alasan_tolak'])) {
+            $desc = 'Ditolak. Alasan: ' . $row['alasan_tolak'];
+        } elseif ($status === 'expired') {
+            $desc = 'Batas waktu respons 30 menit atau batas Dual-Checkout 1 jam telah berakhir.';
+        } elseif ($status === 'gagal') {
+            $desc = 'Barter ditutup otomatis karena stok tidak mencukupi atau produk dinonaktifkan.';
+        }
+        $subtitle = $subtitleMap[$status] ?? 'Pembaruan Barter';
+        $title    = 'Barter ' . $row['nama_produk_diincar'] . '.';
     }
+
+    $notifications[] = [
+        'id'             => 'barter-' . (int)$row['id'],
+        'target_id'      => (int)$row['id'],
+        'sort_ts'        => strtotime($eventTime) ?: 0,
+        'is_unread'      => $isActionNeeded,
+        'badge_label'    => 'Barter',
+        'badge_variant'  => $isActionNeeded ? 'amber' : 'neutral',
+        'subtitle'       => $subtitle,
+        'title'          => $title,
+        'meta_icon'      => $metaIcon,
+        'meta_prefix'    => $metaPrefix,
+        'meta_highlight' => $metaHighlight,
+        'desc'           => $desc,
+        'time'           => formatTanggalNotif($eventTime),
+        'kategori'       => (string)($row['nama_kategori'] ?? ''),
+        'foto'           => (string)($row['foto'] ?? ''),
+        'thumb_icon'     => '',
+        'actions'        => [
+            [
+                'type'  => 'link',
+                'href'  => $detailHref,
+                'label' => $status === 'diterima' && !$mySidePaid ? 'Lanjut Checkout' : 'Lihat Detail',
+                'style' => $isActionNeeded ? 'yellow' : 'dark',
+                'icon'  => $status === 'diterima' && !$mySidePaid ? 'ph-shopping-bag' : 'ph-eye',
+            ],
+        ],
+    ];
 }
 
 // 3. Notifikasi Transaksi & Pengiriman (Pesanan pembeli maupun pesanan masuk penjual)

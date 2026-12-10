@@ -71,6 +71,8 @@ function renderPaymentProviderLogo(string $providerId): string
  */
 function ensurePesananCheckoutColumns(PDO $db): void
 {
+    ensureBarterSchemaColumns($db);
+
     static $checked = false;
     if ($checked) {
         return;
@@ -310,63 +312,132 @@ function resolveCheckoutContext(PDO $db, int $userId, array $intent): array
             return $result;
         }
 
+        ensureBarterSchemaColumns($db);
+        sinkronkanKadaluarsaBarter($db, $barterId);
+
         $stmt = $db->prepare("
-            SELECT b.id AS barter_id, b.kuantitas_diincar, b.tambah_dana_deal, b.status AS status_barter,
+            SELECT b.id AS barter_id, b.id_pembeli, b.kuantitas_diincar,
+                   b.tambah_dana_deal, b.penanggung_dana_deal, b.stok_ditahan,
+                   b.status AS status_barter,
                    p_inc.id AS produk_id, p_inc.id_penjual, p_inc.nama_produk, p_inc.foto, p_inc.stok, p_inc.status_produk,
                    kt_inc.nama_kategori,
                    u_penj.nama AS nama_penjual,
                    p_taw.id AS produk_tawar_id, p_taw.id_penjual AS pemilik_tawar, p_taw.nama_produk AS nama_produk_tawar,
-                   p_taw.stok AS stok_tawar, p_taw.status_produk AS status_tawar
+                   p_taw.foto AS foto_tawar, p_taw.stok AS stok_tawar, p_taw.status_produk AS status_tawar,
+                   kt_taw.nama_kategori AS kategori_tawar,
+                   u_pemb.nama AS nama_pembeli
             FROM barter b
             JOIN produk p_inc ON p_inc.id = b.id_produk_diincar
             JOIN kategori kt_inc ON kt_inc.id = p_inc.id_kategori
             JOIN pengguna u_penj ON u_penj.id = p_inc.id_penjual
             JOIN produk p_taw ON p_taw.id = b.id_produk_ditawarkan
-            WHERE b.id = ? AND b.id_pembeli = ?
+            JOIN kategori kt_taw ON kt_taw.id = p_taw.id_kategori
+            JOIN pengguna u_pemb ON u_pemb.id = b.id_pembeli
+            WHERE b.id = ? AND (b.id_pembeli = ? OR p_inc.id_penjual = ?)
             LIMIT 1
         ");
-        $stmt->execute([$barterId, $userId]);
+        $stmt->execute([$barterId, $userId, $userId]);
         $row = $stmt->fetch();
 
-        if (!$row || $row['status_barter'] !== 'diterima') {
-            $result['error'] = 'Kesepakatan barter belum disetujui atau tidak ditemukan.';
+        if (!$row) {
+            $result['error'] = 'Kesepakatan barter tidak ditemukan atau kamu bukan partisipan barter ini.';
             return $result;
         }
-        if ((int)$row['id_penjual'] === $userId) {
-            $result['error'] = 'Anda tidak dapat melakukan barter dengan produk milik sendiri (BR-01).';
+        if ($row['status_barter'] === 'expired') {
+            $result['error'] = 'Batas waktu Dual-Checkout 1 jam telah berakhir sehingga sesi barter dibatalkan dan stok dipulihkan.';
             return $result;
         }
-        $qty = max(1, (int)$row['kuantitas_diincar']);
-        if ($row['status_produk'] !== 'tersedia' || (int)$row['stok'] < $qty) {
-            $result['error'] = 'Stok produk yang diincar tidak mencukupi.';
-            return $result;
-        }
-        if ((int)$row['pemilik_tawar'] !== $userId || $row['status_tawar'] !== 'tersedia' || (int)$row['stok_tawar'] < 1) {
-            $result['error'] = 'Produk milik Anda yang ditawarkan untuk barter sudah tidak tersedia.';
+        if ($row['status_barter'] !== 'diterima') {
+            $result['error'] = 'Kesepakatan barter belum disetujui.';
             return $result;
         }
 
-        // Aturan barter: nominal produk Rp0 bila barter murni (tambah_dana_deal = 0), atau nominal tambah dana bila tukar tambah
-        $tambahDana = max(0, (int)$row['tambah_dana_deal']);
-        $result['items'][] = [
-            'keranjang_id'  => 0,
-            'produk_id'     => (int)$row['produk_id'],
-            'id_penjual'    => (int)$row['id_penjual'],
-            'nama_penjual'  => (string)$row['nama_penjual'],
-            'nama_produk'   => (string)$row['nama_produk'],
-            'nama_kategori' => (string)$row['nama_kategori'],
-            'foto'          => (string)($row['foto'] ?? ''),
-            'qty'           => $qty,
-            'harga'         => $tambahDana,
-            'subtotal'      => $tambahDana,
-            'stok'          => (int)$row['stok'],
-        ];
+        $buyerId  = (int)$row['id_pembeli'];
+        $sellerId = (int)$row['id_penjual'];
+        if ($buyerId === $sellerId) {
+            $result['error'] = 'Transaksi barter dengan produk milik sendiri tidak diizinkan (BR-01).';
+            return $result;
+        }
+
+        $isBuyerSide = ($userId === $buyerId);
+        $barterRole  = $isBuyerSide ? 'pembeli' : 'penjual';
+        $stokDitahan = (int)($row['stok_ditahan'] ?? 0) === 1;
+
+        $chkStatus = ambilStatusCheckoutBarter($db, $barterId, $buyerId, $sellerId);
+        if (($isBuyerSide && $chkStatus['buyer_paid']) || (!$isBuyerSide && $chkStatus['seller_paid'])) {
+            $result['error'] = 'Kamu sudah menyelesaikan pembayaran Dual-Checkout untuk sesi barter ini.';
+            return $result;
+        }
+
+        $qtyIncar = max(1, (int)$row['kuantitas_diincar']);
+        if (!$stokDitahan) {
+            if ($row['status_produk'] !== 'tersedia' || (int)$row['stok'] < $qtyIncar) {
+                $result['error'] = 'Stok produk yang diincar tidak mencukupi.';
+                return $result;
+            }
+            if ((int)$row['pemilik_tawar'] !== $buyerId || $row['status_tawar'] !== 'tersedia' || (int)$row['stok_tawar'] < 1) {
+                $result['error'] = 'Barang tukaran dari katalog pembeli sudah tidak tersedia.';
+                return $result;
+            }
+        }
+
+        $tambahDanaDeal = max(0, (int)$row['tambah_dana_deal']);
+        $penanggungDeal = (string)($row['penanggung_dana_deal'] ?? ($tambahDanaDeal > 0 ? 'pembeli' : 'tidak_ada'));
+        if ($tambahDanaDeal <= 0) {
+            $penanggungDeal = 'tidak_ada';
+        }
+
+        if ($isBuyerSide) {
+            $myCashDue = $penanggungDeal === 'pembeli' ? $tambahDanaDeal : 0;
+            $result['items'][] = [
+                'keranjang_id'  => 0,
+                'produk_id'     => (int)$row['produk_id'],
+                'id_penjual'    => $sellerId,
+                'nama_penjual'  => (string)$row['nama_penjual'],
+                'nama_produk'   => (string)$row['nama_produk'],
+                'nama_kategori' => (string)$row['nama_kategori'],
+                'foto'          => (string)($row['foto'] ?? ''),
+                'qty'           => $qtyIncar,
+                'harga'         => $myCashDue,
+                'subtotal'      => $myCashDue,
+                'stok'          => (int)$row['stok'],
+            ];
+            $namaBarangDiserahkan = (string)$row['nama_produk_tawar'];
+            $idBarangDiserahkan   = (int)$row['produk_tawar_id'];
+            $partnerPaid          = $chkStatus['seller_paid'];
+        } else {
+            $myCashDue = $penanggungDeal === 'penjual' ? $tambahDanaDeal : 0;
+            $result['items'][] = [
+                'keranjang_id'  => 0,
+                'produk_id'     => (int)$row['produk_tawar_id'],
+                'id_penjual'    => $buyerId,
+                'nama_penjual'  => (string)$row['nama_pembeli'],
+                'nama_produk'   => (string)$row['nama_produk_tawar'],
+                'nama_kategori' => (string)$row['kategori_tawar'],
+                'foto'          => (string)($row['foto_tawar'] ?? ''),
+                'qty'           => 1,
+                'harga'         => $myCashDue,
+                'subtotal'      => $myCashDue,
+                'stok'          => (int)$row['stok_tawar'],
+            ];
+            $namaBarangDiserahkan = (string)$row['nama_produk'];
+            $idBarangDiserahkan   = (int)$row['produk_id'];
+            $partnerPaid          = $chkStatus['buyer_paid'];
+        }
+
+        $badgeMeta = formatBadgePenyesuaianBarter($penanggungDeal, $tambahDanaDeal, $barterRole);
         $result['tipe_transaksi'] = 'hasil_barter';
         $result['barter_id'] = (int)$row['barter_id'];
         $result['barter_meta'] = [
-            'produk_tawar_id'   => (int)$row['produk_tawar_id'],
-            'nama_produk_tawar' => (string)$row['nama_produk_tawar'],
-            'tambah_dana_deal'  => $tambahDana,
+            'role'                 => $barterRole,
+            'stok_ditahan'         => $stokDitahan,
+            'produk_tawar_id'      => $idBarangDiserahkan,
+            'nama_produk_tawar'    => $namaBarangDiserahkan,
+            'penanggung_dana_deal' => $penanggungDeal,
+            'tambah_dana_deal'     => $tambahDanaDeal,
+            'my_cash_due'          => $myCashDue,
+            'badge_label'          => $badgeMeta['label'],
+            'partner_paid'         => $partnerPaid,
         ];
     } else {
         $result['error'] = 'Silakan pilih produk melalui keranjang atau tombol Beli Sekarang sebelum menuju checkout.';
@@ -481,9 +552,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'init_checkout') {
         $source = trim((string)($_POST['source'] ?? ''));
-        $fallbackRedirect = $source === 'buy_now' && ctype_digit((string)($_POST['produk_id'] ?? ''))
-            ? 'detail_produk.php?id=' . (int)$_POST['produk_id']
-            : 'cart.php';
+        if ($source === 'buy_now' && ctype_digit((string)($_POST['produk_id'] ?? ''))) {
+            $fallbackRedirect = 'detail_produk.php?id=' . (int)$_POST['produk_id'];
+        } elseif ($source === 'barter' && ctype_digit((string)($_POST['barter_id'] ?? ''))) {
+            $bIdCheck = (int)$_POST['barter_id'];
+            $stmtRoleChk = $db->prepare("SELECT id_pembeli FROM barter WHERE id = ? LIMIT 1");
+            $stmtRoleChk->execute([$bIdCheck]);
+            $bBuyerId = (int)$stmtRoleChk->fetchColumn();
+            $fallbackRedirect = ($bBuyerId === $userId) ? ('status_barter.php?id=' . $bIdCheck) : 'pengajuan_barter.php';
+        } else {
+            $fallbackRedirect = 'cart.php';
+        }
 
         if (!hash_equals($csrfCheckout, $postedToken)) {
             $_SESSION['checkout_flash'] = [
@@ -629,6 +708,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $lockedProducts[(int)$lr['id']] = $lr;
             }
 
+            $isHeldBarterOrder = ($ctx['tipe_transaksi'] === 'hasil_barter')
+                && ((int)$ctx['barter_id'] > 0)
+                && !empty($ctx['barter_meta']['stok_ditahan']);
+
+            if ($ctx['tipe_transaksi'] === 'hasil_barter' && (int)$ctx['barter_id'] > 0) {
+                $stmtLockBarter = $db->prepare("
+                    SELECT b.id, b.status, b.stok_ditahan,
+                           TIMESTAMPDIFF(SECOND, NOW(), b.batas_waktu) AS sisa_detik,
+                           EXISTS (
+                               SELECT 1 FROM pesanan ps
+                               WHERE ps.id_barter = b.id
+                                 AND ps.id_pembeli = ?
+                                 AND ps.status_pesanan <> 'dibatalkan'
+                           ) AS my_side_exists
+                    FROM barter b
+                    WHERE b.id = ?
+                    FOR UPDATE
+                ");
+                $stmtLockBarter->execute([$userId, (int)$ctx['barter_id']]);
+                $lockedBarter = $stmtLockBarter->fetch();
+
+                if (!$lockedBarter || (string)$lockedBarter['status'] !== 'diterima') {
+                    throw new RuntimeException('Sesi kesepakatan barter sudah tidak aktif atau telah kedaluwarsa.');
+                }
+                if ((int)$lockedBarter['sisa_detik'] <= 0) {
+                    throw new RuntimeException('Batas waktu Dual-Checkout 1 jam untuk barter ini telah berakhir.');
+                }
+                if (!empty($lockedBarter['my_side_exists'])) {
+                    throw new RuntimeException('Kamu sudah menyelesaikan pembayaran Dual-Checkout pada barter ini.');
+                }
+                $isHeldBarterOrder = (int)$lockedBarter['stok_ditahan'] === 1;
+            }
+
             // Re-validasi BR-01 & ketersediaan stok di dalam lock
             foreach ($ctx['items'] as $it) {
                 $pid = (int)$it['produk_id'];
@@ -639,28 +751,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ((int)$lp['id_penjual'] === $userId) {
                     throw new RuntimeException('Anda tidak dapat membeli produk milik sendiri (BR-01).');
                 }
-                if ($lp['status_produk'] !== 'tersedia' || (int)$lp['stok'] < (int)$it['qty']) {
+                if (!$isHeldBarterOrder && ($lp['status_produk'] !== 'tersedia' || (int)$lp['stok'] < (int)$it['qty'])) {
                     throw new RuntimeException('Stok "' . $lp['nama_produk'] . '" tidak mencukupi atau baru saja habis.');
                 }
             }
 
-            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !empty($ctx['barter_meta']['produk_tawar_id'])) {
+            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !$isHeldBarterOrder && !empty($ctx['barter_meta']['produk_tawar_id'])) {
                 $tawarId = (int)$ctx['barter_meta']['produk_tawar_id'];
                 if (!isset($lockedProducts[$tawarId])) {
-                    throw new RuntimeException('Produk barter milik Anda tidak ditemukan.');
+                    throw new RuntimeException('Produk barter yang diserahkan tidak ditemukan.');
                 }
                 $lt = $lockedProducts[$tawarId];
-                if ((int)$lt['id_penjual'] !== $userId || $lt['status_produk'] !== 'tersedia' || (int)$lt['stok'] < 1) {
-                    throw new RuntimeException('Produk barter milik Anda sudah tidak tersedia.');
+                if ($lt['status_produk'] !== 'tersedia' || (int)$lt['stok'] < 1) {
+                    throw new RuntimeException('Produk barter yang diserahkan sudah tidak tersedia.');
                 }
             }
 
             $stmtInsertPesanan = $db->prepare("
                 INSERT INTO pesanan (
-                    id_pembeli, tipe_transaksi, kurir, biaya_pengiriman,
+                    id_pembeli, id_barter, tipe_transaksi, kurir, biaya_pengiriman,
                     biaya_layanan, biaya_proteksi, total_harga,
                     metode_bayar, provider_bayar, alamat_kirim, catatan_penjual, status_pesanan
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dibayar')
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dibayar')
             ");
             $stmtInsertDetail = $db->prepare("
                 INSERT INTO detail_pesanan (id_pesanan, id_produk, kuantitas, harga_satuan)
@@ -707,6 +819,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $stmtInsertPesanan->execute([
                     $userId,
+                    $ctx['tipe_transaksi'] === 'hasil_barter' && (int)$ctx['barter_id'] > 0 ? (int)$ctx['barter_id'] : null,
                     $ctx['tipe_transaksi'],
                     $selectedShip['nama'],
                     $groupOngkir,
@@ -732,16 +845,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         (int)$item['harga'],
                     ]);
 
-                    // BR-02: Pengurangan stok atomik
-                    $stmtUpdateStok->execute([$qty, $qty, $pid]);
-                    $newStok = max(0, (int)$lockedProducts[$pid]['stok'] - $qty);
-                    $lockedProducts[$pid]['stok'] = $newStok;
-                    $stockChanges[$pid] = $newStok;
+                    // BR-02: Pengurangan stok atomik (dilewati bila stok barter sudah ditahan saat deal)
+                    if (!$isHeldBarterOrder) {
+                        $stmtUpdateStok->execute([$qty, $qty, $pid]);
+                        $newStok = max(0, (int)$lockedProducts[$pid]['stok'] - $qty);
+                        $lockedProducts[$pid]['stok'] = $newStok;
+                        $stockChanges[$pid] = $newStok;
+                    }
                 }
             }
 
-            // BR-02 Khusus Barter: kurangi juga stok produk yang ditawarkan pembeli
-            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !empty($ctx['barter_meta']['produk_tawar_id'])) {
+            // BR-02 Khusus Barter legacy (hanya jika stok belum ditahan saat deal)
+            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !$isHeldBarterOrder && !empty($ctx['barter_meta']['produk_tawar_id'])) {
                 $tawarId = (int)$ctx['barter_meta']['produk_tawar_id'];
                 $stmtUpdateStok->execute([1, 1, $tawarId]);
                 $newStokTawar = max(0, (int)$lockedProducts[$tawarId]['stok'] - 1);
@@ -1245,13 +1360,18 @@ if ($hasBuyerAddress) {
                     </div>
 
                     <?php if ($tipeTransaksi === 'hasil_barter' && $barterMeta): ?>
-                        <div class="mt-3 bg-sky-50 border border-sky-200/80 px-3 py-2.5 text-[11px] text-sky-900">
+                        <div class="mt-3 bg-[#FFFDF5] border border-amber-200 px-3 py-2.5 text-[11px] text-amber-950 space-y-1">
                             <p class="font-bold flex items-center gap-1.5">
                                 <i class="ph-bold ph-arrows-left-right text-xs" aria-hidden="true"></i>
-                                <span>Kesepakatan Barter</span>
+                                <span>Dual-Checkout Barter (<?= htmlspecialchars((string)($barterMeta['badge_label'] ?? 'Barter'), ENT_QUOTES, 'UTF-8') ?>)</span>
                             </p>
-                            <p class="mt-1 leading-relaxed">
-                                Barang ditukarkan: <strong class="font-semibold"><?= htmlspecialchars($barterMeta['nama_produk_tawar'], ENT_QUOTES, 'UTF-8') ?></strong>
+                            <p class="leading-relaxed">
+                                Barang yang kamu serahkan: <strong class="font-semibold"><?= htmlspecialchars((string)$barterMeta['nama_produk_tawar'], ENT_QUOTES, 'UTF-8') ?></strong>
+                            </p>
+                            <p class="text-[10.5px] text-gray-600 leading-relaxed">
+                                <?= !empty($barterMeta['partner_paid'])
+                                    ? 'Lawan barter sudah melunasi bagiannya. Pengiriman otomatis berjalan setelah pembayaran ini.'
+                                    : 'Pengiriman kedua paket otomatis dimulai setelah kamu dan lawan barter sama-sama menyelesaikan pembayaran Rekber.' ?>
                             </p>
                         </div>
                     <?php elseif ($tipeTransaksi === 'hasil_nego'): ?>

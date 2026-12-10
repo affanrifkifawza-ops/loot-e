@@ -9,6 +9,8 @@ if (!isLoggedIn()) {
 }
 
 $db = getDbConnection();
+ensureBarterSchemaColumns($db);
+sinkronkanKadaluarsaBarter($db);
 $userId = (int)$_SESSION['user_id'];
 
 // Sinkronkan data pengguna terbaru dari database
@@ -142,148 +144,39 @@ if (
             FROM barter b
             JOIN produk p_inc ON p_inc.id = b.id_produk_diincar
             JOIN produk p_taw ON p_taw.id = b.id_produk_ditawarkan
-            WHERE b.id = ? AND b.id_pembeli = ?
+            WHERE b.id = ? AND (b.id_pembeli = ? OR p_inc.id_penjual = ?)
             FOR UPDATE
         ");
-        $stmtLock->execute([$reqBarterId, $userId]);
+        $stmtLock->execute([$reqBarterId, $userId, $userId]);
         $targetBarter = $stmtLock->fetch();
 
         if (!$targetBarter) {
             $db->rollBack();
-            $_SESSION['barter_flash'] = ['message' => 'Data barter tidak ditemukan.'];
+            $_SESSION['barter_flash'] = ['message' => 'Data barter tidak ditemukan atau tidak memiliki akses.'];
             header('Location: barter_buyer.php');
             exit;
         }
 
-        $curStatus = (string)$targetBarter['status'];
-        $qtyIncar  = max(1, (int)$targetBarter['kuantitas_diincar']);
+        $isBuyerActor  = ((int)$targetBarter['id_pembeli'] === $userId);
+        $isSellerActor = ((int)$targetBarter['penjual_diincar'] === $userId);
+        $curStatus     = (string)$targetBarter['status'];
+        $qtyIncar      = max(1, (int)$targetBarter['kuantitas_diincar']);
 
         // Cek batas waktu kedaluwarsa sebelum memproses aksi aktif
         if (in_array($curStatus, ['pending', 'counter_offer'], true) && (int)$targetBarter['sisa_batas_detik'] <= 0) {
-            $stmtExp = $db->prepare("UPDATE barter SET status = 'expired' WHERE id = ? AND id_pembeli = ?");
-            $stmtExp->execute([$reqBarterId, $userId]);
+            $stmtExp = $db->prepare("UPDATE barter SET status = 'expired' WHERE id = ?");
+            $stmtExp->execute([$reqBarterId]);
             $db->commit();
             $_SESSION['barter_flash'] = ['message' => 'Batas waktu sesi barter ini telah berakhir.'];
             header('Location: ' . $redirectSelf);
             exit;
         }
 
-        if ($action === 'ajukan_barter_baru') {
-            if ($curStatus !== 'counter_offer') {
-                throw new RuntimeException('Barter baru hanya dapat diajukan saat ada penawaran balik dari penjual.');
-            }
-            // BR-01: Anti Self-Transaction
-            if ((int)$targetBarter['penjual_diincar'] === $userId) {
-                throw new RuntimeException('Kamu tidak dapat mengajukan barter pada produk milik sendiri (BR-01).');
-            }
-            if ((int)$targetBarter['bisa_barter_diincar'] !== 1 || (string)$targetBarter['status_diincar'] !== 'tersedia' || (int)$targetBarter['stok_diincar'] < $qtyIncar) {
-                throw new RuntimeException('Produk yang diincar sudah tidak tersedia atau stok tidak mencukupi.');
-            }
-
-            $newOfferedId = isset($_POST['id_produk_ditawarkan']) && is_numeric($_POST['id_produk_ditawarkan'])
-                ? (int)$_POST['id_produk_ditawarkan']
-                : (int)$targetBarter['id_produk_ditawarkan'];
-
-            $rawTambahan = preg_replace('/[^\d]/', '', (string)($_POST['tambah_dana'] ?? '0'));
-            $tambahDana  = $rawTambahan !== '' ? (int)$rawTambahan : 0;
-
-            if ($tambahDana < 0 || $tambahDana > 2000000000) {
-                throw new RuntimeException('Nominal tambahan uang tidak valid.');
-            }
-
-            // Kunci & validasi produk milik pembeli yang dipilih
-            $stmtOffer = $db->prepare("
-                SELECT id, id_penjual, stok, status_produk
-                FROM produk
-                WHERE id = ?
-                FOR UPDATE
-            ");
-            $stmtOffer->execute([$newOfferedId]);
-            $offerRow = $stmtOffer->fetch();
-
-            if (!$offerRow || (int)$offerRow['id_penjual'] !== $userId) {
-                throw new RuntimeException('Barang yang kamu pilih tidak ditemukan di Katalog Saya.');
-            }
-            if ((int)$offerRow['id'] === (int)$targetBarter['id_produk_diincar']) {
-                throw new RuntimeException('Barang yang ditawarkan tidak boleh sama dengan produk yang diincar.');
-            }
-            if ((string)$offerRow['status_produk'] !== 'tersedia' || (int)$offerRow['stok'] <= 0) {
-                throw new RuntimeException('Barang yang kamu pilih sedang tidak tersedia atau stok habis.');
-            }
-
-            $stmtUpd = $db->prepare("
-                UPDATE barter
-                SET id_produk_ditawarkan = ?,
-                    status = 'pending',
-                    batas_waktu = DATE_ADD(NOW(), INTERVAL 30 MINUTE)
-                WHERE id = ? AND id_pembeli = ?
-            ");
-            $stmtUpd->execute([$newOfferedId, $reqBarterId, $userId]);
-
-            $stmtInsRw = $db->prepare("
-                INSERT INTO riwayat_barter (id_barter, pengirim_tawaran, tambah_dana)
-                VALUES (?, 'pembeli', ?)
-            ");
-            $stmtInsRw->execute([$reqBarterId, $tambahDana]);
-
-            $db->commit();
-            $_SESSION['barter_flash'] = ['message' => 'Penawaran barter baru berhasil dikirim ke penjual.'];
-            header('Location: ' . $redirectSelf);
-            exit;
-        }
-
         if ($action === 'terima_barter') {
-            if ($curStatus !== 'counter_offer') {
-                throw new RuntimeException('Penawaran barter hanya dapat diterima saat status Penawaran Balik.');
-            }
-            // BR-01: Anti Self-Transaction
-            if ((int)$targetBarter['penjual_diincar'] === $userId) {
-                throw new RuntimeException('Anda tidak dapat melakukan barter dengan produk milik sendiri (BR-01).');
-            }
-            if ((string)$targetBarter['status_diincar'] !== 'tersedia' || (int)$targetBarter['stok_diincar'] < $qtyIncar) {
-                throw new RuntimeException('Stok produk yang diincar tidak mencukupi untuk melanjutkan barter.');
-            }
-            if ((int)$targetBarter['pemilik_tawar'] !== $userId || (string)$targetBarter['status_tawar'] !== 'tersedia' || (int)$targetBarter['stok_tawar'] < 1) {
-                throw new RuntimeException('Produk milik Anda yang ditawarkan untuk barter sudah tidak tersedia.');
-            }
+            $db->rollBack();
+            $actorRole = $isSellerActor ? 'penjual' : 'pembeli';
+            terimaKesepakatanBarterAtomik($db, $reqBarterId, $userId, $actorRole);
 
-            // Ambil nominal tambahan uang terakhir dari penjual
-            $stmtLastSeller = $db->prepare("
-                SELECT tambah_dana
-                FROM riwayat_barter
-                WHERE id_barter = ? AND pengirim_tawaran = 'penjual'
-                ORDER BY waktu DESC, id DESC
-                LIMIT 1
-            ");
-            $stmtLastSeller->execute([$reqBarterId]);
-            $sellerDanaCol = $stmtLastSeller->fetchColumn();
-
-            if ($sellerDanaCol === false) {
-                $stmtAny = $db->prepare("
-                    SELECT tambah_dana
-                    FROM riwayat_barter
-                    WHERE id_barter = ?
-                    ORDER BY waktu DESC, id DESC
-                    LIMIT 1
-                ");
-                $stmtAny->execute([$reqBarterId]);
-                $sellerDanaCol = $stmtAny->fetchColumn();
-            }
-
-            $tambahDanaDeal = $sellerDanaCol !== false
-                ? max(0, (int)$sellerDanaCol)
-                : max(0, (int)$targetBarter['tambah_dana_deal']);
-
-            $stmtAccept = $db->prepare("
-                UPDATE barter
-                SET status = 'diterima', tambah_dana_deal = ?
-                WHERE id = ? AND id_pembeli = ?
-            ");
-            $stmtAccept->execute([$tambahDanaDeal, $reqBarterId, $userId]);
-
-            $db->commit();
-
-            // Arahkan langsung ke checkout.php menggunakan kontrak source = 'barter'
             $_SESSION['checkout_intent'] = [
                 'source'     => 'barter',
                 'barter_id'  => $reqBarterId,
@@ -293,7 +186,139 @@ if (
             exit;
         }
 
+        if ($action === 'ajukan_barter_baru') {
+            $expectedStatus = $isSellerActor ? 'pending' : 'counter_offer';
+            if ($curStatus !== $expectedStatus) {
+                throw new RuntimeException(
+                    $isSellerActor
+                        ? 'Tawar balik hanya dapat dikirim saat giliran kamu merespons pengajuan pembeli.'
+                        : 'Penawaran balik baru hanya dapat diajukan saat giliran kamu merespons penawaran penjual.'
+                );
+            }
+            if ((int)$targetBarter['bisa_barter_diincar'] !== 1 || (string)$targetBarter['status_diincar'] !== 'tersedia' || (int)$targetBarter['stok_diincar'] < $qtyIncar) {
+                throw new RuntimeException('Produk yang diincar sudah tidak tersedia atau stok tidak mencukupi.');
+            }
+
+            $currentOfferedId = (int)$targetBarter['id_produk_ditawarkan'];
+            $newOfferedId = $currentOfferedId;
+            if ($isBuyerActor && isset($_POST['id_produk_ditawarkan']) && is_numeric($_POST['id_produk_ditawarkan'])) {
+                $newOfferedId = (int)$_POST['id_produk_ditawarkan'];
+            }
+
+            $penanggungPost = (string)($_POST['penanggung_dana'] ?? 'tidak_ada');
+            $rawTambahan    = preg_replace('/[^\d]/', '', (string)($_POST['tambah_dana'] ?? '0'));
+            $nominalInput   = $rawTambahan !== '' ? (int)$rawTambahan : 0;
+            $tambahDana     = $penanggungPost === 'tidak_ada' ? 0 : $nominalInput;
+            $catatanCounter = trim((string)($_POST['catatan_counter'] ?? ''));
+            if (mb_strlen($catatanCounter) > 300) {
+                throw new RuntimeException('Catatan penawaran maksimal 300 karakter.');
+            }
+
+            $validDana = validasiInputPenyesuaianBarter($penanggungPost, $tambahDana);
+            if (!$validDana['ok']) {
+                throw new RuntimeException((string)$validDana['message']);
+            }
+            $cleanPenanggung = (string)$validDana['penanggung_dana'];
+            $cleanDana       = (int)$validDana['tambah_dana'];
+            $newNetCash      = (int)$validDana['net_cash'];
+
+            if ($isBuyerActor) {
+                // BR-01: Anti Self-Transaction
+                if ((int)$targetBarter['penjual_diincar'] === $userId) {
+                    throw new RuntimeException('Kamu tidak dapat mengajukan barter pada produk milik sendiri (BR-01).');
+                }
+                // Kunci & validasi produk milik pembeli yang dipilih
+                $stmtOffer = $db->prepare("
+                    SELECT id, id_penjual, stok, status_produk
+                    FROM produk
+                    WHERE id = ?
+                    FOR UPDATE
+                ");
+                $stmtOffer->execute([$newOfferedId]);
+                $offerRow = $stmtOffer->fetch();
+
+                if (!$offerRow || (int)$offerRow['id_penjual'] !== $userId) {
+                    throw new RuntimeException('Barang yang kamu pilih tidak ditemukan di Katalog Saya.');
+                }
+                if ((int)$offerRow['id'] === (int)$targetBarter['id_produk_diincar']) {
+                    throw new RuntimeException('Barang yang ditawarkan tidak boleh sama dengan produk yang diincar.');
+                }
+                if ((string)$offerRow['status_produk'] !== 'tersedia' || (int)$offerRow['stok'] <= 0) {
+                    throw new RuntimeException('Barang yang kamu pilih sedang tidak tersedia atau stok habis.');
+                }
+            } else {
+                if ((string)$targetBarter['status_tawar'] !== 'tersedia' || (int)$targetBarter['stok_tawar'] <= 0) {
+                    throw new RuntimeException('Barang yang ditawarkan pembeli sedang tidak tersedia atau stok habis.');
+                }
+            }
+
+            // Validasi koridor mengerucut NetCash (reset otomatis bila pembeli mengganti barang tukaran)
+            $isSameProduct = ($newOfferedId === $currentOfferedId);
+            $stmtRwLock = $db->prepare("
+                SELECT id, id_produk_ditawarkan, pengirim_tawaran, penanggung_dana, tambah_dana, catatan, waktu
+                FROM riwayat_barter
+                WHERE id_barter = ?
+                ORDER BY waktu DESC, id DESC
+            ");
+            $stmtRwLock->execute([$reqBarterId]);
+            $rwDesc = $stmtRwLock->fetchAll();
+
+            $epoch = ekstrakEpochRiwayatBarter($rwDesc, $currentOfferedId);
+            $lastBuyerNet  = $epoch['last_buyer'] ? (int)$epoch['last_buyer']['net_cash'] : null;
+            $lastSellerNet = $epoch['last_seller'] ? (int)$epoch['last_seller']['net_cash'] : null;
+
+            $actorRole = $isSellerActor ? 'penjual' : 'pembeli';
+            $rules = hitungAturanCounterBarter($lastBuyerNet, $lastSellerNet, $actorRole, $isSameProduct);
+            if (!$rules['can_counter']) {
+                throw new RuntimeException(
+                    $isSellerActor
+                        ? 'Selisih penawaran sudah bertemu pada kelipatan Rp 1.000. Silakan terima atau tolak penawaran pembeli.'
+                        : 'Selisih penawaran sudah bertemu pada kelipatan Rp 1.000. Silakan terima penawaran penjual, tolak, atau ganti barang tukaran.'
+                );
+            }
+            if ($newNetCash < (int)$rules['min_net_allowed'] || $newNetCash > (int)$rules['max_net_allowed']) {
+                throw new RuntimeException(
+                    'Pada barang tukaran yang sama, tawaran baru harus berada di antara "' . $rules['min_label'] . '" hingga "' . $rules['max_label'] . '".'
+                );
+            }
+
+            $nextStatus = $isSellerActor ? 'counter_offer' : 'pending';
+            $stmtUpd = $db->prepare("
+                UPDATE barter
+                SET id_produk_ditawarkan = ?,
+                    status = ?,
+                    batas_waktu = DATE_ADD(NOW(), INTERVAL 30 MINUTE)
+                WHERE id = ?
+            ");
+            $stmtUpd->execute([$newOfferedId, $nextStatus, $reqBarterId]);
+
+            $stmtInsRw = $db->prepare("
+                INSERT INTO riwayat_barter (id_barter, id_produk_ditawarkan, pengirim_tawaran, penanggung_dana, tambah_dana, catatan)
+                VALUES (?, ?, ?, ?, ?, ?)
+            ");
+            $stmtInsRw->execute([
+                $reqBarterId,
+                $newOfferedId,
+                $actorRole,
+                $cleanPenanggung,
+                $cleanDana,
+                $catatanCounter !== '' ? $catatanCounter : null,
+            ]);
+
+            $db->commit();
+            $_SESSION['barter_flash'] = [
+                'message' => $isSellerActor
+                    ? 'Penawaran balik barter berhasil dikirim ke pembeli.'
+                    : 'Penawaran barter balasan berhasil dikirim ke penjual.',
+            ];
+            header('Location: ' . $redirectSelf);
+            exit;
+        }
+
         if ($action === 'batalkan_penawaran') {
+            if (!$isBuyerActor) {
+                throw new RuntimeException('Hanya pembeli yang dapat membatalkan pengajuan barter awal.');
+            }
             if ($curStatus !== 'pending') {
                 throw new RuntimeException('Penawaran barter tidak dapat dibatalkan karena penjual sudah merespons atau sesi sudah berakhir.');
             }
@@ -312,16 +337,27 @@ if (
         }
 
         if ($action === 'tolak_penawaran') {
-            if ($curStatus !== 'counter_offer') {
-                throw new RuntimeException('Penawaran barter hanya dapat ditolak saat ada penawaran balik dari penjual.');
+            $expectedStatus = $isSellerActor ? 'pending' : 'counter_offer';
+            if ($curStatus !== $expectedStatus) {
+                throw new RuntimeException(
+                    $isSellerActor
+                        ? 'Pengajuan barter hanya dapat ditolak saat menunggu keputusan kamu.'
+                        : 'Penawaran barter hanya dapat ditolak saat ada penawaran balik dari penjual.'
+                );
             }
+
+            $alasanRaw = trim((string)($_POST['alasan_tolak'] ?? ''));
+            $alasanDb  = $alasanRaw !== '' ? mb_substr($alasanRaw, 0, 255) : null;
+            $ditolakOleh = $isSellerActor ? 'penjual' : 'pembeli';
 
             $stmtReject = $db->prepare("
                 UPDATE barter
-                SET status = 'ditolak'
-                WHERE id = ? AND id_pembeli = ?
+                SET status = 'ditolak',
+                    ditolak_oleh = ?,
+                    alasan_tolak = ?
+                WHERE id = ?
             ");
-            $stmtReject->execute([$reqBarterId, $userId]);
+            $stmtReject->execute([$ditolakOleh, $alasanDb, $reqBarterId]);
 
             $db->commit();
             $_SESSION['barter_flash'] = ['message' => 'Penawaran barter telah ditolak.'];
@@ -381,6 +417,7 @@ $sqlBarterSelect = "
            k_taw.nama_kategori AS taw_kategori,
            u_pemb.nama AS pembeli_nama,
            u_pemb.alamat AS pembeli_alamat,
+           u_pemb.is_verified AS pembeli_verified,
            (
                SELECT pf.path_foto
                FROM produk_foto pf
@@ -409,12 +446,12 @@ $sellerStats = [
 
 try {
     if ($barterIdParam !== null) {
-        $stmtBarter = $db->prepare($sqlBarterSelect . " WHERE b.id = ? AND (b.id_pembeli = ? OR ? = 'admin') LIMIT 1");
-        $stmtBarter->execute([$barterIdParam, $userId, $currentUser['peran']]);
+        $stmtBarter = $db->prepare($sqlBarterSelect . " WHERE b.id = ? AND (b.id_pembeli = ? OR p_inc.id_penjual = ? OR ? = 'admin') LIMIT 1");
+        $stmtBarter->execute([$barterIdParam, $userId, $userId, $currentUser['peran']]);
         $barterRow = $stmtBarter->fetch() ?: null;
     } else {
-        $stmtBarter = $db->prepare($sqlBarterSelect . " WHERE b.id_pembeli = ? ORDER BY b.updated_at DESC, b.id DESC LIMIT 1");
-        $stmtBarter->execute([$userId]);
+        $stmtBarter = $db->prepare($sqlBarterSelect . " WHERE b.id_pembeli = ? OR p_inc.id_penjual = ? ORDER BY b.updated_at DESC, b.id DESC LIMIT 1");
+        $stmtBarter->execute([$userId, $userId]);
         $barterRow = $stmtBarter->fetch() ?: null;
     }
 
@@ -423,19 +460,24 @@ try {
         exit;
     }
 
-    // Auto-expire jika status masih aktif namun batas_waktu sudah terlewati
-    if (in_array((string)$barterRow['status'], ['pending', 'counter_offer'], true) && (int)$barterRow['sisa_batas_detik'] <= 0) {
-        $stmtAutoExp = $db->prepare("UPDATE barter SET status = 'expired' WHERE id = ?");
-        $stmtAutoExp->execute([(int)$barterRow['id']]);
-        $barterRow['status'] = 'expired';
+    // Sinkronkan kedaluwarsa sesi (termasuk timeout Dual-Checkout 1 jam) sebelum merender
+    sinkronkanKadaluarsaBarter($db, (int)$barterRow['id']);
+    if ($barterIdParam !== null) {
+        $stmtBarter->execute([$barterIdParam, $userId, $userId, $currentUser['peran']]);
+    } else {
+        $stmtBarter->execute([$userId, $userId]);
     }
+    $barterRow = $stmtBarter->fetch() ?: $barterRow;
 
-    // Muat riwayat barter dari DB
+    // Muat riwayat barter dari DB lengkap dengan snapshot produk per putaran
     $stmtRiwayat = $db->prepare("
-        SELECT id, pengirim_tawaran, tambah_dana, waktu
-        FROM riwayat_barter
-        WHERE id_barter = ?
-        ORDER BY waktu DESC, id DESC
+        SELECT rb.id, rb.id_produk_ditawarkan, rb.pengirim_tawaran, rb.penanggung_dana, rb.tambah_dana, rb.catatan, rb.waktu,
+               pr_rw.nama_produk AS nama_produk_putaran,
+               pr_rw.harga AS harga_produk_putaran
+        FROM riwayat_barter rb
+        LEFT JOIN produk pr_rw ON pr_rw.id = rb.id_produk_ditawarkan
+        WHERE rb.id_barter = ?
+        ORDER BY rb.waktu DESC, rb.id DESC
     ");
     $stmtRiwayat->execute([(int)$barterRow['id']]);
     $riwayatRows = $stmtRiwayat->fetchAll();
@@ -466,18 +508,20 @@ try {
     $stmtSeller->execute([$idPenjual, $idPenjual, $idPenjual, $idPenjual]);
     $sellerStats = $stmtSeller->fetch() ?: $sellerStats;
 
-    // Muat Katalog Saya untuk modal Ajukan Barter Baru
-    $stmtKatalog = $db->prepare("
-        SELECT id, nama_produk, harga
-        FROM produk
-        WHERE id_penjual = ?
-          AND status_produk = 'tersedia'
-          AND stok > 0
-          AND id <> ?
-        ORDER BY created_at DESC, id DESC
-    ");
-    $stmtKatalog->execute([$userId, (int)$barterRow['inc_id']]);
-    $katalogSaya = $stmtKatalog->fetchAll();
+    // Muat Katalog Saya hanya untuk sisi pembeli (untuk ganti barang tukaran pada modal Tawar Balik)
+    if ((int)$barterRow['inc_id_penjual'] !== $userId) {
+        $stmtKatalog = $db->prepare("
+            SELECT id, nama_produk, harga
+            FROM produk
+            WHERE id_penjual = ?
+              AND status_produk = 'tersedia'
+              AND stok > 0
+              AND id <> ?
+            ORDER BY created_at DESC, id DESC
+        ");
+        $stmtKatalog->execute([$userId, (int)$barterRow['inc_id']]);
+        $katalogSaya = $stmtKatalog->fetchAll();
+    }
 } catch (PDOException $e) {
     header("Location: barter_buyer.php");
     exit;
@@ -495,34 +539,62 @@ $statusProduk = (string)$barterRow['inc_status_produk'];
 $nilaiBarangKamu   = (int)$barterRow['taw_harga'];
 $nilaiProdukTujuan = (int)$barterRow['inc_harga'];
 $biayaEscrowBarter = 5000;
+$currentOfferedId  = (int)$barterRow['taw_id'];
+$idPenjualTujuan   = (int)$barterRow['inc_id_penjual'];
 
-$danaTerakhirPembeli = null;
-$danaTerakhirPenjual = null;
-$waktuPembeli        = null;
-$waktuPenjual        = null;
+$isSellerView  = ($idPenjualTujuan === $userId);
+$isBuyerView   = !$isSellerView;
+$viewerRole    = $isSellerView ? 'penjual' : 'pembeli';
+$navActivePage = $isSellerView ? 'pengajuan_barter' : 'barter';
+$backListUrl   = $isSellerView ? 'pengajuan_barter.php' : 'barter_buyer.php';
+$backListLabel = $isSellerView ? 'Kembali ke Pengajuan Barter' : 'Kembali ke Daftar Barter';
+$isMyTurn      = ($isSellerView && $statusKey === 'pending') || ($isBuyerView && $statusKey === 'counter_offer');
+$isWaitingTurn = ($isBuyerView && $statusKey === 'pending') || ($isSellerView && $statusKey === 'counter_offer');
 
+$epochInfo     = ekstrakEpochRiwayatBarter($riwayatRows, $currentOfferedId);
+$latestOffer   = $epochInfo['latest'];
+$lastBuyerNet  = $epochInfo['last_buyer'] ? (int)$epochInfo['last_buyer']['net_cash'] : null;
+$lastSellerNet = $epochInfo['last_seller'] ? (int)$epochInfo['last_seller']['net_cash'] : null;
+
+$counterRulesSameItem = hitungAturanCounterBarter($lastBuyerNet, $lastSellerNet, $viewerRole, true);
+$checkoutState        = $statusKey === 'diterima'
+    ? ambilStatusCheckoutBarter($db, $barterId, (int)$barterRow['id_pembeli'], $idPenjualTujuan)
+    : ['buyer_paid' => false, 'seller_paid' => false, 'both_paid' => false, 'paid_count' => 0, 'buyer_order' => null, 'seller_order' => null];
+
+$waktuPembeli = null;
+$waktuPenjual = null;
 foreach ($riwayatRows as $rw) {
-    if ($rw['pengirim_tawaran'] === 'pembeli' && $danaTerakhirPembeli === null) {
-        $danaTerakhirPembeli = (int)$rw['tambah_dana'];
-        $waktuPembeli        = (string)$rw['waktu'];
+    if ($rw['pengirim_tawaran'] === 'pembeli' && $waktuPembeli === null) {
+        $waktuPembeli = (string)$rw['waktu'];
     }
-    if ($rw['pengirim_tawaran'] === 'penjual' && $danaTerakhirPenjual === null) {
-        $danaTerakhirPenjual = (int)$rw['tambah_dana'];
-        $waktuPenjual        = (string)$rw['waktu'];
+    if ($rw['pengirim_tawaran'] === 'penjual' && $waktuPenjual === null) {
+        $waktuPenjual = (string)$rw['waktu'];
     }
 }
 
 if ($statusKey === 'diterima') {
     $tambahanUangAktif = max(0, (int)$barterRow['tambah_dana_deal']);
-} elseif ($danaTerakhirPenjual !== null) {
-    $tambahanUangAktif = max(0, $danaTerakhirPenjual);
-} elseif ($danaTerakhirPembeli !== null) {
-    $tambahanUangAktif = max(0, $danaTerakhirPembeli);
+    $penanggungAktif   = (string)($barterRow['penanggung_dana_deal'] ?? ($tambahanUangAktif > 0 ? 'pembeli' : 'tidak_ada'));
+} elseif ($latestOffer !== null) {
+    $tambahanUangAktif = (int)$latestOffer['tambah_dana'];
+    $penanggungAktif   = (string)$latestOffer['penanggung_dana'];
 } else {
     $tambahanUangAktif = max(0, (int)$barterRow['tambah_dana_deal']);
+    $penanggungAktif   = (string)($barterRow['penanggung_dana_deal'] ?? 'tidak_ada');
+}
+if ($tambahanUangAktif <= 0) {
+    $penanggungAktif = 'tidak_ada';
 }
 
-$totalNilaiPenawaran = $nilaiBarangKamu + $tambahanUangAktif;
+$activeBadgeMeta = formatBadgePenyesuaianBarter($penanggungAktif, $tambahanUangAktif, $viewerRole);
+$totalNilaiPenawaran = $penanggungAktif === 'pembeli'
+    ? ($nilaiBarangKamu + $tambahanUangAktif)
+    : ($penanggungAktif === 'penjual' ? max(0, $nilaiBarangKamu - $tambahanUangAktif) : $nilaiBarangKamu);
+$buyerCheckoutCash  = $penanggungAktif === 'pembeli' ? $tambahanUangAktif : 0;
+$sellerCheckoutCash = $penanggungAktif === 'penjual' ? $tambahanUangAktif : 0;
+$myCheckoutCash     = $isSellerView ? $sellerCheckoutCash : $buyerCheckoutCash;
+$myPaid             = $isSellerView ? (bool)$checkoutState['seller_paid'] : (bool)$checkoutState['buyer_paid'];
+$otherPaid          = $isSellerView ? (bool)$checkoutState['buyer_paid'] : (bool)$checkoutState['seller_paid'];
 
 // Bedakan feedback status 'gagal' sesuai kondisi aktual produk & sisa stok (ADR-0002 / BR-03)
 if ($statusProduk === 'habis' || $stokIncar <= 0) {
@@ -565,34 +637,48 @@ if ($statusProduk === 'habis' || $stokIncar <= 0) {
 
 $statusMap = [
     'pending' => [
-        'badge'     => 'Menunggu Penjual',
-        'label'     => 'Menunggu Tinjauan Penjual',
-        'judul'     => 'Menunggu Respons dari Penjual',
-        'deskripsi' => 'Pengajuan barter kamu telah dikirim ke penjual. Pantau halaman ini untuk melihat persetujuan atau penawaran balik dari penjual.',
+        'badge'     => $isSellerView ? 'Giliran Kamu' : 'Menunggu Penjual',
+        'label'     => $isSellerView ? 'Menunggu Keputusan Kamu' : 'Menunggu Tinjauan Penjual',
+        'judul'     => $isSellerView ? 'Pembeli Mengajukan Penawaran Barter' : 'Menunggu Respons dari Penjual',
+        'deskripsi' => $isSellerView
+            ? 'Tinjau barang tukaran dari pembeli. Kamu dapat menerima kesepakatan, mengirim tawar balik, atau menolak pengajuan ini.'
+            : 'Pengajuan barter kamu telah dikirim ke penjual. Pantau halaman ini untuk melihat persetujuan atau penawaran balik dari penjual.',
         'step2'     => 'active',
         'step3'     => 'pending',
     ],
     'counter_offer' => [
-        'badge'     => 'Penawaran Balik',
-        'label'     => 'Penawaran Balik dari Penjual',
-        'judul'     => 'Penjual Memberikan Penawaran Balik',
-        'deskripsi' => 'Penjual meninjau barang barter kamu dan memberikan penawaran balik. Kamu dapat menerima, mengajukan barter baru, atau menolak penawaran ini.',
+        'badge'     => $isSellerView ? 'Menunggu Pembeli' : 'Penawaran Balik',
+        'label'     => $isSellerView ? 'Menunggu Respons Pembeli' : 'Penawaran Balik dari Penjual',
+        'judul'     => $isSellerView ? 'Menunggu Keputusan dari Pembeli' : 'Penjual Memberikan Penawaran Balik',
+        'deskripsi' => $isSellerView
+            ? 'Penawaran balik kamu telah dikirim ke pembeli. Pantau halaman ini untuk melihat persetujuan atau penawaran balasan dari pembeli.'
+            : 'Penjual meninjau barang barter kamu dan memberikan penawaran balik. Kamu dapat menerima, mengajukan barter baru, atau menolak penawaran ini.',
         'step2'     => 'active',
         'step3'     => 'pending',
     ],
     'diterima' => [
-        'badge'     => 'Disetujui',
-        'label'     => 'Barter Disetujui Penjual',
-        'judul'     => 'Kesepakatan Barter Tercapai',
-        'deskripsi' => 'Penjual telah menyetujui kesepakatan barter. Segera lanjutkan ke checkout via Rekber Loot-E untuk mengonfirmasi transaksi.',
+        'badge'     => $checkoutState['both_paid'] ? 'Selesai Checkout' : 'Disetujui',
+        'label'     => $checkoutState['both_paid'] ? 'Dual-Checkout Lunas' : 'Barter Disetujui (Dual-Checkout)',
+        'judul'     => $checkoutState['both_paid']
+            ? 'Kedua Pihak Telah Menyelesaikan Pembayaran Rekber'
+            : 'Kesepakatan Barter Tercapai',
+        'deskripsi' => $checkoutState['both_paid']
+            ? 'Pembayaran ongkir, proteksi, dan penyesuaian dana dari kedua belah pihak sudah diterima Rekber. Pengiriman kedua barang berjalan otomatis.'
+            : 'Stok kedua barang ditahan selama 1 jam. Kedua pihak wajib menyelesaikan Checkout masing-masing ke Rekber sebelum pengiriman dimulai.',
         'step2'     => 'done',
         'step3'     => 'done',
     ],
     'ditolak' => [
         'badge'     => 'Ditolak',
-        'label'     => 'Penawaran Barter Ditolak',
+        'label'     => $isSellerView
+            ? (($barterRow['ditolak_oleh'] ?? '') === 'penjual' ? 'Kamu Menolak Pengajuan Barter' : 'Pembeli Menolak Penawaran Balik')
+            : (($barterRow['ditolak_oleh'] ?? '') === 'pembeli' ? 'Kamu Menolak Penawaran Balik' : 'Penawaran Barter Ditolak'),
         'judul'     => 'Penawaran Barter Belum Disepakati',
-        'deskripsi' => 'Penawaran barter pada sesi ini ditolak. Kamu masih dapat mengajukan barter baru yang lebih tinggi (menaikkan tambahan dana atau mengganti barang tukaran) setelah masa jeda 30 menit selama produk tersedia.',
+        'deskripsi' => !empty($barterRow['alasan_tolak'])
+            ? ('Alasan penolakan: "' . trim((string)$barterRow['alasan_tolak']) . '".' . ($isBuyerView ? ' Kamu dapat mengajukan barter baru setelah masa jeda 30 menit.' : ''))
+            : ($isSellerView
+                ? 'Penawaran barter pada sesi ini tidak mencapai kesepakatan dan telah ditutup.'
+                : 'Penawaran barter pada sesi ini ditolak. Kamu masih dapat mengajukan barter baru setelah masa jeda 30 menit selama produk tersedia.'),
         'step2'     => 'done',
         'step3'     => 'pending',
     ],
@@ -600,7 +686,7 @@ $statusMap = [
         'badge'     => 'Kedaluwarsa',
         'label'     => 'Batas Waktu Barter Habis',
         'judul'     => 'Sesi Barter Telah Berakhir',
-        'deskripsi' => 'Batas waktu konfirmasi barter telah habis. Silakan ajukan barter baru jika produk tujuan masih tersedia.',
+        'deskripsi' => 'Batas waktu respons 30 menit atau batas waktu Dual-Checkout 1 jam telah berakhir. Stok produk yang sempat ditahan otomatis dikembalikan.',
         'step2'     => 'done',
         'step3'     => 'pending',
     ],
@@ -618,13 +704,24 @@ if ($statusKey === 'ditolak' && isset($barterRow['elapsed_since_update_detik']))
 
 $countdownLabel = 'Berakhir dalam:';
 $countdownStr   = '00:00:00';
+$showCountdown  = false;
 if (in_array($statusKey, ['pending', 'counter_offer'], true) && isset($barterRow['sisa_batas_detik'])) {
+    $showCountdown = true;
+    $sisaDetik = max(0, (int)$barterRow['sisa_batas_detik']);
+    $h = str_pad((string)floor($sisaDetik / 3600), 2, '0', STR_PAD_LEFT);
+    $m = str_pad((string)floor(($sisaDetik % 3600) / 60), 2, '0', STR_PAD_LEFT);
+    $s = str_pad((string)($sisaDetik % 60), 2, '0', STR_PAD_LEFT);
+    $countdownStr = "{$h}:{$m}:{$s}";
+} elseif ($statusKey === 'diterima' && !$checkoutState['both_paid'] && isset($barterRow['sisa_batas_detik'])) {
+    $showCountdown  = true;
+    $countdownLabel = 'Batas Dual-Checkout:';
     $sisaDetik = max(0, (int)$barterRow['sisa_batas_detik']);
     $h = str_pad((string)floor($sisaDetik / 3600), 2, '0', STR_PAD_LEFT);
     $m = str_pad((string)floor(($sisaDetik % 3600) / 60), 2, '0', STR_PAD_LEFT);
     $s = str_pad((string)($sisaDetik % 60), 2, '0', STR_PAD_LEFT);
     $countdownStr = "{$h}:{$m}:{$s}";
 } elseif ($statusKey === 'ditolak' && $cooldownDetik > 0) {
+    $showCountdown  = true;
     $countdownLabel = 'Dapat ajukan lagi dalam:';
     $h = str_pad((string)floor($cooldownDetik / 3600), 2, '0', STR_PAD_LEFT);
     $m = str_pad((string)floor(($cooldownDetik % 3600) / 60), 2, '0', STR_PAD_LEFT);
@@ -636,50 +733,56 @@ $createdBase  = (string)$barterRow['created_at'];
 $tanggalMulai = formatTanggalIndoBarter($createdBase, false, false);
 $waktuStep1   = $waktuPembeli ? formatRingkasWaktuBarter($waktuPembeli) : formatRingkasWaktuBarter($createdBase);
 $waktuStep2   = $waktuPenjual ? formatRingkasWaktuBarter($waktuPenjual) : ($statusKey === 'pending' ? 'Sedang ditinjau' : formatRingkasWaktuBarter((string)$barterRow['updated_at']));
-$waktuStep3   = $statusKey === 'diterima' ? 'Kesepakatan disetujui' : 'Menunggu konfirmasi';
+$waktuStep3   = $statusKey === 'diterima'
+    ? ($checkoutState['both_paid'] ? 'Dual-Checkout Lunas' : 'Menunggu Dual-Checkout')
+    : 'Menunggu konfirmasi';
 
-// Susun riwayat tampil dari tabel `riwayat_barter`
+// Susun riwayat tampil dari tabel `riwayat_barter` dengan catatan faktual & snapshot barang per putaran
 $riwayatTampil = [];
 foreach ($riwayatRows as $idx => $rw) {
-    $isPenjual = $rw['pengirim_tawaran'] === 'penjual';
-    $danaItem  = max(0, (int)$rw['tambah_dana']);
+    $isPenjual    = $rw['pengirim_tawaran'] === 'penjual';
+    $danaItem     = max(0, (int)$rw['tambah_dana']);
+    $pihakItem    = (string)($rw['penanggung_dana'] ?? ($danaItem > 0 ? 'pembeli' : 'tidak_ada'));
+    $badgePutaran = formatBadgePenyesuaianBarter($pihakItem, $danaItem, $viewerRole);
+    $namaBarangRw = trim((string)($rw['nama_produk_putaran'] ?? '')) ?: (string)$barterRow['taw_nama'];
+    $catatanAsli  = trim((string)($rw['catatan'] ?? ''));
 
     if ($isPenjual) {
-        $detailLabel = 'Tambahan uang diminta:';
-        $detailValue = formatRupiah($danaItem);
-        $pesanItem   = $danaItem > 0
-            ? 'Barang barter kamu sesuai, namun untuk menyamakan nilai saya minta tambahan dana sebesar ' . formatRupiah($danaItem) . '.'
-            : 'Barang barter kamu sesuai, saya setuju tukar murni tanpa tambahan dana.';
+        $judulRiwayat = $isSellerView ? 'Kamu mengirim penawaran balik' : 'Penjual mengirim penawaran balik';
+        $pesanDefault = $isSellerView ? 'Penawaran balik dikirim tanpa catatan tambahan.' : 'Penjual mengirim penawaran balik tanpa catatan tambahan.';
     } else {
-        $detailLabel = 'Menawarkan:';
-        $detailValue = ringkasNamaProdukBarter((string)$barterRow['taw_nama'], 36);
-        $pesanItem   = $danaItem > 0
-            ? 'Saya menawarkan ' . (string)$barterRow['taw_nama'] . ' ditambah dana sebesar ' . formatRupiah($danaItem) . ' via Rekber Loot-E.'
-            : 'Saya menawarkan tukar murni dengan ' . (string)$barterRow['taw_nama'] . '. Siap proses via Rekber Loot-E.';
+        $judulRiwayat = $isSellerView ? ((string)$barterRow['pembeli_nama'] . ' mengirim penawaran barter') : 'Kamu mengirim penawaran barter';
+        $pesanDefault = $isSellerView ? 'Pembeli mengirim penawaran tanpa catatan tambahan.' : 'Penawaran dikirim tanpa catatan tambahan.';
     }
 
     $riwayatTampil[] = [
         'aktor'        => $isPenjual ? 'penjual' : 'pembeli',
-        'judul'        => $isPenjual ? 'Penjual memberikan penawaran balik' : 'Kamu mengajukan barter',
+        'judul'        => $judulRiwayat,
         'status'       => $isPenjual ? 'Penawaran Balik' : 'Terkirim',
-        'is_badge'     => $isPenjual && $idx === 0,
-        'detail_label' => $detailLabel,
-        'detail_value' => $detailValue,
+        'is_badge'     => $idx === 0,
+        'barang_tawar' => ringkasNamaProdukBarter($namaBarangRw, 42),
+        'dana_label'   => $badgePutaran['label'],
+        'dana_class'   => $badgePutaran['badge_class'],
         'waktu'        => formatTanggalIndoBarter((string)$rw['waktu'], true, true),
-        'pesan'        => $pesanItem,
+        'catatan'      => $catatanAsli,
+        'pesan'        => $catatanAsli !== '' ? $catatanAsli : $pesanDefault,
+        'has_note'     => $catatanAsli !== '',
     ];
 }
 
 if (empty($riwayatTampil)) {
     $riwayatTampil[] = [
         'aktor'        => 'pembeli',
-        'judul'        => 'Kamu mengajukan barter',
+        'judul'        => $isSellerView ? ((string)$barterRow['pembeli_nama'] . ' mengirim penawaran barter') : 'Kamu mengirim penawaran barter',
         'status'       => 'Terkirim',
         'is_badge'     => false,
-        'detail_label' => 'Menawarkan:',
-        'detail_value' => ringkasNamaProdukBarter((string)$barterRow['taw_nama'], 36),
+        'barang_tawar' => ringkasNamaProdukBarter((string)$barterRow['taw_nama'], 42),
+        'dana_label'   => $activeBadgeMeta['label'],
+        'dana_class'   => $activeBadgeMeta['badge_class'],
         'waktu'        => formatTanggalIndoBarter($createdBase, true, true),
-        'pesan'        => 'Pengajuan barter untuk ' . (string)$barterRow['inc_nama'] . ' telah dikirim ke penjual.',
+        'catatan'      => '',
+        'pesan'        => $isSellerView ? 'Pengajuan barter masuk dari pembeli.' : 'Pengajuan barter telah dikirim ke penjual.',
+        'has_note'     => false,
     ];
 }
 
@@ -704,7 +807,26 @@ $idKode   = '#BAR-' . $catSlug . '-' . str_pad((string)$barterId, 4, '0', STR_PA
 $namaPenjual    = (string)$barterRow['penjual_nama'];
 $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenjual), 0, 1) ?: 'L');
 $kotaPenjual    = ekstrakKotaBarter($barterRow['penjual_alamat'] ?? null);
+$namaPembeli    = (string)$barterRow['pembeli_nama'];
+$inisialPembeli = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPembeli), 0, 1) ?: 'U');
 $kotaPembeli    = ekstrakKotaBarter($barterRow['pembeli_alamat'] ?? null);
+$pembeliVerified = (int)($barterRow['pembeli_verified'] ?? 0) === 1;
+$lawanNama      = $isSellerView ? $namaPembeli : $namaPenjual;
+
+// Pilihan cepat alasan tolak sesuai peran
+$rejectPresets = $isSellerView
+    ? [
+        'Barang tukaran belum sesuai kebutuhan',
+        'Selisih tambahan dana belum cocok',
+        'Kondisi barang tukaran kurang sesuai',
+        'Sudah ada pengajuan lain yang lebih cocok',
+    ]
+    : [
+        'Selisih tambahan dana belum sesuai',
+        'Kondisi barang kurang cocok',
+        'Menemukan produk lain',
+        'Berubah pikiran',
+    ];
 
 $fotoIncar = !empty($barterRow['inc_foto']) ? (string)$barterRow['inc_foto'] : (string)($barterRow['inc_foto_galeri'] ?? '');
 $fotoTawar = !empty($barterRow['taw_foto']) ? (string)$barterRow['taw_foto'] : (string)($barterRow['taw_foto_galeri'] ?? '');
@@ -863,13 +985,22 @@ $tahapan = [
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10 space-y-5">
 
         <!-- Judul Halaman -->
-        <header class="pb-1">
-            <h1 class="text-2xl sm:text-[28px] font-extrabold text-[#272727] tracking-tight leading-tight">
-                Status Barter
-            </h1>
-            <p class="text-xs sm:text-[13px] text-[#52525B] mt-1">
-                Pantau perkembangan pertukaran barang milikmu dengan produk yang kamu inginkan.
-            </p>
+        <header class="pb-1 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+                <h1 class="text-2xl sm:text-[28px] font-extrabold text-[#272727] tracking-tight leading-tight">
+                    Status Barter
+                </h1>
+                <p class="text-xs sm:text-[13px] text-[#52525B] mt-1">
+                    <?= $isSellerView
+                        ? 'Tinjau pengajuan barter pembeli, kirim tawar balik, dan pantau kesepakatan pertukaran barang tokomu.'
+                        : 'Pantau perkembangan pertukaran barang milikmu dengan produk yang kamu inginkan.' ?>
+                </p>
+            </div>
+            <a href="<?= htmlspecialchars($backListUrl, ENT_QUOTES, 'UTF-8') ?>"
+                class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52525B] hover:text-[#272727] transition self-start sm:self-auto">
+                <i class="ph-bold ph-arrow-left text-xs" aria-hidden="true"></i>
+                <span><?= htmlspecialchars($backListLabel, ENT_QUOTES, 'UTF-8') ?></span>
+            </a>
         </header>
 
         <!-- Kartu Perbandingan Barang Barter -->
@@ -1053,10 +1184,17 @@ $tahapan = [
                             <span class="w-1.5 h-1.5 rounded-full bg-[#272727]" aria-hidden="true"></span>
                             <span id="status-pill-text"><?= htmlspecialchars($statusMeta['label'], ENT_QUOTES, 'UTF-8') ?></span>
                         </span>
-                        <p class="text-[11px] text-[#52525B]">
-                            <?= htmlspecialchars($countdownLabel, ENT_QUOTES, 'UTF-8') ?>
-                            <span id="barter-countdown" class="font-bold text-[#DC2626] tabular-nums"><?= htmlspecialchars($countdownStr, ENT_QUOTES, 'UTF-8') ?></span>
-                        </p>
+                        <?php if ($showCountdown): ?>
+                            <p class="text-[11px] text-[#52525B]">
+                                <?= htmlspecialchars($countdownLabel, ENT_QUOTES, 'UTF-8') ?>
+                                <span id="barter-countdown" class="font-bold text-[#DC2626] tabular-nums"><?= htmlspecialchars($countdownStr, ENT_QUOTES, 'UTF-8') ?></span>
+                            </p>
+                        <?php elseif ($statusKey === 'diterima' && $checkoutState['both_paid']): ?>
+                            <span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                                <i class="ph-fill ph-check-circle text-sm" aria-hidden="true"></i>
+                                Kedua Pihak Lunas
+                            </span>
+                        <?php endif; ?>
                     </div>
 
                     <!-- Judul & Deskripsi Status -->
@@ -1070,103 +1208,186 @@ $tahapan = [
                     <!-- Perbandingan 3 Nilai Barter -->
                     <div class="bg-[#F4F5F7] p-4 sm:p-5 mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
                         <div>
-                            <p class="text-[11px] text-[#52525B] font-medium">Nilai Barang Kamu:</p>
+                            <p class="text-[11px] text-[#52525B] font-medium"><?= $isSellerView ? 'Nilai Barang Pembeli:' : 'Nilai Barang Kamu:' ?></p>
                             <p id="compare-buyer-value" class="text-lg sm:text-[20px] font-extrabold text-[#272727] leading-tight mt-1 tabular-nums">
                                 <?= htmlspecialchars(formatRupiah((int)$penawaran['nilai_barang_kamu']), ENT_QUOTES, 'UTF-8') ?>
                             </p>
                         </div>
                         <div>
-                            <p class="text-[11px] text-[#52525B] font-medium">Nilai Produk Tujuan:</p>
+                            <p class="text-[11px] text-[#52525B] font-medium"><?= $isSellerView ? 'Nilai Produk Tokomu:' : 'Nilai Produk Tujuan:' ?></p>
                             <p class="text-lg sm:text-[20px] font-extrabold text-[#272727] leading-tight mt-1 tabular-nums">
                                 <?= htmlspecialchars(formatRupiah((int)$penawaran['nilai_produk_tujuan']), ENT_QUOTES, 'UTF-8') ?>
                             </p>
                         </div>
                         <div>
-                            <p class="text-[11px] text-[#272727] font-semibold">Tambahan Uang Diminta:</p>
-                            <p id="compare-cash-value" class="text-lg sm:text-[20px] font-extrabold text-[#272727] leading-tight mt-1 tabular-nums">
-                                <?= htmlspecialchars(formatRupiah((int)$penawaran['tambahan_uang_diminta']), ENT_QUOTES, 'UTF-8') ?>
-                            </p>
-                            <p class="text-[11px] text-[#52525B] mt-0.5">
-                                <?= (int)$penawaran['tambahan_uang_diminta'] > 0 ? 'Untuk menyamakan nilai barter' : 'Tukar murni tanpa tambahan dana' ?>
+                            <p class="text-[11px] text-[#272727] font-semibold">Penyesuaian Dana:</p>
+                            <div class="mt-1">
+                                <span id="compare-cash-value" class="inline-flex items-center px-2.5 py-1 rounded-[3px] text-xs sm:text-sm font-extrabold tabular-nums <?= htmlspecialchars($activeBadgeMeta['badge_class'], ENT_QUOTES, 'UTF-8') ?>">
+                                    <?= htmlspecialchars($activeBadgeMeta['label'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-[#52525B] mt-1">
+                                <?= htmlspecialchars($activeBadgeMeta['detail'], ENT_QUOTES, 'UTF-8') ?>
                             </p>
                         </div>
                     </div>
 
-                    <!-- Catatan Penjual -->
-                    <blockquote id="seller-quote" class="border-l-2 border-brand-yellow pl-3.5 py-1 mt-4 text-xs italic text-[#52525B] leading-relaxed">
-                        &ldquo;<?= htmlspecialchars($penawaran['catatan_penjual'], ENT_QUOTES, 'UTF-8') ?>&rdquo;
-                    </blockquote>
+                    <?php if ($statusKey === 'diterima'): ?>
+                        <!-- Panel Status Dual-Checkout Kedua Pihak -->
+                        <div class="mt-4 border border-gray-200 bg-[#FAFAFA] p-4 space-y-2.5">
+                            <p class="text-xs font-bold text-[#272727] flex items-center gap-1.5">
+                                <i class="ph-fill ph-shield-check text-sm text-[#D97706]" aria-hidden="true"></i>
+                                <span>Status Pembayaran Dual-Checkout Rekber</span>
+                            </p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                                <div class="bg-white border border-gray-200 p-3 flex items-center justify-between gap-2">
+                                    <div>
+                                        <p class="font-bold text-[#272727]"><?= $isSellerView ? 'Bagian Pembeli' : 'Bagian Kamu (Pembeli)' ?></p>
+                                        <p class="text-[11px] text-gray-600">
+                                            <?= $buyerCheckoutCash > 0 ? ('Tambah dana ' . formatRupiah($buyerCheckoutCash) . ' + ongkir & layanan') : 'Ongkir + biaya layanan & proteksi Rekber' ?>
+                                        </p>
+                                    </div>
+                                    <?php if ($checkoutState['buyer_paid']): ?>
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] font-bold rounded-[3px] shrink-0">
+                                            <i class="ph-bold ph-check" aria-hidden="true"></i> Lunas
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#FFF8E1] text-[#92400E] border border-amber-300 text-[10px] font-bold rounded-[3px] shrink-0">
+                                            <?= $isSellerView ? 'Menunggu' : 'Belum Bayar' ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="bg-white border border-gray-200 p-3 flex items-center justify-between gap-2">
+                                    <div>
+                                        <p class="font-bold text-[#272727]"><?= $isSellerView ? 'Bagian Kamu (Penjual)' : 'Bagian Penjual' ?></p>
+                                        <p class="text-[11px] text-gray-600">
+                                            <?= $sellerCheckoutCash > 0 ? ('Tambah dana ' . formatRupiah($sellerCheckoutCash) . ' + ongkir & layanan') : 'Ongkir + biaya layanan & proteksi Rekber' ?>
+                                        </p>
+                                    </div>
+                                    <?php if ($checkoutState['seller_paid']): ?>
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] font-bold rounded-[3px] shrink-0">
+                                            <i class="ph-bold ph-check" aria-hidden="true"></i> Lunas
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#FFF8E1] text-[#92400E] border border-amber-300 text-[10px] font-bold rounded-[3px] shrink-0">
+                                            <?= $isSellerView ? 'Belum Bayar' : 'Menunggu' ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if (!empty($riwayatTampil[0]['has_note'])): ?>
+                        <blockquote id="seller-quote" class="border-l-2 border-brand-yellow pl-3.5 py-1 mt-4 text-xs italic text-[#52525B] leading-relaxed">
+                            &ldquo;<?= htmlspecialchars($riwayatTampil[0]['catatan'], ENT_QUOTES, 'UTF-8') ?>&rdquo;
+                        </blockquote>
+                    <?php endif; ?>
 
                     <!-- Tombol Aksi Utama -->
                     <div id="barter-actions" class="flex flex-col sm:flex-row sm:items-center gap-3 mt-5">
                         <?php if ($statusKey === 'gagal'): ?>
-                            <?php if ($statusProduk === 'tersedia' && $stokIncar > 0): ?>
+                            <?php if ($isBuyerView && $statusProduk === 'tersedia' && $stokIncar > 0): ?>
                                 <a href="form_barter.php?id=<?= (int)$produkTujuan['id'] ?>"
                                     class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
                                     <i class="ph ph-tag text-sm" aria-hidden="true"></i>
                                     <span>Ajukan Barter Baru (Sisa Stok: <?= (int)$stokIncar ?>)</span>
                                 </a>
                             <?php endif; ?>
-                            <a href="search.php?barter=1"
-                                class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
-                                <i class="ph ph-magnifying-glass text-sm" aria-hidden="true"></i>
-                                <span>Cari Produk Serupa</span>
-                            </a>
-                        <?php elseif ($statusKey === 'pending'): ?>
-                            <span class="bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2">
-                                <i class="ph ph-clock text-sm" aria-hidden="true"></i>
-                                <span>Menunggu Respons Penjual</span>
-                            </span>
-                            <button type="button" id="btn-batalkan-penawaran"
-                                class="bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center transition active:scale-[0.99]">
-                                Batalkan Penawaran
-                            </button>
-                        <?php elseif ($statusKey === 'diterima'): ?>
-                            <?php
-                            if (empty($_SESSION['csrf_checkout'])) {
-                                $_SESSION['csrf_checkout'] = bin2hex(random_bytes(32));
-                            }
-                            ?>
-                            <form method="POST" action="checkout.php" class="flex-1">
-                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_checkout'], ENT_QUOTES, 'UTF-8') ?>" />
-                                <input type="hidden" name="action" value="init_checkout" />
-                                <input type="hidden" name="source" value="barter" />
-                                <input type="hidden" name="barter_id" value="<?= (int)$barterId ?>" />
-                                <button type="submit"
-                                    class="w-full bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
-                                    <i class="ph ph-shopping-bag text-sm" aria-hidden="true"></i>
-                                    <span>Lanjut ke Checkout (<?= htmlspecialchars(formatRupiah((int)$penawaran['tambahan_uang_diminta']), ENT_QUOTES, 'UTF-8') ?>)</span>
-                                </button>
-                            </form>
-                        <?php elseif (in_array($statusKey, ['ditolak', 'expired'], true)): ?>
-                            <?php if ($statusKey === 'ditolak' && $cooldownDetik > 0): ?>
-                                <button type="button" id="btn-ajukan-cooldown" disabled
-                                    data-reoffer-url="form_barter.php?id=<?= (int)$produkTujuan['id'] ?>"
-                                    class="bg-gray-200 text-[#52525B] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 opacity-80">
-                                    <i class="ph ph-clock text-sm" aria-hidden="true"></i>
-                                    <span>Tunggu Masa Jeda (<span id="cooldown-btn-timer" class="tabular-nums"><?= htmlspecialchars(substr($countdownStr, 3), ENT_QUOTES, 'UTF-8') ?></span>)</span>
-                                </button>
+                            <?php if ($isBuyerView): ?>
+                                <a href="search.php?barter=1"
+                                    class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                    <i class="ph ph-magnifying-glass text-sm" aria-hidden="true"></i>
+                                    <span>Cari Produk Serupa</span>
+                                </a>
                             <?php else: ?>
-                                <a href="form_barter.php?id=<?= (int)$produkTujuan['id'] ?>"
-                                    class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
-                                    <i class="ph ph-tag text-sm" aria-hidden="true"></i>
-                                    <span>Ajukan Barter Baru</span>
+                                <a href="<?= htmlspecialchars($backListUrl, ENT_QUOTES, 'UTF-8') ?>"
+                                    class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                    <span><?= htmlspecialchars($backListLabel, ENT_QUOTES, 'UTF-8') ?></span>
                                 </a>
                             <?php endif; ?>
-                            <a href="barter_buyer.php"
-                                class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
-                                <span>Kembali ke Daftar Barter</span>
+                        <?php elseif ($isWaitingTurn): ?>
+                            <span class="bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2">
+                                <i class="ph ph-clock text-sm" aria-hidden="true"></i>
+                                <span><?= $isSellerView ? 'Menunggu Respons Pembeli' : 'Menunggu Respons Penjual' ?></span>
+                            </span>
+                            <?php if ($isBuyerView): ?>
+                                <button type="button" id="btn-batalkan-penawaran"
+                                    class="bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center transition active:scale-[0.99]">
+                                    Batalkan Penawaran
+                                </button>
+                            <?php else: ?>
+                                <a href="<?= htmlspecialchars($backListUrl, ENT_QUOTES, 'UTF-8') ?>"
+                                    class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                    <span><?= htmlspecialchars($backListLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                                </a>
+                            <?php endif; ?>
+                        <?php elseif ($statusKey === 'diterima'): ?>
+                            <?php if (!$myPaid): ?>
+                                <?php
+                                if (empty($_SESSION['csrf_checkout'])) {
+                                    $_SESSION['csrf_checkout'] = bin2hex(random_bytes(32));
+                                }
+                                ?>
+                                <form method="POST" action="checkout.php" class="flex-1">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_checkout'], ENT_QUOTES, 'UTF-8') ?>" />
+                                    <input type="hidden" name="action" value="init_checkout" />
+                                    <input type="hidden" name="source" value="barter" />
+                                    <input type="hidden" name="barter_id" value="<?= (int)$barterId ?>" />
+                                    <button type="submit"
+                                        class="w-full bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                        <i class="ph ph-shopping-bag text-sm" aria-hidden="true"></i>
+                                        <span><?= $myCheckoutCash > 0 ? ('Checkout Bagian Kamu (' . htmlspecialchars(formatRupiah($myCheckoutCash), ENT_QUOTES, 'UTF-8') . ' + Ongkir)') : 'Checkout Bagian Kamu (Ongkir & Proteksi Rekber)' ?></span>
+                                    </button>
+                                </form>
+                            <?php elseif (!$otherPaid): ?>
+                                <span class="bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2">
+                                    <i class="ph ph-hourglass-medium text-sm" aria-hidden="true"></i>
+                                    <span><?= $isSellerView ? 'Menunggu Pembeli Menyelesaikan Checkout' : 'Menunggu Penjual Menyelesaikan Checkout' ?></span>
+                                </span>
+                                <a href="pesanan.php"
+                                    class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                    <i class="ph ph-package text-sm" aria-hidden="true"></i>
+                                    <span>Lihat Pesanan Saya</span>
+                                </a>
+                            <?php else: ?>
+                                <a href="pesanan.php"
+                                    class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                    <i class="ph ph-truck text-sm" aria-hidden="true"></i>
+                                    <span>Lacak Pengiriman di Pesanan Saya</span>
+                                </a>
+                            <?php endif; ?>
+                        <?php elseif (in_array($statusKey, ['ditolak', 'expired'], true)): ?>
+                            <?php if ($isBuyerView): ?>
+                                <?php if ($statusKey === 'ditolak' && $cooldownDetik > 0): ?>
+                                    <button type="button" id="btn-ajukan-cooldown" disabled
+                                        data-reoffer-url="form_barter.php?id=<?= (int)$produkTujuan['id'] ?>"
+                                        class="bg-gray-200 text-[#52525B] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 opacity-80">
+                                        <i class="ph ph-clock text-sm" aria-hidden="true"></i>
+                                        <span>Tunggu Masa Jeda (<span id="cooldown-btn-timer" class="tabular-nums"><?= htmlspecialchars(substr($countdownStr, 3), ENT_QUOTES, 'UTF-8') ?></span>)</span>
+                                    </button>
+                                <?php else: ?>
+                                    <a href="form_barter.php?id=<?= (int)$produkTujuan['id'] ?>"
+                                        class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                        <i class="ph ph-tag text-sm" aria-hidden="true"></i>
+                                        <span>Ajukan Barter Baru</span>
+                                    </a>
+                                <?php endif; ?>
+                            <?php endif; ?>
+                            <a href="<?= htmlspecialchars($backListUrl, ENT_QUOTES, 'UTF-8') ?>"
+                                class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] <?= $isSellerView ? 'flex-1' : '' ?> inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                                <span><?= htmlspecialchars($backListLabel, ENT_QUOTES, 'UTF-8') ?></span>
                             </a>
-                        <?php else: ?>
+                        <?php elseif ($isMyTurn): ?>
                             <button type="button" id="btn-ajukan-barter-baru"
                                 class="bg-[#272727] hover:bg-black text-white text-xs font-bold px-4 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
-                                <i class="ph ph-tag text-sm" aria-hidden="true"></i>
-                                <span>Ajukan Barter Baru</span>
+                                <i class="ph ph-arrows-left-right text-sm" aria-hidden="true"></i>
+                                <span><?= $isSellerView ? 'Tawar Balik' : 'Tawar Balik / Ganti Barang' ?></span>
                             </button>
                             <button type="button" id="btn-terima-checkout"
                                 class="bg-brand-yellow hover:brightness-95 text-[#272727] text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] flex-1 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]">
                                 <i class="ph ph-shopping-bag text-sm" aria-hidden="true"></i>
-                                <span id="btn-terima-label">Terima &amp; Checkout (<?= htmlspecialchars(formatRupiah((int)$penawaran['tambahan_uang_diminta']), ENT_QUOTES, 'UTF-8') ?>)</span>
+                                <span id="btn-terima-label">Terima &amp; Checkout (<?= htmlspecialchars($activeBadgeMeta['short_label'], ENT_QUOTES, 'UTF-8') ?>)</span>
                             </button>
                             <button type="button" id="btn-tolak-penawaran"
                                 class="bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold px-5 py-2.5 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center transition active:scale-[0.99]">
@@ -1205,18 +1426,22 @@ $tahapan = [
                                     <?php endif; ?>
                                 </div>
 
-                                <div class="flex flex-wrap items-baseline justify-between gap-2 mt-2.5">
-                                    <p class="text-sm font-bold text-[#272727]">
-                                        <span><?= htmlspecialchars($item['detail_label'], ENT_QUOTES, 'UTF-8') ?></span>
-                                        <span class="font-semibold text-[#272727]"><?= htmlspecialchars($item['detail_value'], ENT_QUOTES, 'UTF-8') ?></span>
-                                    </p>
+                                <div class="flex flex-wrap items-center justify-between gap-2 mt-2.5">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="text-xs text-[#52525B]">
+                                            Barang: <strong class="text-[#272727]"><?= htmlspecialchars($item['barang_tawar'], ENT_QUOTES, 'UTF-8') ?></strong>
+                                        </span>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[11px] font-bold tabular-nums <?= htmlspecialchars($item['dana_class'], ENT_QUOTES, 'UTF-8') ?>">
+                                            <?= htmlspecialchars($item['dana_label'], ENT_QUOTES, 'UTF-8') ?>
+                                        </span>
+                                    </div>
                                     <time class="text-[11px] text-[#52525B]">
                                         <?= htmlspecialchars($item['waktu'], ENT_QUOTES, 'UTF-8') ?>
                                     </time>
                                 </div>
 
-                                <div class="bg-white border border-gray-200/80 px-3 py-2.5 mt-2.5 text-xs text-[#52525B] leading-relaxed">
-                                    &ldquo;<?= htmlspecialchars($item['pesan'], ENT_QUOTES, 'UTF-8') ?>&rdquo;
+                                <div class="bg-white border border-gray-200/80 px-3 py-2.5 mt-2.5 text-xs <?= $item['has_note'] ? 'text-[#272727]' : 'text-[#52525B] italic' ?> leading-relaxed">
+                                    <?= $item['has_note'] ? ('&ldquo;' . htmlspecialchars($item['pesan'], ENT_QUOTES, 'UTF-8') . '&rdquo;') : htmlspecialchars($item['pesan'], ENT_QUOTES, 'UTF-8') ?>
                                 </div>
                             </article>
                         <?php endforeach; ?>
@@ -1238,7 +1463,7 @@ $tahapan = [
                     <dl class="divide-y divide-gray-100 text-xs">
                         <div class="flex items-start justify-between gap-3 py-2.5">
                             <dt class="text-[#52525B] leading-snug">
-                                <span class="block text-[11px]">Barang yang kamu inginkan</span>
+                                <span class="block text-[11px]"><?= $isSellerView ? 'Produk tokomu' : 'Barang yang kamu inginkan' ?></span>
                                 <span class="block font-bold text-[#272727] mt-0.5"><?= htmlspecialchars($produkTujuan['nama_ringkas'], ENT_QUOTES, 'UTF-8') ?></span>
                             </dt>
                             <dd class="font-bold text-[#272727] shrink-0 tabular-nums mt-0.5">
@@ -1248,7 +1473,7 @@ $tahapan = [
 
                         <div class="flex items-start justify-between gap-3 py-2.5">
                             <dt class="text-[#52525B] leading-snug">
-                                <span class="block text-[11px]">Barang yang kamu tawarkan</span>
+                                <span class="block text-[11px]"><?= $isSellerView ? 'Barang ditawarkan pembeli' : 'Barang yang kamu tawarkan' ?></span>
                                 <span id="ringkasan-buyer-item" class="block font-bold text-[#272727] mt-0.5"><?= htmlspecialchars($barangPembeli['nama_ringkas'], ENT_QUOTES, 'UTF-8') ?></span>
                             </dt>
                             <dd id="ringkasan-buyer-price" class="font-bold text-[#272727] shrink-0 tabular-nums mt-0.5">
@@ -1257,21 +1482,21 @@ $tahapan = [
                         </div>
 
                         <div class="flex items-center justify-between gap-2 py-2.5">
-                            <dt class="text-[#52525B]">Tambahan Uang</dt>
-                            <dd id="ringkasan-cash" class="font-bold text-[#272727] tabular-nums">
-                                <?= htmlspecialchars(formatRupiah((int)$penawaran['tambahan_uang_diminta']), ENT_QUOTES, 'UTF-8') ?>
+                            <dt class="text-[#52525B]">Penyesuaian Dana</dt>
+                            <dd id="ringkasan-cash" class="font-bold text-[#272727] tabular-nums text-right">
+                                <?= htmlspecialchars($activeBadgeMeta['label'], ENT_QUOTES, 'UTF-8') ?>
                             </dd>
                         </div>
 
                         <div class="flex items-center justify-between gap-2 py-2.5">
-                            <dt class="text-[#52525B]">Biaya Layanan Escrow Barter</dt>
+                            <dt class="text-[#52525B]">Biaya Layanan Rekber (per sisi)</dt>
                             <dd class="font-bold text-[#272727] tabular-nums">
                                 <?= htmlspecialchars(formatRupiah((int)$penawaran['biaya_escrow_barter']), ENT_QUOTES, 'UTF-8') ?>
                             </dd>
                         </div>
 
                         <div class="flex items-center justify-between gap-2 py-3">
-                            <dt class="font-bold text-[#272727]">Total Nilai Penawaran</dt>
+                            <dt class="font-bold text-[#272727]">Nilai Efektif Tawaranmu</dt>
                             <dd id="ringkasan-total" class="text-base font-extrabold text-[#272727] tabular-nums">
                                 <?= htmlspecialchars(formatRupiah((int)$penawaran['total_nilai_penawaran']), ENT_QUOTES, 'UTF-8') ?>
                             </dd>
@@ -1301,64 +1526,93 @@ $tahapan = [
                     </dl>
                 </section>
 
-                <!-- Kartu 2: Informasi Penjual -->
+                <!-- Kartu 2: Informasi Penjual / Pembeli -->
                 <section aria-labelledby="heading-info-penjual" class="bg-white border border-gray-200/90 p-5">
                     <div class="flex items-center justify-between pb-3.5 border-b border-gray-100">
-                        <h2 id="heading-info-penjual" class="text-sm font-bold text-[#272727]">Informasi Penjual</h2>
-                        <i class="ph ph-storefront text-[#52525B] text-base" aria-hidden="true"></i>
+                        <h2 id="heading-info-penjual" class="text-sm font-bold text-[#272727]"><?= $isSellerView ? 'Informasi Pembeli' : 'Informasi Penjual' ?></h2>
+                        <i class="ph <?= $isSellerView ? 'ph-user' : 'ph-storefront' ?> text-[#52525B] text-base" aria-hidden="true"></i>
                     </div>
 
-                    <div class="flex items-center gap-3 mt-4">
-                        <div class="w-10 h-10 rounded-full bg-[#272727] text-white flex items-center justify-center font-bold text-sm shrink-0" aria-hidden="true">
-                            <?= htmlspecialchars($penjual['inisial'], ENT_QUOTES, 'UTF-8') ?>
+                    <?php if ($isSellerView): ?>
+                        <div class="flex items-center gap-3 mt-4">
+                            <div class="w-10 h-10 rounded-full bg-[#272727] text-white flex items-center justify-center font-bold text-sm shrink-0" aria-hidden="true">
+                                <?= htmlspecialchars($inisialPembeli, ENT_QUOTES, 'UTF-8') ?>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-sm font-bold text-[#272727] inline-flex items-center gap-1.5">
+                                    <span class="truncate"><?= htmlspecialchars($namaPembeli, ENT_QUOTES, 'UTF-8') ?></span>
+                                    <?php if ($pembeliVerified): ?>
+                                        <i class="ph-fill ph-seal-check text-brand-yellow text-sm shrink-0" title="Pengguna Terverifikasi" aria-hidden="true"></i>
+                                    <?php endif; ?>
+                                </p>
+                                <p class="text-[11px] text-[#52525B] mt-0.5">
+                                    <?= htmlspecialchars($kotaPembeli, ENT_QUOTES, 'UTF-8') ?> &bull; <?= $pembeliVerified ? 'Pengguna Terverifikasi' : 'Pengguna Loot-E' ?>
+                                </p>
+                            </div>
                         </div>
-                        <div class="min-w-0">
-                            <p class="text-sm font-bold text-[#272727] inline-flex items-center gap-1.5">
-                                <span class="truncate"><?= htmlspecialchars($penjual['nama'], ENT_QUOTES, 'UTF-8') ?></span>
-                                <?php if ($penjual['verified']): ?>
-                                    <i class="ph-fill ph-seal-check text-brand-yellow text-sm shrink-0" title="Verified Seller" aria-hidden="true"></i>
-                                <?php endif; ?>
-                            </p>
-                            <p class="text-[11px] text-[#52525B] mt-0.5">
-                                <?= htmlspecialchars($penjual['kota'], ENT_QUOTES, 'UTF-8') ?> &bull; <?= htmlspecialchars($penjual['online_terakhir'], ENT_QUOTES, 'UTF-8') ?>
-                            </p>
-                        </div>
-                    </div>
 
-                    <!-- Statistik Toko -->
-                    <div class="grid grid-cols-2 gap-2.5 mt-4">
-                        <div class="bg-[#F4F5F7] py-3 px-2 text-center">
-                            <p class="text-xs sm:text-[13px] font-extrabold text-[#272727] inline-flex items-center justify-center gap-1">
-                                <i class="ph-fill ph-star text-[#D97706] text-xs" aria-hidden="true"></i>
-                                <?= htmlspecialchars($penjual['rating'], ENT_QUOTES, 'UTF-8') ?>
-                            </p>
-                            <p class="text-[10px] text-[#52525B] mt-0.5"><?= htmlspecialchars($penjual['total_ulasan'], ENT_QUOTES, 'UTF-8') ?></p>
+                        <ul class="space-y-2.5 mt-4 pt-4 border-t border-gray-100 text-[11px] text-[#52525B] leading-relaxed">
+                            <li class="flex items-start gap-2">
+                                <i class="ph ph-lock-key text-[#272727] text-sm shrink-0 mt-0.5" aria-hidden="true"></i>
+                                <span>
+                                    <strong class="text-[#272727] font-semibold">Loot-E Guard:</strong>
+                                    <?= htmlspecialchars($penjual['loote_guard'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </li>
+                        </ul>
+                    <?php else: ?>
+                        <div class="flex items-center gap-3 mt-4">
+                            <div class="w-10 h-10 rounded-full bg-[#272727] text-white flex items-center justify-center font-bold text-sm shrink-0" aria-hidden="true">
+                                <?= htmlspecialchars($penjual['inisial'], ENT_QUOTES, 'UTF-8') ?>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-sm font-bold text-[#272727] inline-flex items-center gap-1.5">
+                                    <span class="truncate"><?= htmlspecialchars($penjual['nama'], ENT_QUOTES, 'UTF-8') ?></span>
+                                    <?php if ($penjual['verified']): ?>
+                                        <i class="ph-fill ph-seal-check text-brand-yellow text-sm shrink-0" title="Verified Seller" aria-hidden="true"></i>
+                                    <?php endif; ?>
+                                </p>
+                                <p class="text-[11px] text-[#52525B] mt-0.5">
+                                    <?= htmlspecialchars($penjual['kota'], ENT_QUOTES, 'UTF-8') ?> &bull; <?= htmlspecialchars($penjual['online_terakhir'], ENT_QUOTES, 'UTF-8') ?>
+                                </p>
+                            </div>
                         </div>
-                        <div class="bg-[#F4F5F7] py-3 px-2 text-center">
-                            <p class="text-xs sm:text-[13px] font-extrabold text-[#272727]">
-                                <?= htmlspecialchars($penjual['transaksi_sukses'], ENT_QUOTES, 'UTF-8') ?>
-                            </p>
-                            <p class="text-[10px] text-[#52525B] mt-0.5">Transaksi Sukses</p>
-                        </div>
-                    </div>
 
-                    <!-- Garansi & Loot-E Guard -->
-                    <ul class="space-y-2.5 mt-4 pt-4 border-t border-gray-100 text-[11px] text-[#52525B] leading-relaxed">
-                        <li class="flex items-start gap-2">
-                            <i class="ph ph-shield-check text-[#272727] text-sm shrink-0 mt-0.5" aria-hidden="true"></i>
-                            <span>
-                                <strong class="text-[#272727] font-semibold">Garansi Toko:</strong>
-                                <?= htmlspecialchars($penjual['garansi_toko'], ENT_QUOTES, 'UTF-8') ?>
-                            </span>
-                        </li>
-                        <li class="flex items-start gap-2">
-                            <i class="ph ph-lock-key text-[#272727] text-sm shrink-0 mt-0.5" aria-hidden="true"></i>
-                            <span>
-                                <strong class="text-[#272727] font-semibold">Loot-E Guard:</strong>
-                                <?= htmlspecialchars($penjual['loote_guard'], ENT_QUOTES, 'UTF-8') ?>
-                            </span>
-                        </li>
-                    </ul>
+                        <!-- Statistik Toko -->
+                        <div class="grid grid-cols-2 gap-2.5 mt-4">
+                            <div class="bg-[#F4F5F7] py-3 px-2 text-center">
+                                <p class="text-xs sm:text-[13px] font-extrabold text-[#272727] inline-flex items-center justify-center gap-1">
+                                    <i class="ph-fill ph-star text-[#D97706] text-xs" aria-hidden="true"></i>
+                                    <?= htmlspecialchars($penjual['rating'], ENT_QUOTES, 'UTF-8') ?>
+                                </p>
+                                <p class="text-[10px] text-[#52525B] mt-0.5"><?= htmlspecialchars($penjual['total_ulasan'], ENT_QUOTES, 'UTF-8') ?></p>
+                            </div>
+                            <div class="bg-[#F4F5F7] py-3 px-2 text-center">
+                                <p class="text-xs sm:text-[13px] font-extrabold text-[#272727]">
+                                    <?= htmlspecialchars($penjual['transaksi_sukses'], ENT_QUOTES, 'UTF-8') ?>
+                                </p>
+                                <p class="text-[10px] text-[#52525B] mt-0.5">Transaksi Sukses</p>
+                            </div>
+                        </div>
+
+                        <!-- Garansi & Loot-E Guard -->
+                        <ul class="space-y-2.5 mt-4 pt-4 border-t border-gray-100 text-[11px] text-[#52525B] leading-relaxed">
+                            <li class="flex items-start gap-2">
+                                <i class="ph ph-shield-check text-[#272727] text-sm shrink-0 mt-0.5" aria-hidden="true"></i>
+                                <span>
+                                    <strong class="text-[#272727] font-semibold">Garansi Toko:</strong>
+                                    <?= htmlspecialchars($penjual['garansi_toko'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </li>
+                            <li class="flex items-start gap-2">
+                                <i class="ph ph-lock-key text-[#272727] text-sm shrink-0 mt-0.5" aria-hidden="true"></i>
+                                <span>
+                                    <strong class="text-[#272727] font-semibold">Loot-E Guard:</strong>
+                                    <?= htmlspecialchars($penjual['loote_guard'], ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </li>
+                        </ul>
+                    <?php endif; ?>
                 </section>
 
                 <!-- Kartu 3: Butuh Bantuan Barter? -->
@@ -1409,54 +1663,118 @@ $tahapan = [
 
     </main>
 
-    <!-- Dialog Modal: Ajukan Barter Baru -->
-    <dialog id="modal-barter-baru" aria-labelledby="modal-barter-title" class="p-6 bg-white rounded-md border border-gray-300 shadow-2xl w-[calc(100%-2rem)] max-w-md backdrop:bg-black/40">
+    <!-- Dialog Modal: Tawar Balik / Ganti Barang Barter -->
+    <dialog id="modal-barter-baru" aria-labelledby="modal-barter-title" class="p-6 bg-white rounded-md border border-gray-300 shadow-2xl w-[calc(100%-2rem)] max-w-lg backdrop:bg-black/40">
         <form id="form-barter-baru" method="POST" action="status_barter.php?id=<?= (int)$barterId ?>" novalidate class="space-y-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfBarter, ENT_QUOTES, 'UTF-8') ?>" />
             <input type="hidden" name="action" value="ajukan_barter_baru" />
             <input type="hidden" name="barter_id" value="<?= (int)$barterId ?>" />
 
             <div class="flex items-center justify-between border-b border-gray-200 pb-2.5">
-                <h3 id="modal-barter-title" class="text-base font-bold text-[#272727]">Ajukan Barter Baru</h3>
+                <h3 id="modal-barter-title" class="text-base font-bold text-[#272727]">Tawar Balik Penawaran Barter</h3>
                 <button type="button" data-close-dialog="modal-barter-baru" class="text-[#52525B] hover:text-[#272727] p-1 font-bold text-lg" aria-label="Tutup dialog">
                     <i class="ph ph-x" aria-hidden="true"></i>
                 </button>
             </div>
             <p class="text-xs text-[#52525B] leading-relaxed">
-                Sesuaikan barang dari katalogmu atau nominal tambahan uang untuk penawaran barter baru terhadap <strong class="text-[#272727]"><?= htmlspecialchars($produkTujuan['nama'], ENT_QUOTES, 'UTF-8') ?></strong>.
+                <?php if ($isSellerView): ?>
+                    Sesuaikan arah penyesuaian dana untuk penawaran barter <strong class="text-[#272727]"><?= htmlspecialchars($barangPembeli['nama'], ENT_QUOTES, 'UTF-8') ?></strong> dengan <strong class="text-[#272727]"><?= htmlspecialchars($produkTujuan['nama'], ENT_QUOTES, 'UTF-8') ?></strong>.
+                <?php else: ?>
+                    Sesuaikan arah penyesuaian dana atau ganti barang tukaran dari katalogmu untuk <strong class="text-[#272727]"><?= htmlspecialchars($produkTujuan['nama'], ENT_QUOTES, 'UTF-8') ?></strong>.
+                <?php endif; ?>
             </p>
+
+            <div id="corridor-info-box" class="bg-[#FFFDF5] border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed">
+                <?php if ($counterRulesSameItem['can_counter']): ?>
+                    Rentang valid<?= $isBuyerView ? ' pada barang yang sama' : '' ?>: <strong><?= htmlspecialchars($counterRulesSameItem['min_label'], ENT_QUOTES, 'UTF-8') ?></strong> s/d <strong><?= htmlspecialchars($counterRulesSameItem['max_label'], ENT_QUOTES, 'UTF-8') ?></strong> (kelipatan Rp 1.000).<?= $isBuyerView ? ' Mengganti barang tukaran akan me-reset batas ini.' : '' ?>
+                <?php else: ?>
+                    <?= $isSellerView
+                        ? 'Selisih tawaran sudah mentok di kelipatan Rp 1.000. Silakan terima atau tolak penawaran pembeli.'
+                        : 'Selisih tawaran pada barang ini sudah mentok di kelipatan Rp 1.000. Ganti barang tukaran dari katalogmu bila ingin mengirim penawaran baru.' ?>
+                <?php endif; ?>
+            </div>
 
             <div id="error-barter-baru" role="alert" class="hidden bg-red-50 border border-red-200 text-red-800 px-3 py-2 text-xs font-medium rounded-sm"></div>
 
-            <div>
-                <label for="select-barang-barter" class="block text-xs font-semibold text-[#272727] mb-1">Barang dari Katalog Saya</label>
-                <select id="select-barang-barter" name="id_produk_ditawarkan"
-                    class="w-full border border-gray-300 rounded-sm p-2.5 text-xs sm:text-sm text-[#272727] bg-white focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30">
-                    <?php if (!empty($katalogSaya)): ?>
-                        <?php foreach ($katalogSaya as $kat): ?>
-                            <option value="<?= (int)$kat['id'] ?>" <?= (int)$kat['id'] === (int)$barangPembeli['id'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars((string)$kat['nama_produk'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars(formatRupiah((int)$kat['harga']), ENT_QUOTES, 'UTF-8') ?>)
+            <?php if ($isBuyerView): ?>
+                <div>
+                    <label for="select-barang-barter" class="block text-xs font-semibold text-[#272727] mb-1">Barang dari Katalog Saya</label>
+                    <select id="select-barang-barter" name="id_produk_ditawarkan"
+                        class="w-full border border-gray-300 rounded-sm p-2.5 text-xs sm:text-sm text-[#272727] bg-white focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30">
+                        <?php if (!empty($katalogSaya)): ?>
+                            <?php foreach ($katalogSaya as $kat): ?>
+                                <option value="<?= (int)$kat['id'] ?>" <?= (int)$kat['id'] === (int)$barangPembeli['id'] ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars((string)$kat['nama_produk'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars(formatRupiah((int)$kat['harga']), ENT_QUOTES, 'UTF-8') ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <option value="<?= (int)$barangPembeli['id'] ?>" selected>
+                                <?= htmlspecialchars($barangPembeli['nama'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars(formatRupiah((int)$barangPembeli['estimasi']), ENT_QUOTES, 'UTF-8') ?>)
                             </option>
-                        <?php endforeach; ?>
+                        <?php endif; ?>
+                    </select>
+                </div>
+            <?php else: ?>
+                <input type="hidden" name="id_produk_ditawarkan" value="<?= (int)$barangPembeli['id'] ?>" />
+            <?php endif; ?>
+
+            <?php
+            $suggestedBarter = netCashToBarter((int)$counterRulesSameItem['suggested_net']);
+            $defaultModalPihak = $counterRulesSameItem['can_counter'] ? $suggestedBarter['penanggung_dana'] : $penanggungAktif;
+            $defaultModalDana  = $counterRulesSameItem['can_counter'] ? (int)$suggestedBarter['tambah_dana'] : (int)$tambahanUangAktif;
+            ?>
+            <fieldset class="space-y-2">
+                <legend class="block text-xs font-semibold text-[#272727] mb-1">Arah Penyesuaian Dana</legend>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label class="border border-gray-300 rounded-sm p-2.5 flex items-center gap-2 text-xs font-semibold text-[#272727] hover:bg-gray-50">
+                        <input type="radio" name="penanggung_dana" value="tidak_ada" <?= $defaultModalPihak === 'tidak_ada' ? 'checked' : '' ?> class="accent-[#272727]" />
+                        <span>Tukar Setara</span>
+                    </label>
+                    <label class="border border-gray-300 rounded-sm p-2.5 flex items-center gap-2 text-xs font-semibold text-[#272727] hover:bg-gray-50">
+                        <input type="radio" name="penanggung_dana" value="pembeli" <?= $defaultModalPihak === 'pembeli' ? 'checked' : '' ?> class="accent-[#272727]" />
+                        <span><?= $isSellerView ? 'Pembeli Tambah' : 'Saya Tambah' ?></span>
+                    </label>
+                    <label class="border border-gray-300 rounded-sm p-2.5 flex items-center gap-2 text-xs font-semibold text-[#272727] hover:bg-gray-50">
+                        <input type="radio" name="penanggung_dana" value="penjual" <?= $defaultModalPihak === 'penjual' ? 'checked' : '' ?> class="accent-[#272727]" />
+                        <span><?= $isSellerView ? 'Saya Tambah' : 'Penjual Tambah' ?></span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <div id="wrapper-tambahan-baru" class="<?= $defaultModalPihak === 'tidak_ada' ? 'hidden' : '' ?>">
+                <label id="label-tambahan-baru" for="input-tambahan-baru" class="block text-xs font-semibold text-[#272727] mb-1">
+                    <?php if ($isSellerView): ?>
+                        <?= $defaultModalPihak === 'pembeli' ? 'Nominal yang Diminta dari Pembeli (Rp)' : 'Nominal yang Kamu Tambahkan ke Pembeli (Rp)' ?>
                     <?php else: ?>
-                        <option value="<?= (int)$barangPembeli['id'] ?>" selected>
-                            <?= htmlspecialchars($barangPembeli['nama'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars(formatRupiah((int)$barangPembeli['estimasi']), ENT_QUOTES, 'UTF-8') ?>)
-                        </option>
+                        <?= $defaultModalPihak === 'penjual' ? 'Nominal yang Diminta dari Penjual (Rp)' : 'Nominal yang Kamu Tambahkan (Rp)' ?>
                     <?php endif; ?>
-                </select>
+                </label>
+                <div class="flex items-center border border-gray-300 rounded-sm bg-white focus-within:border-brand-yellow focus-within:ring-2 focus-within:ring-brand-yellow/30">
+                    <span class="pl-3 pr-2 text-xs font-bold text-gray-600 select-none">Rp</span>
+                    <input
+                        type="text"
+                        id="input-tambahan-baru"
+                        name="tambah_dana"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        placeholder="Kelipatan 1.000"
+                        value="<?= $defaultModalDana > 0 ? number_format($defaultModalDana, 0, ',', '.') : '' ?>"
+                        class="w-full py-2.5 pr-3 text-sm font-bold text-[#272727] bg-transparent focus:outline-none tabular-nums" />
+                </div>
+                <div id="round-counter-box" class="hidden mt-1.5 flex items-center gap-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-sm">
+                    <span>Wajib kelipatan Rp 1.000.</span>
+                    <button type="button" id="btn-round-counter" class="font-bold text-[#272727] underline">Bulatkan</button>
+                </div>
             </div>
 
             <div>
-                <label for="input-tambahan-baru" class="block text-xs font-semibold text-[#272727] mb-1">Nominal Tambahan Uang (Rp)</label>
-                <input
-                    type="number"
-                    id="input-tambahan-baru"
-                    name="tambah_dana"
-                    value="<?= (int)$penawaran['tambahan_uang_diminta'] ?>"
-                    min="0"
-                    max="2000000000"
-                    step="1000"
-                    class="w-full border border-gray-300 rounded-sm p-2.5 text-sm text-[#272727] focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30" />
+                <div class="flex items-center justify-between mb-1">
+                    <label for="input-catatan-counter" class="text-xs font-semibold text-[#272727]">Catatan Penawaran (Opsional)</label>
+                    <span id="counter-note-len" class="text-[11px] text-gray-500 tabular-nums">0/300</span>
+                </div>
+                <textarea id="input-catatan-counter" name="catatan_counter" rows="2" maxlength="300"
+                    placeholder="Jelaskan alasan penawaran atau kondisi barang..."
+                    class="w-full border border-gray-300 rounded-sm p-2.5 text-xs text-[#272727] focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 resize-y"></textarea>
             </div>
 
             <div class="flex justify-end gap-2 pt-2">
@@ -1464,13 +1782,82 @@ $tahapan = [
                     Batal
                 </button>
                 <button type="submit" id="submit-barter-baru" class="px-4 py-2 min-h-[40px] bg-brand-yellow rounded-sm text-[#272727] text-xs font-bold hover:brightness-95 transition">
-                    Kirim Barter Baru
+                    Kirim Tawar Balik
                 </button>
             </div>
         </form>
     </dialog>
 
-    <!-- Dialog Modal: Konfirmasi Terima / Tolak -->
+    <!-- Dialog Modal: Tolak Penawaran Barter (Pilihan Cepat Checklist + Ketik Sendiri) -->
+    <dialog id="modal-tolak-barter"
+        aria-labelledby="modal-tolak-title"
+        class="p-0 bg-transparent max-w-[440px] w-[calc(100%-2rem)] m-auto overflow-visible">
+        <div class="bg-white text-[#272727] rounded-lg border border-gray-200 shadow-lg p-5 space-y-3.5 text-left max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-3 border-b border-gray-100 pb-2.5">
+                <div class="min-w-0">
+                    <h3 id="modal-tolak-title" class="text-[15px] font-bold text-[#18181B] tracking-tight leading-snug">
+                        <?= $isSellerView ? 'Tolak Pengajuan Barter Pembeli' : 'Tolak Penawaran Balik Penjual' ?>
+                    </h3>
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        Pilih atau tulis alasan penolakan (opsional).
+                    </p>
+                </div>
+                <button type="button"
+                    data-close-dialog="modal-tolak-barter"
+                    class="w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center text-gray-400 hover:text-[#272727] hover:bg-gray-100 rounded-md transition shrink-0"
+                    aria-label="Tutup dialog">
+                    <i class="ph-bold ph-x text-sm" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <!-- Pilihan Cepat Alasan (Checklist) -->
+            <div class="space-y-2">
+                <span class="block text-xs font-semibold text-[#272727]">Pilihan cepat</span>
+                <div class="space-y-1.5">
+                    <?php foreach ($rejectPresets as $presetText): ?>
+                        <label class="flex items-center gap-2.5 px-3 py-2 rounded-md border border-gray-200 hover:border-gray-300 bg-white has-[:checked]:bg-gray-50 has-[:checked]:border-[#272727] text-xs text-[#272727] transition cursor-pointer">
+                            <input type="checkbox" name="reject_preset[]" value="<?= htmlspecialchars($presetText, ENT_QUOTES, 'UTF-8') ?>"
+                                class="reject-preset-cb w-4 h-4 rounded border-gray-300 accent-[#272727] shrink-0" />
+                            <span><?= htmlspecialchars($presetText, ENT_QUOTES, 'UTF-8') ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <!-- Ketik Alasan Sendiri -->
+            <div>
+                <label for="input-alasan-tolak" class="block text-xs font-semibold text-[#272727] mb-1">
+                    Alasan tambahan <span class="font-normal text-gray-400">(Opsional)</span>
+                </label>
+                <textarea id="input-alasan-tolak"
+                    rows="2"
+                    maxlength="200"
+                    placeholder="Tulis alasan lain jika diperlukan..."
+                    class="w-full bg-white border border-gray-200 rounded-md px-3 py-2 text-xs text-[#272727] placeholder-gray-400 focus:outline-none focus:border-[#272727] focus:ring-2 focus:ring-brand-yellow/35 transition resize-none"></textarea>
+            </div>
+
+            <?php if ($isBuyerView): ?>
+                <p class="text-[11px] text-gray-500 leading-relaxed">
+                    Menolak penawaran akan menutup sesi ini dan memberlakukan masa jeda 30 menit sebelum mengajukan barter ulang.
+                </p>
+            <?php endif; ?>
+
+            <div class="pt-2.5 border-t border-gray-100 flex items-center justify-end gap-2">
+                <button type="button"
+                    data-close-dialog="modal-tolak-barter"
+                    class="min-h-[40px] px-4 py-2 border border-gray-300 rounded-md text-xs font-semibold text-[#272727] bg-white hover:bg-gray-50 transition">
+                    Batal
+                </button>
+                <button type="button"
+                    id="submit-tolak-barter"
+                    class="min-h-[40px] px-4 py-2 bg-[#DC2626] hover:bg-[#B91C1C] rounded-md text-white text-xs font-bold active:scale-[0.98] transition">
+                    Ya, Tolak Penawaran
+                </button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- Dialog Modal: Konfirmasi Terima / Batalkan -->
     <dialog id="modal-konfirmasi-aksi" aria-labelledby="modal-konfirmasi-title" class="p-6 bg-white rounded-md border border-gray-300 shadow-2xl w-[calc(100%-2rem)] max-w-sm backdrop:bg-black/40">
         <div class="space-y-4">
             <div class="flex items-center justify-between border-b border-gray-200 pb-2.5">
@@ -1506,7 +1893,8 @@ $tahapan = [
         (function() {
             const barterId = <?= (int)$barterId ?>;
             const csrfToken = <?= json_encode($csrfBarter, JSON_UNESCAPED_UNICODE) ?>;
-            const penjualNama = <?= json_encode($penjual['nama'], JSON_UNESCAPED_UNICODE) ?>;
+            const lawanNama = <?= json_encode($lawanNama, JSON_UNESCAPED_UNICODE) ?>;
+            const isSellerView = <?= $isSellerView ? 'true' : 'false' ?>;
 
             // Countdown timer (berlaku untuk batas_waktu aktif maupun masa jeda 30 menit pasca ditolak)
             const countdownEl = document.getElementById('barter-countdown');
@@ -1544,9 +1932,25 @@ $tahapan = [
 
             const modalBarterBaru = document.getElementById('modal-barter-baru');
             const formBarterBaru = document.getElementById('form-barter-baru');
+            const selectBarangBarter = document.getElementById('select-barang-barter');
+            const corridorInfoBox = document.getElementById('corridor-info-box');
+            const wrapperTambahanBaru = document.getElementById('wrapper-tambahan-baru');
+            const labelTambahanBaru = document.getElementById('label-tambahan-baru');
             const inputTambahan = document.getElementById('input-tambahan-baru');
+            const roundCounterBox = document.getElementById('round-counter-box');
+            const btnRoundCounter = document.getElementById('btn-round-counter');
+            const inputCatatanCounter = document.getElementById('input-catatan-counter');
+            const counterNoteLen = document.getElementById('counter-note-len');
             const errorBarter = document.getElementById('error-barter-baru');
             const submitBarterBtn = document.getElementById('submit-barter-baru');
+            const penanggungRadios = formBarterBaru ? formBarterBaru.querySelectorAll('input[name="penanggung_dana"]') : [];
+
+            const CURRENT_OFFERED_ID = <?= (int)$currentOfferedId ?>;
+            const COUNTER_RULES = <?= json_encode($counterRulesSameItem, JSON_UNESCAPED_UNICODE) ?>;
+
+            const modalTolak = document.getElementById('modal-tolak-barter');
+            const submitTolakBtn = document.getElementById('submit-tolak-barter');
+            const inputAlasanTolak = document.getElementById('input-alasan-tolak');
 
             const modalKonfirmasi = document.getElementById('modal-konfirmasi-aksi');
             const modalKonfirmasiTitle = document.getElementById('modal-konfirmasi-title');
@@ -1573,17 +1977,106 @@ $tahapan = [
                 }, 4000);
             }
 
-            function submitBarterAction(action) {
+            function formatNumberDots(num) {
+                const safe = Math.max(0, Math.round(Number(num) || 0));
+                return safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+            }
+
+            function parseDigits(val) {
+                const d = String(val || '').replace(/[^\d]/g, '');
+                return d ? parseInt(d, 10) : 0;
+            }
+
+            function getModalPenanggung() {
+                let selected = 'tidak_ada';
+                penanggungRadios.forEach(function(r) {
+                    if (r.checked) selected = r.value;
+                });
+                return selected;
+            }
+
+            function syncModalCounterState() {
+                const pihak = getModalPenanggung();
+                if (wrapperTambahanBaru) {
+                    wrapperTambahanBaru.classList.toggle('hidden', pihak === 'tidak_ada');
+                }
+                if (labelTambahanBaru && pihak !== 'tidak_ada') {
+                    if (isSellerView) {
+                        labelTambahanBaru.textContent = pihak === 'pembeli'
+                            ? 'Nominal yang Diminta dari Pembeli (Rp)'
+                            : 'Nominal yang Kamu Tambahkan ke Pembeli (Rp)';
+                    } else {
+                        labelTambahanBaru.textContent = pihak === 'penjual'
+                            ? 'Nominal yang Diminta dari Penjual (Rp)'
+                            : 'Nominal yang Kamu Tambahkan (Rp)';
+                    }
+                }
+                if (inputTambahan && roundCounterBox) {
+                    const num = parseDigits(inputTambahan.value);
+                    if (pihak !== 'tidak_ada' && num > 0 && num % 1000 !== 0) {
+                        const rounded = Math.max(1000, Math.round(num / 1000) * 1000);
+                        if (btnRoundCounter) {
+                            btnRoundCounter.textContent = 'Bulatkan ke Rp ' + formatNumberDots(rounded);
+                            btnRoundCounter.dataset.rounded = String(rounded);
+                        }
+                        roundCounterBox.classList.remove('hidden');
+                    } else {
+                        roundCounterBox.classList.add('hidden');
+                    }
+                }
+                if (selectBarangBarter && corridorInfoBox) {
+                    const sameItem = Number(selectBarangBarter.value) === Number(CURRENT_OFFERED_ID);
+                    if (!sameItem) {
+                        corridorInfoBox.textContent = 'Kamu memilih barang tukaran baru dari katalogmu. Batas koridor sebelumnya di-reset penuh (kelipatan Rp 1.000).';
+                    } else if (COUNTER_RULES.can_counter) {
+                        corridorInfoBox.innerHTML = 'Rentang valid pada barang yang sama: <strong>' + COUNTER_RULES.min_label + '</strong> s/d <strong>' + COUNTER_RULES.max_label + '</strong> (kelipatan Rp 1.000).';
+                    } else {
+                        corridorInfoBox.textContent = 'Selisih tawaran pada barang ini sudah mentok di kelipatan Rp 1.000. Ganti barang tukaran bila ingin mengirim penawaran baru.';
+                    }
+                }
+            }
+
+            penanggungRadios.forEach(function(r) {
+                r.addEventListener('change', syncModalCounterState);
+            });
+            if (selectBarangBarter) {
+                selectBarangBarter.addEventListener('change', syncModalCounterState);
+            }
+            if (inputTambahan) {
+                inputTambahan.addEventListener('input', function() {
+                    const num = parseDigits(inputTambahan.value);
+                    inputTambahan.value = num > 0 ? formatNumberDots(num) : '';
+                    if (errorBarter) errorBarter.classList.add('hidden');
+                    syncModalCounterState();
+                });
+            }
+            if (btnRoundCounter && inputTambahan) {
+                btnRoundCounter.addEventListener('click', function() {
+                    const rounded = Number(this.dataset.rounded || 0);
+                    if (rounded >= 1000) {
+                        inputTambahan.value = formatNumberDots(rounded);
+                        syncModalCounterState();
+                        inputTambahan.focus();
+                    }
+                });
+            }
+            if (inputCatatanCounter && counterNoteLen) {
+                inputCatatanCounter.addEventListener('input', function() {
+                    counterNoteLen.textContent = inputCatatanCounter.value.length + '/300';
+                });
+            }
+
+            function submitBarterAction(action, extraFields) {
                 const form = document.createElement('form');
                 form.method = 'POST';
                 form.action = 'status_barter.php?id=' + barterId;
                 form.className = 'hidden';
 
-                const fields = {
+                const fields = Object.assign({
                     csrf_token: csrfToken,
                     action: action,
                     barter_id: String(barterId)
-                };
+                }, extraFields || {});
 
                 Object.keys(fields).forEach(function(key) {
                     const input = document.createElement('input');
@@ -1606,7 +2099,7 @@ $tahapan = [
                 });
             });
 
-            [modalBarterBaru, modalKonfirmasi].forEach(function(dlg) {
+            [modalBarterBaru, modalTolak, modalKonfirmasi].forEach(function(dlg) {
                 if (!dlg) return;
                 dlg.addEventListener('click', function(e) {
                     const rect = dlg.getBoundingClientRect();
@@ -1624,15 +2117,39 @@ $tahapan = [
 
             if (formBarterBaru) {
                 formBarterBaru.addEventListener('submit', function(e) {
-                    const tambahan = inputTambahan ? parseInt(inputTambahan.value || '0', 10) : 0;
-                    if (isNaN(tambahan) || tambahan < 0) {
+                    const pihak = getModalPenanggung();
+                    const nominal = inputTambahan ? parseDigits(inputTambahan.value) : 0;
+                    if (pihak !== 'tidak_ada' && (nominal < 1000 || nominal % 1000 !== 0)) {
                         e.preventDefault();
                         if (errorBarter) {
-                            errorBarter.textContent = 'Masukkan nominal tambahan uang yang valid (minimal Rp 0).';
+                            errorBarter.textContent = 'Nominal tambahan uang wajib kelipatan Rp 1.000 (minimal Rp 1.000), atau pilih Tukar Setara.';
                             errorBarter.classList.remove('hidden');
                         }
+                        syncModalCounterState();
                         return;
                     }
+
+                    const sameItem = !selectBarangBarter || Number(selectBarangBarter.value) === Number(CURRENT_OFFERED_ID);
+                    const netVal = pihak === 'pembeli' ? nominal : (pihak === 'penjual' ? -nominal : 0);
+                    if (sameItem) {
+                        if (!COUNTER_RULES.can_counter) {
+                            e.preventDefault();
+                            if (errorBarter) {
+                                errorBarter.textContent = 'Selisih tawaran pada barang ini sudah mentok. Pilih barang lain dari katalog atau terima penawaran penjual.';
+                                errorBarter.classList.remove('hidden');
+                            }
+                            return;
+                        }
+                        if (netVal < Number(COUNTER_RULES.min_net_allowed) || netVal > Number(COUNTER_RULES.max_net_allowed)) {
+                            e.preventDefault();
+                            if (errorBarter) {
+                                errorBarter.textContent = 'Tawaran pada barang yang sama harus berada di antara "' + COUNTER_RULES.min_label + '" hingga "' + COUNTER_RULES.max_label + '".';
+                                errorBarter.classList.remove('hidden');
+                            }
+                            return;
+                        }
+                    }
+
                     if (submitBarterBtn) submitBarterBtn.disabled = true;
                 });
             }
@@ -1641,7 +2158,7 @@ $tahapan = [
                 btnTerima.addEventListener('click', function() {
                     pendingConfirmAction = 'terima_barter';
                     if (modalKonfirmasiTitle) modalKonfirmasiTitle.textContent = 'Terima & Lanjut Checkout';
-                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Kamu akan menyetujui penawaran balik barter dari ' + penjualNama + ' dan melanjutkan ke tahap checkout via Rekber Loot-E.';
+                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Kamu menyetujui kesepakatan barter dengan ' + lawanNama + '. Stok kedua barang ditahan selama 1 jam untuk Dual-Checkout ke Rekber Loot-E.';
                     if (btnKonfirmasiYa) {
                         btnKonfirmasiYa.textContent = 'Ya, Terima & Checkout';
                         btnKonfirmasiYa.className = 'px-4 py-2 min-h-[40px] bg-brand-yellow rounded-sm text-[#272727] text-xs font-bold hover:brightness-95 transition';
@@ -1663,16 +2180,29 @@ $tahapan = [
                 });
             }
 
-            if (btnTolak && modalKonfirmasi) {
+            if (btnTolak && modalTolak) {
                 btnTolak.addEventListener('click', function() {
-                    pendingConfirmAction = 'tolak_penawaran';
-                    if (modalKonfirmasiTitle) modalKonfirmasiTitle.textContent = 'Tolak Penawaran Barter';
-                    if (modalKonfirmasiDesc) modalKonfirmasiDesc.textContent = 'Yakin ingin menolak penawaran balik barter dari penjual ini?';
-                    if (btnKonfirmasiYa) {
-                        btnKonfirmasiYa.textContent = 'Ya, Tolak Penawaran';
-                        btnKonfirmasiYa.className = 'px-4 py-2 min-h-[40px] bg-[#DC2626] rounded-sm text-white text-xs font-bold hover:bg-[#B91C1C] transition';
-                    }
-                    modalKonfirmasi.showModal();
+                    modalTolak.querySelectorAll('.reject-preset-cb').forEach(function(cb) {
+                        cb.checked = false;
+                    });
+                    if (inputAlasanTolak) inputAlasanTolak.value = '';
+                    if (submitTolakBtn) submitTolakBtn.disabled = false;
+                    modalTolak.showModal();
+                });
+            }
+
+            if (submitTolakBtn && modalTolak) {
+                submitTolakBtn.addEventListener('click', function() {
+                    const selected = Array.from(modalTolak.querySelectorAll('.reject-preset-cb:checked'))
+                        .map(function(cb) { return cb.value.trim(); })
+                        .filter(Boolean);
+                    const customText = inputAlasanTolak ? inputAlasanTolak.value.trim() : '';
+                    if (customText) selected.push(customText);
+                    const combinedReason = selected.join('; ').slice(0, 255);
+
+                    submitTolakBtn.disabled = true;
+                    modalTolak.close();
+                    submitBarterAction('tolak_penawaran', { alasan_tolak: combinedReason });
                 });
             }
 

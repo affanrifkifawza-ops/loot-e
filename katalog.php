@@ -123,7 +123,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $namaProduk = (string)$prod['nama_produk'];
 
         if ($action === 'nonaktifkan') {
-            if (!in_array($prod['status_produk'], ['tersedia', 'habis'], true)) {
+            ensureBarterSchemaColumns($db);
+            sinkronkanKadaluarsaBarter($db);
+
+            $stmtHeldBarter = $db->prepare("
+                SELECT COUNT(*)
+                FROM barter b
+                WHERE (b.id_produk_diincar = ? OR b.id_produk_ditawarkan = ?)
+                  AND b.status = 'diterima'
+                  AND b.stok_ditahan = 1
+                  AND (
+                      SELECT COUNT(DISTINCT ps.id_pembeli)
+                      FROM pesanan ps
+                      WHERE ps.id_barter = b.id
+                        AND ps.status_pesanan <> 'dibatalkan'
+                  ) < 2
+            ");
+            $stmtHeldBarter->execute([$produkId, $produkId]);
+            $hasPendingDualCheckout = (int)$stmtHeldBarter->fetchColumn() > 0;
+
+            if ($hasPendingDualCheckout) {
+                $db->rollBack();
+                $_SESSION['katalog_flash'] = [
+                    'type'    => 'error',
+                    'message' => "Produk \"{$namaProduk}\" sedang ditahan dalam masa Dual-Checkout barter (batas 1 jam). Tunggu proses pembayaran kedua pihak selesai atau kedaluwarsa terlebih dahulu.",
+                ];
+            } elseif (!in_array($prod['status_produk'], ['tersedia', 'habis'], true)) {
                 $db->rollBack();
                 $_SESSION['katalog_flash'] = [
                     'type'    => 'error',

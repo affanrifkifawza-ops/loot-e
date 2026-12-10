@@ -8,6 +8,8 @@ if (!isLoggedIn()) {
 }
 
 $db = getDbConnection();
+ensureBarterSchemaColumns($db);
+sinkronkanKadaluarsaBarter($db);
 $userId = (int)$_SESSION['user_id'];
 
 $stmtUser = $db->prepare("
@@ -74,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Content-Type: application/json; charset=utf-8');
         try {
             $stmtCheck = $db->prepare("
-                SELECT id, status_pesanan, nomor_resi
+                SELECT id, id_barter, status_pesanan, nomor_resi
                 FROM pesanan
                 WHERE id = ? AND id_pembeli = ?
                 LIMIT 1
@@ -86,6 +88,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 http_response_code(404);
                 echo json_encode(['success' => false, 'message' => 'Pesanan tidak ditemukan.']);
                 exit;
+            }
+
+            $barterIdOrder = isset($row['id_barter']) && $row['id_barter'] !== null ? (int)$row['id_barter'] : null;
+            if ($barterIdOrder !== null && $barterIdOrder > 0) {
+                sinkronkanKadaluarsaBarter($db, $barterIdOrder);
+                $lockInfo = apakahPengirimanBarterTerkunci($db, $barterIdOrder);
+                if ($lockInfo['locked']) {
+                    echo json_encode([
+                        'success'                => true,
+                        'order_id'               => $orderId,
+                        'status'                 => (string)$row['status_pesanan'],
+                        'barter_waiting_partner' => true,
+                        'nomor_resi'             => '',
+                    ]);
+                    exit;
+                }
             }
 
             if ($row['status_pesanan'] === 'dibayar') {
@@ -407,7 +425,7 @@ $statusMetaMap = [
 $orders = [];
 try {
     $stmtOrders = $db->prepare("
-        SELECT id, tipe_transaksi, biaya_layanan, total_harga, metode_bayar,
+        SELECT id, id_barter, tipe_transaksi, biaya_layanan, total_harga, metode_bayar,
                alamat_kirim, nomor_resi, status_pesanan, created_at
         FROM pesanan
         WHERE id_pembeli = ?
@@ -523,27 +541,40 @@ try {
             $meta = $statusMetaMap[$dbStatus] ?? $statusMetaMap['menunggu_pembayaran'];
             $isArrived = ($dbStatus === 'dikirim') && !empty($_SESSION['demo_arrived_orders'][$oid]);
 
-            $statusLabelDisplay = $isArrived ? 'Tiba di Tujuan' : $meta['label'];
-            $statusIconDisplay  = $isArrived ? 'ph-map-pin-line' : $meta['icon'];
-            $statusClassDisplay = $isArrived ? 'text-emerald-700' : $meta['class'];
+            $barterIdOrder = isset($row['id_barter']) && $row['id_barter'] !== null ? (int)$row['id_barter'] : null;
+            $barterLock    = ($dbStatus === 'dibayar' && $barterIdOrder !== null && $barterIdOrder > 0)
+                ? apakahPengirimanBarterTerkunci($db, $barterIdOrder)
+                : ['locked' => false];
+            $isBarterLocked = !empty($barterLock['locked']);
+
+            if ($isBarterLocked) {
+                $statusLabelDisplay = 'Menunggu Lawan Barter Checkout';
+                $statusIconDisplay  = 'ph-hourglass-medium';
+                $statusClassDisplay = 'text-[#B45309]';
+            } else {
+                $statusLabelDisplay = $isArrived ? 'Tiba di Tujuan' : $meta['label'];
+                $statusIconDisplay  = $isArrived ? 'ph-map-pin-line' : $meta['icon'];
+                $statusClassDisplay = $isArrived ? 'text-emerald-700' : $meta['class'];
+            }
 
             $orders[] = [
-                'id'           => $oid,
-                'order_code'   => $orderCode,
-                'tanggal'      => formatTanggalPesanan((string)$row['created_at']),
-                'timestamp'    => $ts,
-                'toko'         => $tokoLabel,
-                'db_status'    => $dbStatus,
-                'is_arrived'   => $isArrived,
-                'has_return'   => !empty($returnByOrder[$oid]),
-                'review'       => $reviewByOrder[$oid] ?? null,
-                'status_key'   => $meta['tab_key'],
-                'status_label' => $statusLabelDisplay,
-                'status_icon'  => $statusIconDisplay,
-                'status_class' => $statusClassDisplay,
-                'total'        => (int)$row['total_harga'],
-                'nomor_resi'   => trim((string)($row['nomor_resi'] ?? '')),
-                'items'        => $formattedItems,
+                'id'            => $oid,
+                'order_code'    => $orderCode,
+                'tanggal'       => formatTanggalPesanan((string)$row['created_at']),
+                'timestamp'     => $ts,
+                'toko'          => $tokoLabel,
+                'db_status'     => $dbStatus,
+                'barter_locked' => $isBarterLocked,
+                'is_arrived'    => $isArrived,
+                'has_return'    => !empty($returnByOrder[$oid]),
+                'review'        => $reviewByOrder[$oid] ?? null,
+                'status_key'    => $meta['tab_key'],
+                'status_label'  => $statusLabelDisplay,
+                'status_icon'   => $statusIconDisplay,
+                'status_class'  => $statusClassDisplay,
+                'total'         => (int)$row['total_harga'],
+                'nomor_resi'    => trim((string)($row['nomor_resi'] ?? '')),
+                'items'         => $formattedItems,
             ];
         }
     }
@@ -780,6 +811,7 @@ $hasAnyOrders = !empty($orders);
                                 data-order-id="<?= (int)$order['id'] ?>"
                                 data-order-code="<?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?>"
                                 data-db-status="<?= htmlspecialchars($order['db_status'], ENT_QUOTES, 'UTF-8') ?>"
+                                data-barter-locked="<?= !empty($order['barter_locked']) ? '1' : '0' ?>"
                                 data-arrived="<?= $order['is_arrived'] ? '1' : '0' ?>"
                                 data-has-return="<?= !empty($order['has_return']) ? '1' : '0' ?>"
                                 data-resi="<?= htmlspecialchars($order['nomor_resi'], ENT_QUOTES, 'UTF-8') ?>"
@@ -1655,9 +1687,9 @@ $hasAnyOrders = !empty($orders);
                 const dbStatus = card.dataset.dbStatus;
                 if (!orderId) return;
 
-                if (dbStatus === 'dibayar') {
+                if (dbStatus === 'dibayar' && card.dataset.barterLocked !== '1') {
                     setTimeout(function () {
-                        if (card.dataset.dbStatus !== 'dibayar') return;
+                        if (card.dataset.dbStatus !== 'dibayar' || card.dataset.barterLocked === '1') return;
                         postDemoAction('demo_ship_order', orderId).then(function (data) {
                             if (data && data.success && data.status === 'dikirim') {
                                 transitionCardToShipped(card, data.nomor_resi || '');

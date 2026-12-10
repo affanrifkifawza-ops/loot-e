@@ -11,6 +11,8 @@ if (!isLoggedIn()) {
 }
 
 $db = getDbConnection();
+ensureBarterSchemaColumns($db);
+sinkronkanKadaluarsaBarter($db);
 $userId = (int)$_SESSION['user_id'];
 
 $stmtUser = $db->prepare("
@@ -206,7 +208,7 @@ function fetchOrderDetailRow(PDO $db, int $userId, int $orderId): ?array
 {
     if ($orderId > 0) {
         $stmt = $db->prepare("
-            SELECT id, id_pembeli, tipe_transaksi, kurir, biaya_pengiriman,
+            SELECT id, id_pembeli, id_barter, tipe_transaksi, kurir, biaya_pengiriman,
                    biaya_layanan, biaya_proteksi, total_harga, metode_bayar,
                    provider_bayar, alamat_kirim, catatan_penjual, nomor_resi,
                    status_pesanan, created_at
@@ -220,7 +222,7 @@ function fetchOrderDetailRow(PDO $db, int $userId, int $orderId): ?array
     }
 
     $stmt = $db->prepare("
-        SELECT id, id_pembeli, tipe_transaksi, kurir, biaya_pengiriman,
+        SELECT id, id_pembeli, id_barter, tipe_transaksi, kurir, biaya_pengiriman,
                biaya_layanan, biaya_proteksi, total_harga, metode_bayar,
                provider_bayar, alamat_kirim, catatan_penjual, nomor_resi,
                status_pesanan, created_at
@@ -388,12 +390,25 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
         $activeStep = 1;
         $progressPct = 0;
     } elseif ($dbStatus === 'dibayar') {
+        $barterIdOrder = isset($orderRow['id_barter']) && $orderRow['id_barter'] !== null ? (int)$orderRow['id_barter'] : null;
+        $barterLockInfo = ($barterIdOrder !== null && $barterIdOrder > 0)
+            ? apakahPengirimanBarterTerkunci($db, $barterIdOrder)
+            : ['locked' => false];
+
         $uiStatusKey = 'dibayar';
-        $statusLabel = 'Sedang Diproses';
-        $statusIcon = 'ph-package';
-        $statusSummary = 'Pembayaran terverifikasi. Penjual sedang mengemas barang sebelum diserahkan ke kurir ' . $courierMeta['courier'] . '.';
-        $shippingStatusText = 'Diproses Penjual';
-        $shippingDotClass = 'bg-brand-yellow';
+        if (!empty($barterLockInfo['locked'])) {
+            $statusLabel = 'Menunggu Lawan Barter Checkout';
+            $statusIcon = 'ph-hourglass-medium';
+            $statusSummary = 'Pembayaran bagianmu sudah aman di Rekber Loot-E. Pengiriman kedua paket otomatis berjalan setelah lawan barter menyelesaikan Checkout dalam batas waktu 1 jam.';
+            $shippingStatusText = 'Tertahan Rekber';
+            $shippingDotClass = 'bg-amber-500';
+        } else {
+            $statusLabel = 'Sedang Diproses';
+            $statusIcon = 'ph-package';
+            $statusSummary = 'Pembayaran terverifikasi. Penjual sedang mengemas barang sebelum diserahkan ke kurir ' . $courierMeta['courier'] . '.';
+            $shippingStatusText = 'Diproses Penjual';
+            $shippingDotClass = 'bg-brand-yellow';
+        }
         $activeStep = 2;
         $progressPct = 33.3333;
     } elseif ($dbStatus === 'dikirim' && !$isArrived) {
@@ -591,9 +606,10 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
             'metode_waktu'     => formatWaktuDetailId($createdTs),
             'metode_icon'      => $metodeIcon,
         ],
-        'seller_primary'       => $sellerPrimary,
-        'return_request'       => null,
-        'review'               => null,
+        'seller_primary'         => $sellerPrimary,
+        'barter_waiting_partner' => !empty($barterLockInfo['locked']),
+        'return_request'         => null,
+        'review'                 => null,
     ];
 
     try {
@@ -692,21 +708,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($row['status_pesanan'] === 'dibayar') {
-                $resi = trim((string)($row['nomor_resi'] ?? ''));
-                if ($resi === '') {
-                    $resi = 'LTE' . date('Ymd') . str_pad((string)$orderIdPost, 4, '0', STR_PAD_LEFT);
+                $barterIdOrder = isset($row['id_barter']) && $row['id_barter'] !== null ? (int)$row['id_barter'] : null;
+                $barterLocked  = false;
+                if ($barterIdOrder !== null && $barterIdOrder > 0) {
+                    sinkronkanKadaluarsaBarter($db, $barterIdOrder);
+                    $lockInfo = apakahPengirimanBarterTerkunci($db, $barterIdOrder);
+                    $barterLocked = !empty($lockInfo['locked']);
                 }
-                $stmtShip = $db->prepare("
-                    UPDATE pesanan
-                    SET status_pesanan = 'dikirim', nomor_resi = ?
-                    WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dibayar'
-                ");
-                $stmtShip->execute([$resi, $orderIdPost, $userId]);
 
-                if (!isset($_SESSION['demo_shipped_at']) || !is_array($_SESSION['demo_shipped_at'])) {
-                    $_SESSION['demo_shipped_at'] = [];
+                if (!$barterLocked) {
+                    $resi = trim((string)($row['nomor_resi'] ?? ''));
+                    if ($resi === '') {
+                        $resi = 'LTE' . date('Ymd') . str_pad((string)$orderIdPost, 4, '0', STR_PAD_LEFT);
+                    }
+                    $stmtShip = $db->prepare("
+                        UPDATE pesanan
+                        SET status_pesanan = 'dikirim', nomor_resi = ?
+                        WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dibayar'
+                    ");
+                    $stmtShip->execute([$resi, $orderIdPost, $userId]);
+
+                    if (!isset($_SESSION['demo_shipped_at']) || !is_array($_SESSION['demo_shipped_at'])) {
+                        $_SESSION['demo_shipped_at'] = [];
+                    }
+                    $_SESSION['demo_shipped_at'][$orderIdPost] = time();
                 }
-                $_SESSION['demo_shipped_at'][$orderIdPost] = time();
                 $row = fetchOrderDetailRow($db, $userId, $orderIdPost);
             }
 
@@ -2110,7 +2136,7 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 clearDemoTimers();
                 if (!currentDetail || !currentDetail.id) return;
 
-                if (currentDetail.db_status === 'dibayar') {
+                if (currentDetail.db_status === 'dibayar' && !currentDetail.barter_waiting_partner) {
                     demoShipTimer = setTimeout(function () {
                         if (!currentDetail || currentDetail.db_status !== 'dibayar') return;
                         postDemoAction('demo_ship_order', currentDetail.id).then(function (data) {

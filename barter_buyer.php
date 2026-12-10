@@ -80,9 +80,13 @@ $barterItems = [];
 
 if ($db instanceof PDO) {
     try {
+        ensureBarterSchemaColumns($db);
+        sinkronkanKadaluarsaBarter($db);
+
         $stmtBarter = $db->prepare("
             SELECT b.id, b.id_pembeli, b.id_produk_diincar, b.id_produk_ditawarkan,
-                   b.kuantitas_diincar, b.tambah_dana_deal, b.status, b.created_at,
+                   b.kuantitas_diincar, b.tambah_dana_deal, b.penanggung_dana_deal, b.status, b.created_at,
+                   p_incar.id_penjual AS id_penjual_diincar,
                    p_incar.nama_produk AS nama_produk_diincar,
                    p_incar.foto AS foto_diincar,
                    p_incar.kondisi AS kondisi_diincar,
@@ -90,6 +94,7 @@ if ($db instanceof PDO) {
                    k_incar.nama_kategori AS nama_kategori_diincar,
                    penjual.nama AS nama_penjual,
                    p_tawar.nama_produk AS nama_produk_ditawarkan,
+                   p_tawar.harga AS harga_produk_ditawarkan,
                    (
                        SELECT rb.tambah_dana
                        FROM riwayat_barter rb
@@ -97,16 +102,33 @@ if ($db instanceof PDO) {
                        ORDER BY rb.waktu DESC, rb.id DESC
                        LIMIT 1
                    ) AS tambah_dana_terakhir,
+                   (
+                       SELECT rb.penanggung_dana
+                       FROM riwayat_barter rb
+                       WHERE rb.id_barter = b.id
+                       ORDER BY rb.waktu DESC, rb.id DESC
+                       LIMIT 1
+                   ) AS penanggung_dana_terakhir,
                    EXISTS (
                        SELECT 1
                        FROM pesanan ps
-                       JOIN detail_pesanan dp ON dp.id_pesanan = ps.id
+                       LEFT JOIN detail_pesanan dp ON dp.id_pesanan = ps.id
                        WHERE ps.id_pembeli = b.id_pembeli
-                         AND dp.id_produk = b.id_produk_diincar
                          AND ps.tipe_transaksi = 'hasil_barter'
                          AND ps.status_pesanan <> 'dibatalkan'
-                         AND ps.created_at >= b.created_at
-                   ) AS sudah_checkout
+                         AND (
+                             ps.id_barter = b.id
+                             OR (ps.id_barter IS NULL AND dp.id_produk = b.id_produk_diincar AND ps.created_at >= b.created_at)
+                         )
+                   ) AS buyer_sudah_checkout,
+                   EXISTS (
+                       SELECT 1
+                       FROM pesanan ps
+                       WHERE ps.id_barter = b.id
+                         AND ps.id_pembeli = p_incar.id_penjual
+                         AND ps.tipe_transaksi = 'hasil_barter'
+                         AND ps.status_pesanan <> 'dibatalkan'
+                   ) AS seller_sudah_checkout
             FROM barter b
             JOIN produk p_incar ON b.id_produk_diincar = p_incar.id
             JOIN kategori k_incar ON p_incar.id_kategori = k_incar.id
@@ -122,26 +144,33 @@ if ($db instanceof PDO) {
             foreach ($rawBarterRows as $row) {
                 $statusDb = (string)$row['status'];
                 $statusKey = 'menunggu_respons';
-                $statusLabel = 'Menunggu Respons';
+                $statusLabel = 'Menunggu Respons Penjual';
                 $statusColor = 'text-[#C86A2B]';
                 $statusIcon = 'ph-clock';
+                $buyerPaid  = !empty($row['buyer_sudah_checkout']);
+                $sellerPaid = !empty($row['seller_sudah_checkout']);
 
                 if ($statusDb === 'counter_offer') {
                     $statusKey = 'penawaran_balik';
-                    $statusLabel = 'Penawaran Balik';
+                    $statusLabel = 'Penawaran Balik Penjual';
                     $statusColor = 'text-[#C86A2B]';
                     $statusIcon = 'ph-arrow-u-up-left';
                 } elseif ($statusDb === 'diterima') {
-                    if (!empty($row['sudah_checkout'])) {
+                    if ($buyerPaid && $sellerPaid) {
                         $statusKey = 'selesai';
-                        $statusLabel = 'Selesai';
+                        $statusLabel = 'Selesai Checkout';
                         $statusColor = 'text-[#16A34A]';
                         $statusIcon = 'ph-check-circle';
+                    } elseif ($buyerPaid) {
+                        $statusKey = 'diterima';
+                        $statusLabel = 'Menunggu Checkout Penjual';
+                        $statusColor = 'text-[#C86A2B]';
+                        $statusIcon = 'ph-hourglass-medium';
                     } else {
                         $statusKey = 'diterima';
-                        $statusLabel = 'Diterima';
+                        $statusLabel = 'Disetujui (Perlu Checkout Kamu)';
                         $statusColor = 'text-[#16A34A]';
-                        $statusIcon = null;
+                        $statusIcon = 'ph-shopping-bag';
                     }
                 } elseif ($statusDb === 'ditolak') {
                     $statusKey = 'ditolak';
@@ -163,22 +192,25 @@ if ($db instanceof PDO) {
                 $catSlug = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)$row['nama_kategori_diincar']), 0, 5) ?: 'ITEM');
                 $code = '#BAR-' . $catSlug . '-' . str_pad((string)$row['id'], 4, '0', STR_PAD_LEFT);
                 $kondisi = (string)($row['kondisi_diincar'] ?? 'Bekas');
-                $isBaru = stripos($kondisi, 'Baru') !== false;
 
                 $hargaAsliNominal = (int)$row['harga_produk_diincar'];
-                $danaTawaran = $row['tambah_dana_terakhir'] ?? $row['tambah_dana_deal'];
-                $lastOfferNominal = $danaTawaran !== null && (int)$danaTawaran > 0
-                    ? (int)$danaTawaran
-                    : $hargaAsliNominal;
-                $lastOfferText = formatRupiahBarter($lastOfferNominal);
+                if ($statusDb === 'diterima') {
+                    $activeDana  = max(0, (int)$row['tambah_dana_deal']);
+                    $activePihak = (string)($row['penanggung_dana_deal'] ?? ($activeDana > 0 ? 'pembeli' : 'tidak_ada'));
+                } else {
+                    $activeDana  = max(0, (int)($row['tambah_dana_terakhir'] ?? $row['tambah_dana_deal']));
+                    $activePihak = (string)($row['penanggung_dana_terakhir'] ?? ($activeDana > 0 ? 'pembeli' : 'tidak_ada'));
+                }
+                $badgeMeta = formatBadgePenyesuaianBarter($activePihak, $activeDana, 'pembeli');
                 $ts = strtotime((string)$row['created_at']) ?: time();
+                $namaTawar = trim((string)($row['nama_produk_ditawarkan'] ?? ''));
 
                 $barterItems[] = [
                     'id'                 => (int)$row['id'],
                     'code'               => $code,
                     'detail_url'         => 'status_barter.php?id=' . (int)$row['id'],
                     'timestamp'          => $ts,
-                    'nominal_harga'      => $lastOfferNominal,
+                    'nominal_harga'      => $hargaAsliNominal,
                     'waktu'              => formatTanggalBarter((string)$row['created_at']),
                     'toko'               => (string)$row['nama_penjual'],
                     'status_key'         => $statusKey,
@@ -190,10 +222,11 @@ if ($db instanceof PDO) {
                     'kondisi'            => $kondisi,
                     'kondisi_classes'    => kondisiBadgeClasses($kondisi),
                     'tipe_arah'          => 'keluar',
-                    'subteks'            => 'Kamu mengajukan barter',
-                    'subteks_icon'       => 'ph-user',
+                    'subteks'            => $namaTawar !== '' ? ('Barang tawaranmu: ' . $namaTawar) : 'Kamu mengajukan barter',
+                    'subteks_icon'       => 'ph-arrows-left-right',
                     'harga_asli'         => formatRupiahBarter($hargaAsliNominal),
-                    'penawaran_terakhir' => $lastOfferText,
+                    'penawaran_terakhir' => $badgeMeta['label'],
+                    'penawaran_badge'    => $badgeMeta['badge_class'],
                     'foto'               => !empty($row['foto_diincar']) ? (string)$row['foto_diincar'] : null,
                 ];
             }
@@ -510,19 +543,19 @@ $filterTabs = [
                                                 <span><?= htmlspecialchars($item['subteks'], ENT_QUOTES, 'UTF-8') ?></span>
                                             </div>
                                             <div class="text-xs text-gray-500 mt-0.5">
-                                                <span>Harga Produk: </span>
-                                                <span class="line-through"><?= htmlspecialchars($item['harga_asli'], ENT_QUOTES, 'UTF-8') ?></span>
+                                                <span>Nilai Produk Tujuan: </span>
+                                                <span class="font-semibold text-[#272727] tabular-nums"><?= htmlspecialchars($item['harga_asli'], ENT_QUOTES, 'UTF-8') ?></span>
                                             </div>
                                         </div>
                                     </div>
 
-                                    <!-- Kolom Harga Penawaran Terakhir & Tombol Lihat Detail -->
+                                    <!-- Kolom Penyesuaian Dana Terakhir & Tombol Lihat Detail -->
                                     <div class="flex items-center justify-between md:justify-end gap-5 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-gray-100">
                                         <div class="text-left md:text-right">
-                                            <p class="text-xs text-gray-500">Penawaran Terakhir</p>
-                                            <p class="text-base font-extrabold text-[#272727] tabular-nums mt-0.5">
+                                            <p class="text-[11px] text-gray-500 mb-1">Penyesuaian Dana</p>
+                                            <span class="inline-flex items-center px-2.5 py-1 rounded-[3px] text-xs font-bold tabular-nums <?= htmlspecialchars($item['penawaran_badge'], ENT_QUOTES, 'UTF-8') ?>">
                                                 <?= htmlspecialchars($item['penawaran_terakhir'], ENT_QUOTES, 'UTF-8') ?>
-                                            </p>
+                                            </span>
                                         </div>
                                         <span aria-hidden="true" class="hidden md:block h-9 w-px bg-gray-200"></span>
                                         <a href="<?= $detailHref ?>"
