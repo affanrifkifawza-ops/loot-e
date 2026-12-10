@@ -33,7 +33,7 @@
             overflow: visible !important;
         }
 
-        body > *:not(#modal-invoice) {
+        body>*:not(#modal-invoice) {
             display: none !important;
         }
 
@@ -51,8 +51,8 @@
             overflow: visible !important;
         }
 
-        #modal-invoice > div,
-        #modal-invoice > div > div {
+        #modal-invoice>div,
+        #modal-invoice>div>div {
             max-height: none !important;
             overflow: visible !important;
             box-shadow: none !important;
@@ -115,7 +115,7 @@
                 <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                     <div>
                         <div class="flex items-center gap-2.5">
-                            <img src="assets/logo.png" alt="Loot-E" class="w-7 h-7 object-contain">
+                            <img src="assets/logo-no_bg.png" alt="Loot-E" class="w-7 h-7 object-contain">
                             <span class="text-[22px] font-extrabold text-[#272727] tracking-tight leading-none">
                                 Loot-<span class="text-[#FFC914]">E</span>
                             </span>
@@ -267,7 +267,7 @@
 </dialog>
 
 <script>
-    (function () {
+    (function() {
         const modal = document.getElementById('modal-invoice');
         if (!modal) return;
 
@@ -328,7 +328,7 @@
             }
         }
 
-        window.openInvoiceModal = function (detail) {
+        window.openInvoiceModal = function(detail) {
             if (!detail) return;
 
             const orderCode = detail.order_code || '';
@@ -346,22 +346,22 @@
             elPaymentDate.textContent = payment.metode_waktu || '-';
             elPaymentMethod.textContent = payment.metode_label || '-';
 
-            elItemsBody.innerHTML = items.map(function (item) {
-                const thumbHtml = item.foto
-                    ? '<img src="' + escapeHtml(item.foto) + '" alt="" class="w-10 h-10 rounded-[3px] object-cover border border-gray-200 shrink-0">'
-                    : '<div class="w-10 h-10 rounded-[3px] bg-gray-100 border border-gray-200 shrink-0 flex items-center justify-center text-gray-400 text-xs font-bold">LE</div>';
+            elItemsBody.innerHTML = items.map(function(item) {
+                const thumbHtml = item.foto ?
+                    '<img src="' + escapeHtml(item.foto) + '" alt="" class="w-10 h-10 rounded-[3px] object-cover border border-gray-200 shrink-0">' :
+                    '<div class="w-10 h-10 rounded-[3px] bg-gray-100 border border-gray-200 shrink-0 flex items-center justify-center text-gray-400 text-xs font-bold">LE</div>';
 
                 return (
                     '<tr>' +
-                        '<td class="py-3.5 px-3.5">' +
-                            '<div class="flex items-center gap-3">' +
-                                thumbHtml +
-                                '<span class="font-bold text-[#272727] leading-snug">' + escapeHtml(item.nama || 'Produk') + '</span>' +
-                            '</div>' +
-                        '</td>' +
-                        '<td class="py-3.5 px-3 text-center">' + (Number(item.qty) || 1) + '</td>' +
-                        '<td class="py-3.5 px-3.5 text-right whitespace-nowrap">' + formatRp(item.harga) + '</td>' +
-                        '<td class="py-3.5 px-3.5 text-right font-medium whitespace-nowrap">' + formatRp(item.subtotal) + '</td>' +
+                    '<td class="py-3.5 px-3.5">' +
+                    '<div class="flex items-center gap-3">' +
+                    thumbHtml +
+                    '<span class="font-bold text-[#272727] leading-snug">' + escapeHtml(item.nama || 'Produk') + '</span>' +
+                    '</div>' +
+                    '</td>' +
+                    '<td class="py-3.5 px-3 text-center">' + (Number(item.qty) || 1) + '</td>' +
+                    '<td class="py-3.5 px-3.5 text-right whitespace-nowrap">' + formatRp(item.harga) + '</td>' +
+                    '<td class="py-3.5 px-3.5 text-right font-medium whitespace-nowrap">' + formatRp(item.subtotal) + '</td>' +
                     '</tr>'
                 );
             }).join('');
@@ -406,14 +406,14 @@
             }
         };
 
-        modal.addEventListener('click', function (e) {
+        modal.addEventListener('click', function(e) {
             if (e.target === modal || e.target.closest('[data-close-invoice-modal]')) {
                 modal.close();
             }
         });
 
         if (btnPrint) {
-            btnPrint.addEventListener('click', function () {
+            btnPrint.addEventListener('click', function() {
                 window.print();
             });
         }
