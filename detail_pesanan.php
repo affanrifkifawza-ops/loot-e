@@ -686,7 +686,35 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
                 'created_at_formatted' => formatWaktuDetailId($retTs),
                 'jumlah_bukti'         => $buktiCnt,
             ];
-            return array_merge($orderPayloadResult, ['return_request' => $payloadReturn]);
+
+            $retStatus = $payloadReturn['status'];
+            $retKode   = $payloadReturn['kode'];
+            $retDana   = formatRupiahCompact($payloadReturn['estimasi_dana']);
+            if ($retStatus === 'disetujui') {
+                $retStatusLabel   = 'Pengembalian Disetujui';
+                $retStatusIcon    = 'ph-check-circle';
+                $retStatusSummary = 'Pengembalian ' . $retKode . ' telah disetujui penjual. Estimasi pengembalian dana ' . $retDana . ' sedang diproses.';
+            } elseif ($retStatus === 'ditolak') {
+                $retStatusLabel   = 'Pengembalian Ditolak';
+                $retStatusIcon    = 'ph-x-circle';
+                $retStatusSummary = 'Pengajuan pengembalian ' . $retKode . ' ditolak penjual.'
+                    . ($payloadReturn['alasan_tolak'] !== '' ? ' Alasan: ' . $payloadReturn['alasan_tolak'] : '');
+            } elseif ($retStatus === 'selesai') {
+                $retStatusLabel   = 'Pengembalian Selesai';
+                $retStatusIcon    = 'ph-check-circle';
+                $retStatusSummary = 'Pengembalian ' . $retKode . ' selesai. Dana sebesar ' . $retDana . ' telah dikembalikan.';
+            } else {
+                $retStatusLabel   = 'Pengembalian Diajukan';
+                $retStatusIcon    = 'ph-clock-counter-clockwise';
+                $retStatusSummary = 'Pengajuan pengembalian ' . $retKode . ' sedang ditinjau penjual. Dana Rekber tetap aman ditahan.';
+            }
+
+            return array_merge($orderPayloadResult, [
+                'status_label'   => $retStatusLabel,
+                'status_icon'    => $retStatusIcon,
+                'status_summary' => $retStatusSummary,
+                'return_request' => $payloadReturn,
+            ]);
         }
     } catch (Throwable $e) {
         // Tabel pengembalian atau kolom alasan_tolak belum dibuat; abaikan dengan aman.
@@ -840,21 +868,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'message' => 'Pesanan hanya dapat diterima saat berstatus Dikirim.',
                 ];
             } else {
-                $stmtDone = $db->prepare("
-                    UPDATE pesanan
-                    SET status_pesanan = 'selesai'
-                    WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dikirim'
-                ");
-                $stmtDone->execute([$orderIdPost, $userId]);
-
-                if (isset($_SESSION['demo_arrived_orders'][$orderIdPost])) {
-                    unset($_SESSION['demo_arrived_orders'][$orderIdPost]);
+                $hasActiveReturn = false;
+                try {
+                    $stmtRetGuard = $db->prepare("
+                        SELECT status
+                        FROM pengembalian
+                        WHERE id_pesanan = ? AND id_pembeli = ?
+                        LIMIT 1
+                    ");
+                    $stmtRetGuard->execute([$orderIdPost, $userId]);
+                    $retGuardRow = $stmtRetGuard->fetch();
+                    if ($retGuardRow && in_array((string)$retGuardRow['status'], ['menunggu_tinjauan', 'disetujui'], true)) {
+                        $hasActiveReturn = true;
+                    }
+                } catch (Throwable $e) {
+                    $hasActiveReturn = false;
                 }
 
-                $_SESSION['detail_pesanan_flash'] = [
-                    'type'    => 'success',
-                    'message' => 'Pesanan berhasil diterima! Dana Rekber Loot-E telah diteruskan ke penjual.',
-                ];
+                if ($hasActiveReturn) {
+                    $_SESSION['detail_pesanan_flash'] = [
+                        'type'    => 'error',
+                        'message' => 'Pesanan tidak dapat diterima karena pengajuan pengembalian sedang diproses atau telah disetujui.',
+                    ];
+                } else {
+                    $stmtDone = $db->prepare("
+                        UPDATE pesanan
+                        SET status_pesanan = 'selesai'
+                        WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dikirim'
+                    ");
+                    $stmtDone->execute([$orderIdPost, $userId]);
+
+                    if (isset($_SESSION['demo_arrived_orders'][$orderIdPost])) {
+                        unset($_SESSION['demo_arrived_orders'][$orderIdPost]);
+                    }
+
+                    $_SESSION['detail_pesanan_flash'] = [
+                        'type'    => 'success',
+                        'message' => 'Pesanan berhasil diterima! Dana Rekber Loot-E telah diteruskan ke penjual.',
+                    ];
+                }
             }
         } catch (PDOException $e) {
             $_SESSION['detail_pesanan_flash'] = [
@@ -953,12 +1005,21 @@ $orderDetail = buildOrderDetailPayload($db, $orderRow, $buyerForPayload);
 $currentUser = getCurrentUser();
 $navActivePage = $isSellerMode ? 'pengiriman_saya' : 'pesanan';
 
-$headerBadgeClass = match ($orderDetail['status_key']) {
-    'dibatalkan'     => 'inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
-    'tiba_di_tujuan',
-    'selesai'        => 'inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
-    default          => 'inline-flex items-center gap-1.5 bg-[#FFF8DC] border border-[#F5E09A] text-[#7A5900] text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
-};
+if (!empty($orderDetail['return_request'])) {
+    $headerBadgeClass = match ((string)$orderDetail['return_request']['status']) {
+        'disetujui' => 'inline-flex items-center gap-1.5 bg-sky-50 border border-sky-200 text-sky-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
+        'ditolak'   => 'inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
+        'selesai'   => 'inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
+        default     => 'inline-flex items-center gap-1.5 bg-[#FFF8DC] border border-[#F5E09A] text-[#7A5900] text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
+    };
+} else {
+    $headerBadgeClass = match ($orderDetail['status_key']) {
+        'dibatalkan'     => 'inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
+        'tiba_di_tujuan',
+        'selesai'        => 'inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
+        default          => 'inline-flex items-center gap-1.5 bg-[#FFF8DC] border border-[#F5E09A] text-[#7A5900] text-[11px] font-bold px-2.5 py-1 rounded-[3px] leading-none',
+    };
+}
 
 $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
     'DIBATALKAN'  => 'bg-red-50 text-red-700 border border-red-200 text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-[2px]',
@@ -1412,25 +1473,43 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                                 <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
                                 <span>Kembali ke Pengiriman Saya</span>
                             </a>
+                        <?php elseif (!empty($orderDetail['return_request'])): ?>
+                            <?php $retStatusAction = (string)$orderDetail['return_request']['status']; ?>
+                            <?php if ($retStatusAction === 'ditolak' && $orderDetail['db_status'] === 'dikirim'): ?>
+                                <button type="button" id="btn-open-receive-modal"
+                                    class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                    <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
+                                    <span>Terima Pesanan</span>
+                                </button>
+                            <?php endif; ?>
+                            <button type="button" data-open-return-status
+                                class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                <i class="ph ph-clock-counter-clockwise text-sm" aria-hidden="true"></i>
+                                <span>Lihat Status Pengembalian</span>
+                            </button>
+                            <?php if ($retStatusAction === 'selesai'): ?>
+                                <form method="POST" action="detail_pesanan.php?id=<?= (int)$orderDetail['id'] ?>">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
+                                    <input type="hidden" name="action" value="beli_lagi" />
+                                    <input type="hidden" name="order_id" value="<?= (int)$orderDetail['id'] ?>" />
+                                    <button type="submit"
+                                        class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                        <i class="ph ph-shopping-cart-simple text-sm" aria-hidden="true"></i>
+                                        <span>Beli Lagi</span>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
                         <?php elseif ($orderDetail['status_key'] === 'tiba_di_tujuan'): ?>
                             <button type="button" id="btn-open-receive-modal"
                                 class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
                                 <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
                                 <span>Terima Pesanan</span>
                             </button>
-                            <?php if (!empty($orderDetail['return_request'])): ?>
-                                <button type="button" data-open-return-status
-                                    class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
-                                    <i class="ph ph-clock-counter-clockwise text-sm" aria-hidden="true"></i>
-                                    <span>Lihat Status Pengembalian</span>
-                                </button>
-                            <?php else: ?>
-                                <a href="aju_pengembalian.php?id=<?= (int)$orderDetail['id'] ?>"
-                                    class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
-                                    <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
-                                    <span>Ajukan Pengembalian</span>
-                                </a>
-                            <?php endif; ?>
+                            <a href="aju_pengembalian.php?id=<?= (int)$orderDetail['id'] ?>"
+                                class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
+                                <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
+                                <span>Ajukan Pengembalian</span>
+                            </a>
                             <a href="lacak_pesanan.php?id=<?= (int)$orderDetail['id'] ?>"
                                 class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
                                 <i class="ph-bold ph-truck text-sm" aria-hidden="true"></i>
@@ -2214,9 +2293,9 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                             }
                         });
                     }, DEMO_SHIP_DELAY_MS);
-                } else if (currentDetail.db_status === 'dikirim' && !currentDetail.is_arrived) {
+                } else if (currentDetail.db_status === 'dikirim' && !currentDetail.is_arrived && !currentDetail.return_request) {
                     demoArriveTimer = setTimeout(function () {
-                        if (!currentDetail || currentDetail.db_status !== 'dikirim' || currentDetail.is_arrived) return;
+                        if (!currentDetail || currentDetail.db_status !== 'dikirim' || currentDetail.is_arrived || currentDetail.return_request) return;
                         postDemoAction('demo_arrive_order', currentDetail.id).then(function (data) {
                             if (data && data.success && data.detail) {
                                 renderDetailState(data.detail);
