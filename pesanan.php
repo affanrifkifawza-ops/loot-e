@@ -198,21 +198,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'message' => 'Pesanan hanya dapat diterima saat berstatus Dikirim.',
                 ];
             } else {
-                $stmtDone = $db->prepare("
-                    UPDATE pesanan
-                    SET status_pesanan = 'selesai'
-                    WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dikirim'
-                ");
-                $stmtDone->execute([$orderId, $userId]);
-
-                if (isset($_SESSION['demo_arrived_orders'][$orderId])) {
-                    unset($_SESSION['demo_arrived_orders'][$orderId]);
+                $hasActiveReturn = false;
+                try {
+                    $stmtRetGuard = $db->prepare("
+                        SELECT status
+                        FROM pengembalian
+                        WHERE id_pesanan = ? AND id_pembeli = ?
+                        LIMIT 1
+                    ");
+                    $stmtRetGuard->execute([$orderId, $userId]);
+                    $retGuardRow = $stmtRetGuard->fetch();
+                    if ($retGuardRow && in_array((string)$retGuardRow['status'], ['menunggu_tinjauan', 'disetujui'], true)) {
+                        $hasActiveReturn = true;
+                    }
+                } catch (Throwable $e) {
+                    $hasActiveReturn = false;
                 }
 
-                $_SESSION['pesanan_flash'] = [
-                    'type'    => 'success',
-                    'message' => 'Pesanan berhasil diterima! Dana Rekber Loot-E telah diteruskan ke penjual.',
-                ];
+                if ($hasActiveReturn) {
+                    $_SESSION['pesanan_flash'] = [
+                        'type'    => 'error',
+                        'message' => 'Pesanan tidak dapat diterima karena pengajuan pengembalian sedang diproses atau telah disetujui.',
+                    ];
+                } else {
+                    $stmtDone = $db->prepare("
+                        UPDATE pesanan
+                        SET status_pesanan = 'selesai'
+                        WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dikirim'
+                    ");
+                    $stmtDone->execute([$orderId, $userId]);
+
+                    if (isset($_SESSION['demo_arrived_orders'][$orderId])) {
+                        unset($_SESSION['demo_arrived_orders'][$orderId]);
+                    }
+
+                    $_SESSION['pesanan_flash'] = [
+                        'type'    => 'success',
+                        'message' => 'Pesanan berhasil diterima! Dana Rekber Loot-E telah diteruskan ke penjual.',
+                    ];
+                }
             }
         } catch (PDOException $e) {
             $_SESSION['pesanan_flash'] = [
@@ -370,6 +394,7 @@ $statusTabs = [
     ['id' => 'menunggu_pembayaran', 'label' => 'Menunggu Pembayaran'],
     ['id' => 'diproses',            'label' => 'Diproses'],
     ['id' => 'dikirim',             'label' => 'Dikirim'],
+    ['id' => 'pengembalian',        'label' => 'Pengembalian'],
     ['id' => 'selesai',             'label' => 'Selesai'],
     ['id' => 'dibatalkan',          'label' => 'Dibatalkan'],
 ];
@@ -381,9 +406,18 @@ function formatTanggalPesanan(string $datetime): string
         return $datetime;
     }
     static $bulan = [
-        1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
-        5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
-        9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        1 => 'Jan',
+        2 => 'Feb',
+        3 => 'Mar',
+        4 => 'Apr',
+        5 => 'Mei',
+        6 => 'Jun',
+        7 => 'Jul',
+        8 => 'Agu',
+        9 => 'Sep',
+        10 => 'Okt',
+        11 => 'Nov',
+        12 => 'Des',
     ];
     return date('j', $ts) . ' ' . $bulan[(int)date('n', $ts)] . ' ' . date('Y, H:i', $ts);
 }
@@ -540,6 +574,8 @@ try {
             $dbStatus = (string)$row['status_pesanan'];
             $meta = $statusMetaMap[$dbStatus] ?? $statusMetaMap['menunggu_pembayaran'];
             $isArrived = ($dbStatus === 'dikirim') && !empty($_SESSION['demo_arrived_orders'][$oid]);
+            $returnData = $returnByOrder[$oid] ?? null;
+            $returnStatus = $returnData !== null ? (string)$returnData['status'] : null;
 
             $barterIdOrder = isset($row['id_barter']) && $row['id_barter'] !== null ? (int)$row['id_barter'] : null;
             $barterLock    = ($dbStatus === 'dibayar' && $barterIdOrder !== null && $barterIdOrder > 0)
@@ -547,7 +583,27 @@ try {
                 : ['locked' => false];
             $isBarterLocked = !empty($barterLock['locked']);
 
-            if ($isBarterLocked) {
+            $statusTabKey = $meta['tab_key'];
+            if ($returnData !== null) {
+                $statusTabKey = 'pengembalian';
+                if ($returnStatus === 'disetujui') {
+                    $statusLabelDisplay = 'Pengembalian Disetujui';
+                    $statusIconDisplay  = 'ph-check-circle';
+                    $statusClassDisplay = 'text-[#0369A1]';
+                } elseif ($returnStatus === 'ditolak') {
+                    $statusLabelDisplay = 'Pengembalian Ditolak';
+                    $statusIconDisplay  = 'ph-x-circle';
+                    $statusClassDisplay = 'text-red-600';
+                } elseif ($returnStatus === 'selesai') {
+                    $statusLabelDisplay = 'Pengembalian Selesai';
+                    $statusIconDisplay  = 'ph-check-circle';
+                    $statusClassDisplay = 'text-[#16A34A]';
+                } else {
+                    $statusLabelDisplay = 'Pengembalian Diajukan';
+                    $statusIconDisplay  = 'ph-clock-counter-clockwise';
+                    $statusClassDisplay = 'text-[#B45309]';
+                }
+            } elseif ($isBarterLocked) {
                 $statusLabelDisplay = 'Menunggu Lawan Barter Checkout';
                 $statusIconDisplay  = 'ph-hourglass-medium';
                 $statusClassDisplay = 'text-[#B45309]';
@@ -566,9 +622,10 @@ try {
                 'db_status'     => $dbStatus,
                 'barter_locked' => $isBarterLocked,
                 'is_arrived'    => $isArrived,
-                'has_return'    => !empty($returnByOrder[$oid]),
+                'has_return'    => $returnData !== null,
+                'return_data'   => $returnData,
                 'review'        => $reviewByOrder[$oid] ?? null,
-                'status_key'    => $meta['tab_key'],
+                'status_key'    => $statusTabKey,
                 'status_label'  => $statusLabelDisplay,
                 'status_icon'   => $statusIconDisplay,
                 'status_class'  => $statusClassDisplay,
@@ -684,6 +741,7 @@ $hasAnyOrders = !empty($orders);
         }
 
         @media (prefers-reduced-motion: reduce) {
+
             *,
             .order-card,
             .order-card::before,
@@ -692,9 +750,11 @@ $hasAnyOrders = !empty($orders);
                 transition-duration: 0.01ms !important;
                 animation-duration: 0.01ms !important;
             }
+
             .order-card:hover {
                 transform: none;
             }
+
             .order-card .order-hover-hint {
                 transform: none;
             }
@@ -922,20 +982,57 @@ $hasAnyOrders = !empty($orders);
                                     <?php endforeach; ?>
                                 </div>
 
-                                <!-- Banner Notifikasi Tiba di Lokasi (Muncul saat paket dikirim sudah tiba) -->
-                                <div class="order-arrival-notice <?= $order['is_arrived'] ? '' : 'hidden ' ?>px-5 py-2.5 bg-emerald-50 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
-                                    <div class="flex items-center gap-2 min-w-0">
-                                        <i class="ph-fill ph-check-circle text-emerald-600 text-base shrink-0" aria-hidden="true"></i>
-                                        <span class="leading-snug">
-                                            <strong>Pesanan telah tiba di lokasi tujuan.</strong> Pastikan kamu sudah memeriksa kondisi barang sebelum menerima pesanan.
-                                        </span>
+                                <!-- Banner Status Pengembalian / Notifikasi Tiba di Lokasi -->
+                                <?php if (!empty($order['return_data'])): ?>
+                                    <?php
+                                    $retInfo = $order['return_data'];
+                                    $retSt   = (string)$retInfo['status'];
+                                    if ($retSt === 'disetujui') {
+                                        $retBannerCls = 'bg-sky-50 border-sky-200/80 text-sky-900';
+                                        $retIconCls   = 'ph-fill ph-check-circle text-sky-600';
+                                        $retTitle     = 'Pengembalian ' . $retInfo['kode'] . ' disetujui penjual.';
+                                        $retBody      = 'Estimasi pengembalian dana ' . $retInfo['estimasi_dana'] . ' sedang diproses sesuai instruksi retur.';
+                                    } elseif ($retSt === 'ditolak') {
+                                        $retBannerCls = 'bg-red-50 border-red-200/80 text-red-900';
+                                        $retIconCls   = 'ph-fill ph-x-circle text-red-600';
+                                        $retTitle     = 'Pengajuan pengembalian ' . $retInfo['kode'] . ' ditolak penjual.';
+                                        $retBody      = $retInfo['alasan_tolak'] !== '' ? 'Alasan: ' . $retInfo['alasan_tolak'] : 'Kamu dapat melihat rincian atau mengonfirmasi penerimaan pesanan.';
+                                    } elseif ($retSt === 'selesai') {
+                                        $retBannerCls = 'bg-emerald-50 border-emerald-200/80 text-emerald-900';
+                                        $retIconCls   = 'ph-fill ph-check-circle text-emerald-600';
+                                        $retTitle     = 'Pengembalian ' . $retInfo['kode'] . ' selesai.';
+                                        $retBody      = 'Dana sebesar ' . $retInfo['estimasi_dana'] . ' telah dikembalikan.';
+                                    } else {
+                                        $retBannerCls = 'bg-[#FEF6D8] border-[#FDE68A] text-[#92400E]';
+                                        $retIconCls   = 'ph-fill ph-clock text-[#B45309]';
+                                        $retTitle     = 'Pengajuan pengembalian ' . $retInfo['kode'] . ' sedang ditinjau penjual.';
+                                        $retBody      = 'Dana Rekber Loot-E tetap aman ditahan selama proses peninjauan.';
+                                    }
+                                    ?>
+                                    <div class="px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs <?= $retBannerCls ?>">
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <i class="<?= $retIconCls ?> text-base shrink-0" aria-hidden="true"></i>
+                                            <span class="leading-snug">
+                                                <strong><?= htmlspecialchars($retTitle, ENT_QUOTES, 'UTF-8') ?></strong>
+                                                <?= htmlspecialchars($retBody, ENT_QUOTES, 'UTF-8') ?>
+                                            </span>
+                                        </div>
                                     </div>
-                                    <button type="button"
-                                        data-demo-toast="Demo: Halaman Notifikasi rincian pengiriman <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
-                                        class="text-[11px] font-bold text-emerald-800 hover:underline shrink-0 cursor-pointer">
-                                        Lihat Notifikasi
-                                    </button>
-                                </div>
+                                <?php else: ?>
+                                    <div class="order-arrival-notice <?= $order['is_arrived'] ? '' : 'hidden ' ?>px-5 py-2.5 bg-emerald-50 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <i class="ph-fill ph-check-circle text-emerald-600 text-base shrink-0" aria-hidden="true"></i>
+                                            <span class="leading-snug">
+                                                <strong>Pesanan telah tiba di lokasi tujuan.</strong> Pastikan kamu sudah memeriksa kondisi barang sebelum menerima pesanan.
+                                            </span>
+                                        </div>
+                                        <button type="button"
+                                            data-demo-toast="Demo: Halaman Notifikasi rincian pengiriman <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
+                                            class="text-[11px] font-bold text-emerald-800 hover:underline shrink-0 cursor-pointer">
+                                            Lihat Notifikasi
+                                        </button>
+                                    </div>
+                                <?php endif; ?>
 
                                 <!-- Footer Kartu: Total Pembayaran & Tombol Aksi -->
                                 <div class="px-5 py-3.5 border-t border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -947,7 +1044,39 @@ $hasAnyOrders = !empty($orders);
                                     </div>
 
                                     <div class="order-actions-wrap flex flex-wrap items-center gap-2.5">
-                                        <?php if ($order['db_status'] === 'dikirim'): ?>
+                                        <?php if (!empty($order['return_data'])): ?>
+                                            <?php $retStatusAction = (string)$order['return_data']['status']; ?>
+                                            <?php if ($retStatusAction === 'ditolak' && $order['db_status'] === 'dikirim'): ?>
+                                                <button type="button"
+                                                    data-open-receive-modal
+                                                    data-order-id="<?= (int)$order['id'] ?>"
+                                                    data-order-code="<?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-product-name="<?= htmlspecialchars($primaryProductName, ENT_QUOTES, 'UTF-8') ?>"
+                                                    class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                    <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
+                                                    <span>Terima Pesanan</span>
+                                                </button>
+                                            <?php endif; ?>
+                                            <button type="button"
+                                                data-open-return-status
+                                                data-order-id="<?= (int)$order['id'] ?>"
+                                                class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 text-[#272727] font-bold active:scale-[0.99] text-xs px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                <i class="ph ph-clock-counter-clockwise text-sm" aria-hidden="true"></i>
+                                                <span>Lihat Status Pengembalian</span>
+                                            </button>
+                                            <?php if ($retStatusAction === 'selesai'): ?>
+                                                <form method="POST" action="pesanan.php" class="inline-block">
+                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
+                                                    <input type="hidden" name="action" value="beli_lagi" />
+                                                    <input type="hidden" name="order_id" value="<?= (int)$order['id'] ?>" />
+                                                    <button type="submit"
+                                                        class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                        <i class="ph ph-shopping-cart-simple text-sm" aria-hidden="true"></i>
+                                                        <span>Beli Lagi</span>
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
+                                        <?php elseif ($order['db_status'] === 'dikirim'): ?>
                                             <?php if ($order['is_arrived']): ?>
                                                 <button type="button"
                                                     data-open-receive-modal
@@ -958,21 +1087,11 @@ $hasAnyOrders = !empty($orders);
                                                     <i class="ph-bold ph-check-circle text-sm" aria-hidden="true"></i>
                                                     <span>Terima Pesanan</span>
                                                 </button>
-                                                <?php if (!empty($order['has_return'])): ?>
-                                                    <button type="button"
-                                                        data-open-return-status
-                                                        data-order-id="<?= (int)$order['id'] ?>"
-                                                        class="inline-flex items-center justify-center gap-1.5 bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                                                        <i class="ph ph-clock-counter-clockwise text-sm" aria-hidden="true"></i>
-                                                        <span>Lihat Status Pengembalian</span>
-                                                    </button>
-                                                <?php else: ?>
-                                                    <a href="aju_pengembalian.php?id=<?= (int)$order['id'] ?>"
-                                                        class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                                                        <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
-                                                        <span>Ajukan Pengembalian</span>
-                                                    </a>
-                                                <?php endif; ?>
+                                                <a href="aju_pengembalian.php?id=<?= (int)$order['id'] ?>"
+                                                    class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-red-50 active:scale-[0.99] text-red-700 border border-red-200 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                                    <i class="ph ph-arrow-u-up-left text-sm" aria-hidden="true"></i>
+                                                    <span>Ajukan Pengembalian</span>
+                                                </a>
                                                 <a href="lacak_pesanan.php?id=<?= (int)$order['id'] ?>"
                                                     class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer">
                                                     <i class="ph ph-truck text-sm" aria-hidden="true"></i>
@@ -1252,7 +1371,7 @@ $hasAnyOrders = !empty($orders);
     <?php require_once 'components/footer.php'; ?>
 
     <script>
-        (function () {
+        (function() {
             const tabs = Array.from(document.querySelectorAll('.order-status-tab'));
             const searchInput = document.getElementById('order-search-input');
             const sortSelect = document.getElementById('order-sort-select');
@@ -1276,7 +1395,7 @@ $hasAnyOrders = !empty($orders);
                 toast.classList.remove('hidden', 'border-brand-yellow', 'border-red-500');
                 toast.classList.add(type === 'error' ? 'border-red-500' : 'border-brand-yellow');
                 if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(function () {
+                toastTimer = setTimeout(function() {
                     toast.classList.add('hidden');
                 }, 3500);
             }
@@ -1287,7 +1406,7 @@ $hasAnyOrders = !empty($orders);
 
             function sortCards(cards, mode) {
                 if (!ordersList) return;
-                cards.sort(function (a, b) {
+                cards.sort(function(a, b) {
                     const timeA = Number(a.dataset.timestamp || 0);
                     const timeB = Number(b.dataset.timestamp || 0);
                     const totalA = Number(a.dataset.total || 0);
@@ -1299,7 +1418,7 @@ $hasAnyOrders = !empty($orders);
                     return timeB - timeA;
                 });
 
-                cards.forEach(function (card) {
+                cards.forEach(function(card) {
                     ordersList.appendChild(card);
                 });
             }
@@ -1314,7 +1433,7 @@ $hasAnyOrders = !empty($orders);
                 sortCards(cards, sortMode);
 
                 let visibleCount = 0;
-                cards.forEach(function (card) {
+                cards.forEach(function(card) {
                     const statusMatch = activeStatus === 'semua' || card.dataset.status === activeStatus;
                     const searchMatch = query === '' || (card.dataset.search || '').includes(query);
                     const shouldShow = statusMatch && searchMatch;
@@ -1340,7 +1459,7 @@ $hasAnyOrders = !empty($orders);
 
             function setActiveTab(statusId) {
                 activeStatus = statusId;
-                tabs.forEach(function (tab) {
+                tabs.forEach(function(tab) {
                     const isSelected = tab.dataset.statusTab === statusId;
                     tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
                     if (isSelected) {
@@ -1354,8 +1473,8 @@ $hasAnyOrders = !empty($orders);
                 applyFilters();
             }
 
-            tabs.forEach(function (tab) {
-                tab.addEventListener('click', function () {
+            tabs.forEach(function(tab) {
+                tab.addEventListener('click', function() {
                     setActiveTab(tab.dataset.statusTab || 'semua');
                 });
             });
@@ -1369,21 +1488,21 @@ $hasAnyOrders = !empty($orders);
             }
 
             if (resetBtn) {
-                resetBtn.addEventListener('click', function () {
+                resetBtn.addEventListener('click', function() {
                     if (searchInput) searchInput.value = '';
                     if (sortSelect) sortSelect.value = 'terbaru';
                     setActiveTab('semua');
                 });
             }
 
-            document.querySelectorAll('[data-copy-order]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
+            document.querySelectorAll('[data-copy-order]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
                     const code = btn.getAttribute('data-copy-order') || '';
                     if (!code) return;
                     if (navigator.clipboard && navigator.clipboard.writeText) {
-                        navigator.clipboard.writeText(code).then(function () {
+                        navigator.clipboard.writeText(code).then(function() {
                             showToast('Order ID ' + code + ' berhasil disalin.', 'info');
-                        }).catch(function () {
+                        }).catch(function() {
                             showToast('Order ID: ' + code, 'info');
                         });
                     } else {
@@ -1395,24 +1514,24 @@ $hasAnyOrders = !empty($orders);
             const csrfToken = <?= json_encode($csrfToken, JSON_UNESCAPED_UNICODE) ?>;
             const orderReturnsMap = <?= json_encode($returnByOrder ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
             const orderReviewMap = <?= json_encode(
-                array_reduce($orders, function ($acc, $o) {
-                    $acc[(string)$o['id']] = [
-                        'orderId' => (int)$o['id'],
-                        'orderCode' => (string)$o['order_code'],
-                        'toko' => (string)$o['toko'],
-                        'items' => array_map(function ($it) {
-                            return [
-                                'id_produk' => (int)$it['id_produk'],
-                                'nama' => (string)$it['nama'],
-                                'foto' => (string)$it['foto'],
-                                'harga' => (int)$it['harga'],
-                            ];
-                        }, $o['items']),
-                    ];
-                    return $acc;
-                }, []),
-                JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
-            ) ?>;
+                                        array_reduce($orders, function ($acc, $o) {
+                                            $acc[(string)$o['id']] = [
+                                                'orderId' => (int)$o['id'],
+                                                'orderCode' => (string)$o['order_code'],
+                                                'toko' => (string)$o['toko'],
+                                                'items' => array_map(function ($it) {
+                                                    return [
+                                                        'id_produk' => (int)$it['id_produk'],
+                                                        'nama' => (string)$it['nama'],
+                                                        'foto' => (string)$it['foto'],
+                                                        'harga' => (int)$it['harga'],
+                                                    ];
+                                                }, $o['items']),
+                                            ];
+                                            return $acc;
+                                        }, []),
+                                        JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                                    ) ?>;
             const receiveModal = document.getElementById('confirm-receive-modal');
             const receiveOrderIdInput = document.getElementById('receive-modal-order-id');
             const receiveOrderCodeEl = document.getElementById('receive-modal-order-code');
@@ -1442,20 +1561,20 @@ $hasAnyOrders = !empty($orders);
             }
 
             if (receiveCheckbox && receiveSubmitBtn) {
-                receiveCheckbox.addEventListener('change', function () {
+                receiveCheckbox.addEventListener('change', function() {
                     receiveSubmitBtn.disabled = !receiveCheckbox.checked;
                 });
             }
             if (receiveCancelBtn) receiveCancelBtn.addEventListener('click', closeReceiveModal);
             if (receiveCloseXBtn) receiveCloseXBtn.addEventListener('click', closeReceiveModal);
             if (receiveModal) {
-                receiveModal.addEventListener('click', function (e) {
+                receiveModal.addEventListener('click', function(e) {
                     if (e.target === receiveModal) closeReceiveModal();
                 });
             }
 
             // Delegasi klik untuk demo toast, modal terima pesanan, dan klik kartu untuk Lihat Detail Pesanan
-            document.addEventListener('click', function (e) {
+            document.addEventListener('click', function(e) {
                 const toastTrigger = e.target.closest('[data-demo-toast]');
                 if (toastTrigger) {
                     const msg = toastTrigger.getAttribute('data-demo-toast');
@@ -1485,7 +1604,7 @@ $hasAnyOrders = !empty($orders);
                             items: payload.items,
                             submitUrl: 'pesanan.php',
                             csrfToken: csrfToken,
-                            onSuccess: function (res) {
+                            onSuccess: function(res) {
                                 const badge = document.createElement('span');
                                 badge.setAttribute('data-review-badge', '');
                                 badge.className = 'inline-flex items-center justify-center gap-1.5 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-3.5 py-2 rounded-[2px]';
@@ -1510,7 +1629,7 @@ $hasAnyOrders = !empty($orders);
                 }
             });
 
-            document.addEventListener('keydown', function (e) {
+            document.addEventListener('keydown', function(e) {
                 if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('order-card')) {
                     e.preventDefault();
                     const orderId = e.target.dataset.orderId || '';
@@ -1524,7 +1643,7 @@ $hasAnyOrders = !empty($orders);
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = classes;
-                Object.keys(attrs || {}).forEach(function (k) {
+                Object.keys(attrs || {}).forEach(function(k) {
                     btn.setAttribute(k, attrs[k]);
                 });
 
@@ -1587,6 +1706,7 @@ $hasAnyOrders = !empty($orders);
             }
 
             function transitionCardToArrived(card) {
+                if (card.getAttribute('data-has-return') === '1') return;
                 const orderId = card.dataset.orderId || '';
                 const orderCode = card.dataset.orderCode || '';
                 const primaryProduct = card.dataset.primaryProduct || 'Pesanan Loot-E';
@@ -1610,8 +1730,7 @@ $hasAnyOrders = !empty($orders);
                     actionsWrap.appendChild(createActionButton(
                         'inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer',
                         'ph-bold ph-check-circle text-sm',
-                        'Terima Pesanan',
-                        {
+                        'Terima Pesanan', {
                             'data-open-receive-modal': '',
                             'data-order-id': orderId,
                             'data-order-code': orderCode,
@@ -1623,8 +1742,7 @@ $hasAnyOrders = !empty($orders);
                         actionsWrap.appendChild(createActionButton(
                             'inline-flex items-center justify-center gap-1.5 bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-semibold px-4 py-2 rounded-[2px] transition cursor-pointer',
                             'ph ph-clock-counter-clockwise text-sm',
-                            'Lihat Status Pengembalian',
-                            {
+                            'Lihat Status Pengembalian', {
                                 'data-open-return-status': '',
                                 'data-order-id': orderId
                             }
@@ -1655,12 +1773,20 @@ $hasAnyOrders = !empty($orders);
                 fd.append('order_id', String(orderId));
                 return fetch('pesanan.php', {
                     method: 'POST',
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
                     body: fd
-                }).then(function (res) {
-                    return res.json().catch(function () { return { success: false }; });
-                }).catch(function () {
-                    return { success: false };
+                }).then(function(res) {
+                    return res.json().catch(function() {
+                        return {
+                            success: false
+                        };
+                    });
+                }).catch(function() {
+                    return {
+                        success: false
+                    };
                 });
             }
 
@@ -1670,11 +1796,11 @@ $hasAnyOrders = !empty($orders);
 
             function scheduleArriveDemo(card) {
                 const orderId = card.dataset.orderId;
-                if (!orderId || card.dataset.arrived === '1' || card.dataset.dbStatus !== 'dikirim') return;
+                if (!orderId || card.dataset.arrived === '1' || card.dataset.dbStatus !== 'dikirim' || card.getAttribute('data-has-return') === '1') return;
 
-                setTimeout(function () {
-                    if (card.dataset.dbStatus !== 'dikirim' || card.dataset.arrived === '1') return;
-                    postDemoAction('demo_arrive_order', orderId).then(function (data) {
+                setTimeout(function() {
+                    if (card.dataset.dbStatus !== 'dikirim' || card.dataset.arrived === '1' || card.getAttribute('data-has-return') === '1') return;
+                    postDemoAction('demo_arrive_order', orderId).then(function(data) {
                         if (data && data.success) {
                             transitionCardToArrived(card);
                         }
@@ -1682,15 +1808,15 @@ $hasAnyOrders = !empty($orders);
                 }, DEMO_ARRIVE_DELAY_MS);
             }
 
-            getOrderCards().forEach(function (card) {
+            getOrderCards().forEach(function(card) {
                 const orderId = card.dataset.orderId;
                 const dbStatus = card.dataset.dbStatus;
                 if (!orderId) return;
 
                 if (dbStatus === 'dibayar' && card.dataset.barterLocked !== '1') {
-                    setTimeout(function () {
+                    setTimeout(function() {
                         if (card.dataset.dbStatus !== 'dibayar' || card.dataset.barterLocked === '1') return;
-                        postDemoAction('demo_ship_order', orderId).then(function (data) {
+                        postDemoAction('demo_ship_order', orderId).then(function(data) {
                             if (data && data.success && data.status === 'dikirim') {
                                 transitionCardToShipped(card, data.nomor_resi || '');
                                 scheduleArriveDemo(card);
@@ -1783,7 +1909,7 @@ $hasAnyOrders = !empty($orders);
                 if (!returnStatusModal.open) returnStatusModal.showModal();
             }
 
-            document.addEventListener('click', function (e) {
+            document.addEventListener('click', function(e) {
                 const openRetBtn = e.target.closest('[data-open-return-status]');
                 if (openRetBtn) {
                     openReturnStatusModal(openRetBtn.getAttribute('data-order-id'));
@@ -1795,7 +1921,7 @@ $hasAnyOrders = !empty($orders);
             });
 
             if (returnStatusModal) {
-                returnStatusModal.addEventListener('click', function (e) {
+                returnStatusModal.addEventListener('click', function(e) {
                     if (e.target === returnStatusModal) returnStatusModal.close();
                 });
             }
