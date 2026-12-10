@@ -984,23 +984,26 @@ $tahapan = [
 
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10 space-y-5">
 
-        <!-- Judul Halaman -->
-        <header class="pb-1 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <!-- Header & Navigasi Balik -->
+        <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1">
             <div>
-                <h1 class="text-2xl sm:text-[28px] font-extrabold text-[#272727] tracking-tight leading-tight">
+                <a href="<?= htmlspecialchars($backListUrl, ENT_QUOTES, 'UTF-8') ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#272727] transition mb-1.5">
+                    <i class="ph ph-arrow-left text-sm" aria-hidden="true"></i>
+                    <span><?= htmlspecialchars($backListLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                </a>
+                <h1 class="text-2xl sm:text-[26px] font-extrabold text-[#272727] tracking-tight leading-tight">
                     Status Barter
                 </h1>
-                <p class="text-xs sm:text-[13px] text-[#52525B] mt-1">
+                <p class="text-xs sm:text-[13px] text-gray-500 mt-1">
                     <?= $isSellerView
                         ? 'Tinjau pengajuan barter pembeli, kirim tawar balik, dan pantau kesepakatan pertukaran barang tokomu.'
                         : 'Pantau perkembangan pertukaran barang milikmu dengan produk yang kamu inginkan.' ?>
                 </p>
             </div>
-            <a href="<?= htmlspecialchars($backListUrl, ENT_QUOTES, 'UTF-8') ?>"
-                class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52525B] hover:text-[#272727] transition self-start sm:self-auto">
-                <i class="ph-bold ph-arrow-left text-xs" aria-hidden="true"></i>
-                <span><?= htmlspecialchars($backListLabel, ENT_QUOTES, 'UTF-8') ?></span>
-            </a>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-600 bg-white border border-gray-200 px-3 py-1.5 rounded self-start sm:self-end">
+                <i class="ph <?= $isSellerView ? 'ph-storefront' : 'ph-user' ?> text-xs text-gray-500" aria-hidden="true"></i>
+                <span>Mode <?= $isSellerView ? 'Penjual' : 'Pembeli' ?></span>
+            </span>
         </header>
 
         <!-- Kartu Perbandingan Barang Barter -->

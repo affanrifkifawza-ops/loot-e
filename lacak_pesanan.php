@@ -947,6 +947,14 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
     <!-- Konten Utama -->
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-7">
 
+        <!-- Tombol Kembali ke Pesanan Saya -->
+        <div class="mb-2.5">
+            <a href="pesanan.php" id="btn-back-orders"
+                class="inline-flex items-center gap-2 min-h-[40px] px-3 -ml-3 text-xs sm:text-[13px] font-semibold text-gray-600 hover:text-[#272727] rounded-[2px] transition">
+                <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
+                <span>Kembali ke Pesanan Saya</span>
+            </a>
+        </div>
 
         <!-- Layout 2 Kolom: Detail Logistik (Kiri) + Peta Logistik Live (Kanan) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -957,16 +965,8 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
                 <!-- 1. Kartu Header Pengiriman -->
                 <article class="bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
                     <div class="px-5 pt-4 pb-3.5 border-b border-gray-100 flex items-start justify-between gap-3">
-                        <div class="flex items-start gap-3 min-w-0">
-                            <a href="pesanan.php"
-                                aria-label="Kembali ke daftar pesanan"
-                                title="Kembali ke Pesanan Saya"
-                                class="w-8 h-8 border border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 text-gray-600 hover:text-[#272727] flex items-center justify-center rounded-[2px] transition shrink-0 mt-0.5">
-                                <i class="ph ph-caret-left text-sm" aria-hidden="true"></i>
-                            </a>
-
-                            <div class="min-w-0">
-                                <div class="flex flex-wrap items-center gap-2">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
                                     <h1 id="track-shipment-code"
                                         class="text-lg sm:text-xl font-extrabold text-[#111827] tracking-tight leading-none tabular-nums">
                                         <?= htmlspecialchars($initialShipment['shipment_code'], ENT_QUOTES, 'UTF-8') ?>
@@ -997,7 +997,6 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
                                         </button>
                                     </span>
                                 </p>
-                            </div>
                         </div>
                     </div>
 

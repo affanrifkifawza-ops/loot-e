@@ -649,12 +649,16 @@ if ($elapsedCol !== false) {
 
     <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
 
-        <!-- Judul Halaman -->
+        <!-- Header & Navigasi Balik -->
         <header class="mb-6">
-            <h1 class="text-2xl sm:text-[28px] font-extrabold text-[#272727] tracking-tight leading-tight">
+            <a href="<?= htmlspecialchars($returnDetailUrl, ENT_QUOTES, 'UTF-8') ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#272727] transition mb-1.5">
+                <i class="ph ph-arrow-left text-sm" aria-hidden="true"></i>
+                <span>Kembali ke Detail Produk</span>
+            </a>
+            <h1 class="text-2xl sm:text-[26px] font-extrabold text-[#272727] tracking-tight leading-tight">
                 Ajukan Barter
             </h1>
-            <p class="text-xs sm:text-sm text-gray-600 mt-1.5">
+            <p class="text-xs sm:text-sm text-gray-500 mt-1">
                 Tukarkan barang milikmu dengan produk yang kamu inginkan dengan jaminan escrow penuh.
             </p>
         </header>
