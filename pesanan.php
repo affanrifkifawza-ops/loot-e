@@ -444,7 +444,7 @@ $statusMetaMap = [
     'selesai' => [
         'tab_key' => 'selesai',
         'label'   => 'Selesai',
-        'icon'    => '',
+        'icon'    => 'ph-check-circle',
         'class'   => 'text-[#16A34A]',
     ],
     'dibatalkan' => [
