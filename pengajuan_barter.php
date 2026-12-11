@@ -190,12 +190,102 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
-        // action === 'tawar_balik'
-        if ((string)$bRow['status_diincar'] !== 'tersedia' || (int)$bRow['stok_diincar'] < $qtyIncar) {
-            throw new RuntimeException('Stok produk tokomu tidak mencukupi atau sedang tidak tayang.');
+        // action === 'tawar_balik' (mendukung penyesuaian bundle M-to-N milik penjual sendiri)
+        $primaryIncId  = (int)$bRow['id_produk_diincar'];
+        $buyerOwnerId  = (int)$bRow['id_pembeli'];
+        $currentBundle = ambilItemBarterTunggal($db, $barterId);
+        $curDiincar    = !empty($currentBundle['diincar'])
+            ? $currentBundle['diincar']
+            : [['id_produk' => $primaryIncId, 'kuantitas' => $qtyIncar]];
+        $curDitawarkan = !empty($currentBundle['ditawarkan'])
+            ? $currentBundle['ditawarkan']
+            : [['id_produk' => (int)$bRow['id_produk_ditawarkan'], 'kuantitas' => 1]];
+        $oldFingerprint = hitungFingerprintBundleBarter($curDiincar, $curDitawarkan);
+
+        $rawSellerBundle = trim((string)($_POST['items_bundle_json'] ?? ''));
+        if ($rawSellerBundle !== '') {
+            $norm = normalisasiInputBundleBarter($rawSellerBundle, BARTER_MAX_ITEMS_PER_SIDE);
+            if (!$norm['ok']) {
+                throw new RuntimeException((string)$norm['message']);
+            }
+            $nextDiincarInput = $norm['items'];
+            $pinnedFound = false;
+            $reordered   = [];
+            foreach ($nextDiincarInput as $it) {
+                if ((int)$it['id_produk'] === $primaryIncId) {
+                    array_unshift($reordered, $it);
+                    $pinnedFound = true;
+                } else {
+                    $reordered[] = $it;
+                }
+            }
+            if (!$pinnedFound) {
+                throw new RuntimeException('Produk utama yang diincar pembeli harus tetap ada dalam bundle tokomu.');
+            }
+            $nextDiincarInput = $reordered;
+        } else {
+            $nextDiincarInput = array_map(
+                static fn(array $it): array => ['id_produk' => (int)$it['id_produk'], 'kuantitas' => max(1, (int)$it['kuantitas'])],
+                $curDiincar
+            );
         }
-        if ((string)$bRow['status_ditawarkan'] !== 'tersedia' || (int)$bRow['stok_ditawarkan'] < 1) {
-            throw new RuntimeException('Barang tukaran dari katalog pembeli sedang tidak tersedia atau stok habis.');
+
+        $nextDitawarkanInput = array_map(
+            static fn(array $it): array => ['id_produk' => (int)$it['id_produk'], 'kuantitas' => max(1, (int)$it['kuantitas'])],
+            $curDitawarkan
+        );
+
+        // Kunci seluruh produk kedua sisi dengan urutan ID menaik
+        $lockIds = [];
+        foreach (array_merge($nextDiincarInput, $nextDitawarkanInput) as $it) {
+            $lockIds[] = (int)$it['id_produk'];
+        }
+        $lockIds = array_values(array_unique($lockIds));
+        sort($lockIds, SORT_NUMERIC);
+        $inPhLock = implode(',', array_fill(0, count($lockIds), '?'));
+        $stmtProdLock = $db->prepare("
+            SELECT id, id_penjual, nama_produk, harga, stok, status_produk
+            FROM produk
+            WHERE id IN ($inPhLock)
+            ORDER BY id ASC
+            FOR UPDATE
+        ");
+        $stmtProdLock->execute($lockIds);
+        $lockedProds = [];
+        foreach ($stmtProdLock->fetchAll() as $pr) {
+            $lockedProds[(int)$pr['id']] = $pr;
+        }
+
+        $nextDiincarSnap = [];
+        foreach ($nextDiincarInput as $it) {
+            $pid = (int)$it['id_produk'];
+            $qty = max(1, (int)$it['kuantitas']);
+            $pr  = $lockedProds[$pid] ?? null;
+            if (!$pr || (int)$pr['id_penjual'] !== $userId || (string)$pr['status_produk'] !== 'tersedia' || (int)$pr['stok'] < $qty) {
+                throw new RuntimeException('Stok produk pada bundle tokomu tidak mencukupi atau sedang tidak tayang.');
+            }
+            $nextDiincarSnap[] = [
+                'id_produk'   => $pid,
+                'kuantitas'   => $qty,
+                'nama_produk' => (string)$pr['nama_produk'],
+                'harga'       => (int)$pr['harga'],
+            ];
+        }
+
+        $nextDitawarkanSnap = [];
+        foreach ($nextDitawarkanInput as $it) {
+            $pid = (int)$it['id_produk'];
+            $qty = max(1, (int)$it['kuantitas']);
+            $pr  = $lockedProds[$pid] ?? null;
+            if (!$pr || (int)$pr['id_penjual'] !== $buyerOwnerId || (string)$pr['status_produk'] !== 'tersedia' || (int)$pr['stok'] < $qty) {
+                throw new RuntimeException('Barang tukaran dari katalog pembeli sedang tidak tersedia atau stok habis.');
+            }
+            $nextDitawarkanSnap[] = [
+                'id_produk'   => $pid,
+                'kuantitas'   => $qty,
+                'nama_produk' => (string)$pr['nama_produk'],
+                'harga'       => (int)$pr['harga'],
+            ];
         }
 
         $penanggungPost = (string)($_POST['penanggung_dana'] ?? 'tidak_ada');
@@ -213,9 +303,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $cleanDana       = (int)$validDana['tambah_dana'];
         $newNetCash      = (int)$validDana['net_cash'];
 
+        $newFingerprint   = hitungFingerprintBundleBarter($nextDiincarSnap, $nextDitawarkanSnap);
+        $isSameBundle     = ($newFingerprint === $oldFingerprint);
         $currentOfferedId = (int)$bRow['id_produk_ditawarkan'];
         $stmtRw = $db->prepare("
-            SELECT id, id_produk_ditawarkan, pengirim_tawaran, penanggung_dana, tambah_dana, catatan, waktu
+            SELECT id, id_produk_ditawarkan, snapshot_items, pengirim_tawaran, penanggung_dana, tambah_dana, catatan, waktu
             FROM riwayat_barter
             WHERE id_barter = ?
             ORDER BY waktu DESC, id DESC
@@ -223,18 +315,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmtRw->execute([$barterId]);
         $rwDesc = $stmtRw->fetchAll();
 
-        $epoch         = ekstrakEpochRiwayatBarter($rwDesc, $currentOfferedId);
+        $epoch         = ekstrakEpochRiwayatBarter($rwDesc, $currentOfferedId, $oldFingerprint, $primaryIncId, $qtyIncar);
         $lastBuyerNet  = $epoch['last_buyer'] ? (int)$epoch['last_buyer']['net_cash'] : null;
         $lastSellerNet = $epoch['last_seller'] ? (int)$epoch['last_seller']['net_cash'] : null;
 
-        $sellerRules = hitungAturanCounterBarter($lastBuyerNet, $lastSellerNet, 'penjual', true);
+        $sellerRules = hitungAturanCounterBarter($lastBuyerNet, $lastSellerNet, 'penjual', $isSameBundle);
         if (!$sellerRules['can_counter']) {
-            throw new RuntimeException('Selisih tawaran sudah bertemu pada kelipatan Rp 1.000. Silakan langsung terima atau tolak penawaran pembeli.');
+            throw new RuntimeException('Selisih tawaran sudah bertemu pada kelipatan Rp 1.000. Silakan terima, tolak, atau ubah komposisi bundle produkmu di halaman Lihat Detail.');
         }
         if ($newNetCash < (int)$sellerRules['min_net_allowed'] || $newNetCash > (int)$sellerRules['max_net_allowed']) {
             throw new RuntimeException(
                 'Tawar balik harus berada di antara "' . $sellerRules['min_label'] . '" hingga "' . $sellerRules['max_label'] . '".'
             );
+        }
+
+        if (!$isSameBundle) {
+            simpanSisiItemBarter($db, $barterId, 'diincar', $nextDiincarSnap);
         }
 
         $stmtCounter = $db->prepare("
@@ -245,11 +341,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ");
         $stmtCounter->execute([$barterId]);
 
+        $snapshotJson = buatSnapshotRiwayatBarter($nextDiincarSnap, $nextDitawarkanSnap);
         $stmtInsRw = $db->prepare("
-            INSERT INTO riwayat_barter (id_barter, id_produk_ditawarkan, pengirim_tawaran, penanggung_dana, tambah_dana, catatan)
-            VALUES (?, ?, 'penjual', ?, ?, ?)
+            INSERT INTO riwayat_barter (id_barter, id_produk_ditawarkan, snapshot_items, pengirim_tawaran, penanggung_dana, tambah_dana, catatan)
+            VALUES (?, ?, ?, 'penjual', ?, ?, ?)
         ");
-        $stmtInsRw->execute([$barterId, $currentOfferedId, $cleanPenanggung, $cleanDana, $catatan]);
+        $stmtInsRw->execute([$barterId, $currentOfferedId, $snapshotJson, $cleanPenanggung, $cleanDana, $catatan]);
 
         $db->commit();
         $badgeSent = formatBadgePenyesuaianBarter($cleanPenanggung, $cleanDana, 'penjual');
@@ -341,7 +438,7 @@ try {
         $inPlaceholders = implode(',', array_fill(0, count($barterIds), '?'));
 
         $stmtAllRw = $db->prepare("
-            SELECT rb.id, rb.id_barter, rb.id_produk_ditawarkan, rb.pengirim_tawaran,
+            SELECT rb.id, rb.id_barter, rb.id_produk_ditawarkan, rb.snapshot_items, rb.pengirim_tawaran,
                    rb.penanggung_dana, rb.tambah_dana, rb.catatan, rb.waktu,
                    pr_rw.nama_produk AS nama_produk_putaran,
                    pr_rw.harga AS harga_produk_putaran
@@ -356,6 +453,8 @@ try {
             $rwByBarter[(int)$rwRow['id_barter']][] = $rwRow;
         }
 
+        $bundlesByBarter = ambilItemBarterBatch($db, $barterIds);
+
         foreach ($rows as $row) {
             $bid           = (int)$row['id'];
             $buyerId       = (int)$row['id_pembeli'];
@@ -363,8 +462,38 @@ try {
             $currentTawId  = (int)$row['id_produk_ditawarkan'];
             $qtyIncar      = max(1, (int)$row['kuantitas_diincar']);
             $rwList        = $rwByBarter[$bid] ?? [];
+            $bData         = $bundlesByBarter[$bid] ?? null;
+            $incItems      = ($bData && !empty($bData['diincar'])) ? $bData['diincar'] : [[
+                'id_produk'     => (int)$row['id_produk_diincar'],
+                'kuantitas'     => $qtyIncar,
+                'nama_produk'   => (string)$row['inc_nama'],
+                'harga'         => (int)$row['inc_harga'],
+                'subtotal'      => (int)$row['inc_harga'] * $qtyIncar,
+                'stok'          => (int)$row['inc_stok'],
+                'kondisi'       => (string)$row['inc_kondisi'],
+                'status_produk' => (string)$row['inc_status_produk'],
+                'nama_kategori' => (string)$row['inc_kategori'],
+                'foto'          => !empty($row['inc_foto']) ? (string)$row['inc_foto'] : '',
+            ]];
+            $tawItems      = ($bData && !empty($bData['ditawarkan'])) ? $bData['ditawarkan'] : [[
+                'id_produk'     => $currentTawId,
+                'kuantitas'     => 1,
+                'nama_produk'   => (string)$row['taw_nama'],
+                'harga'         => (int)$row['taw_harga'],
+                'subtotal'      => (int)$row['taw_harga'],
+                'stok'          => (int)$row['taw_stok'],
+                'kondisi'       => (string)$row['taw_kondisi'],
+                'status_produk' => (string)$row['taw_status_produk'],
+                'nama_kategori' => (string)$row['taw_kategori'],
+                'foto'          => !empty($row['taw_foto']) ? (string)$row['taw_foto'] : '',
+            ]];
+            $bundleFp      = hitungFingerprintBundleBarter($incItems, $tawItems);
+            $incTotalVal   = (int)array_sum(array_column($incItems, 'subtotal'));
+            $tawTotalVal   = (int)array_sum(array_column($tawItems, 'subtotal'));
+            $incTotalUnits = (int)array_sum(array_column($incItems, 'kuantitas'));
+            $tawTotalUnits = (int)array_sum(array_column($tawItems, 'kuantitas'));
 
-            $epoch         = ekstrakEpochRiwayatBarter($rwList, $currentTawId);
+            $epoch         = ekstrakEpochRiwayatBarter($rwList, $currentTawId, $bundleFp, (int)$row['id_produk_diincar'], $qtyIncar);
             $latestOffer   = $epoch['latest'];
             $lastBuyerNet  = $epoch['last_buyer'] ? (int)$epoch['last_buyer']['net_cash'] : null;
             $lastSellerNet = $epoch['last_seller'] ? (int)$epoch['last_seller']['net_cash'] : null;
@@ -442,11 +571,14 @@ try {
             $catSlug     = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)$row['inc_kategori']), 0, 5) ?: 'ITEM');
             $barterCode  = '#BAR-' . $catSlug . '-' . str_pad((string)$bid, 4, '0', STR_PAD_LEFT);
 
-            $canAct = ($statusBarter === 'pending')
-                && (string)$row['inc_status_produk'] === 'tersedia'
-                && (int)$row['inc_stok'] >= $qtyIncar
-                && (string)$row['taw_status_produk'] === 'tersedia'
-                && (int)$row['taw_stok'] >= 1;
+            $allItemsAvailable = true;
+            foreach (array_merge($incItems, $tawItems) as $chkIt) {
+                if ((string)$chkIt['status_produk'] !== 'tersedia' || (int)$chkIt['stok'] < max(1, (int)$chkIt['kuantitas'])) {
+                    $allItemsAvailable = false;
+                    break;
+                }
+            }
+            $canAct    = ($statusBarter === 'pending') && $allItemsAvailable;
             $canReject = ($statusBarter === 'pending');
 
             // Siapkan riwayat terformat untuk modal Riwayat Putaran
@@ -482,13 +614,19 @@ try {
                 'kuantitas_diincar'  => $qtyIncar,
                 'inc_id'             => (int)$row['id_produk_diincar'],
                 'inc_nama'           => (string)$row['inc_nama'],
-                'inc_harga'          => (int)$row['inc_harga'],
+                'inc_ringkas'        => formatRingkasanBundleBarter($incItems, 30),
+                'inc_count'          => count($incItems),
+                'inc_units'          => $incTotalUnits,
+                'inc_harga'          => $incTotalVal,
                 'inc_kondisi'        => (string)$row['inc_kondisi'],
                 'inc_kategori'       => (string)$row['inc_kategori'],
                 'inc_foto'           => !empty($row['inc_foto']) ? (string)$row['inc_foto'] : null,
                 'taw_id'             => $currentTawId,
                 'taw_nama'           => (string)$row['taw_nama'],
-                'taw_harga'          => (int)$row['taw_harga'],
+                'taw_ringkas'        => formatRingkasanBundleBarter($tawItems, 30),
+                'taw_count'          => count($tawItems),
+                'taw_units'          => $tawTotalUnits,
+                'taw_harga'          => $tawTotalVal,
                 'taw_kondisi'        => (string)$row['taw_kondisi'],
                 'taw_kategori'       => (string)$row['taw_kategori'],
                 'taw_foto'           => !empty($row['taw_foto']) ? (string)$row['taw_foto'] : null,
@@ -727,7 +865,7 @@ $statusMetaMap = [
                                 $dateLabel   = ($statusKey === 'diterima') ? 'Diterima' : 'Diajukan';
                                 $detailUrl   = 'status_barter.php?id=' . $bid;
 
-                                $confirmTerimaMsg = 'Setujui barter "' . $item['inc_nama'] . '" dengan "' . $item['taw_nama'] . '" (' . $item['badge_label'] . ')? Stok kedua produk akan ditahan selama 1 jam untuk Checkout Rekber.';
+                                $confirmTerimaMsg = 'Setujui barter "' . $item['inc_ringkas'] . '" dengan "' . $item['taw_ringkas'] . '" (' . $item['badge_label'] . ')? Stok seluruh produk dalam bundle akan ditahan selama 1 jam untuk Checkout Rekber.';
                                 ?>
                                 <article data-barter-card
                                     data-barter-id="<?= $bid ?>"
@@ -741,22 +879,28 @@ $statusMetaMap = [
                                         <!-- Kiri: Kartu Barang dari Pembeli <-> Barangmu -->
                                         <div class="flex items-center justify-center sm:justify-start gap-2.5 sm:gap-3 shrink-0">
                                             <!-- Barang dari Pembeli -->
-                                            <a href="detail_produk.php?id=<?= (int)$item['taw_id'] ?>"
+                                            <a href="<?= htmlspecialchars($detailUrl, ENT_QUOTES, 'UTF-8') ?>"
                                                 class="w-[140px] sm:w-[156px] self-stretch bg-[#F7F7F7] border border-gray-200/90 hover:border-gray-300 rounded-[8px] p-2.5 flex flex-col items-center text-center transition">
                                                 <span class="inline-block px-3 py-0.5 rounded-full bg-[#E5E5E5] text-[#3F3F46] text-[10px] font-semibold">
-                                                    Barang dari Pembeli
+                                                    <?= (int)$item['taw_count'] > 1 ? ((int)$item['taw_count'] . ' Barang Pembeli') : 'Barang dari Pembeli' ?>
                                                 </span>
-                                                <div class="w-full h-[76px] mt-2.5 rounded-[4px] bg-white overflow-hidden flex items-center justify-center">
+                                                <div class="relative w-full h-[76px] mt-2.5 rounded-[4px] bg-white overflow-hidden flex items-center justify-center">
                                                     <?php if ($hasTawFoto): ?>
                                                         <img src="<?= htmlspecialchars((string)$item['taw_foto'], ENT_QUOTES, 'UTF-8') ?>"
-                                                            alt="<?= htmlspecialchars($item['taw_nama'], ENT_QUOTES, 'UTF-8') ?>"
+                                                            alt="<?= htmlspecialchars($item['taw_ringkas'], ENT_QUOTES, 'UTF-8') ?>"
+                                                            width="136" height="76"
                                                             class="w-full h-full object-cover" />
                                                     <?php else: ?>
                                                         <i class="ph <?= htmlspecialchars(kategoriIcon($item['taw_kategori']), ENT_QUOTES, 'UTF-8') ?> text-2xl text-[#52525B]" aria-hidden="true"></i>
                                                     <?php endif; ?>
+                                                    <?php if ((int)$item['taw_count'] > 1 || (int)$item['taw_units'] > 1): ?>
+                                                        <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-[2px] bg-[#272727]/90 text-brand-yellow text-[9px] font-bold tabular-nums">
+                                                            <?= (int)$item['taw_count'] > 1 ? ('+' . ((int)$item['taw_count'] - 1) . ' lainnya') : ('x' . (int)$item['taw_units']) ?>
+                                                        </span>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <p class="mt-2 text-[11px] sm:text-xs font-bold text-[#272727] leading-snug line-clamp-2">
-                                                    <?= htmlspecialchars($item['taw_nama'], ENT_QUOTES, 'UTF-8') ?>
+                                                    <?= htmlspecialchars($item['taw_ringkas'], ENT_QUOTES, 'UTF-8') ?>
                                                 </p>
                                             </a>
 
@@ -766,22 +910,28 @@ $statusMetaMap = [
                                             </div>
 
                                             <!-- Barangmu -->
-                                            <a href="detail_produk.php?id=<?= (int)$item['inc_id'] ?>"
+                                            <a href="<?= htmlspecialchars($detailUrl, ENT_QUOTES, 'UTF-8') ?>"
                                                 class="w-[140px] sm:w-[156px] self-stretch bg-[#F7F7F7] border border-gray-200/90 hover:border-gray-300 rounded-[8px] p-2.5 flex flex-col items-center text-center transition">
                                                 <span class="inline-block px-3 py-0.5 rounded-full bg-[#E5E5E5] text-[#3F3F46] text-[10px] font-semibold">
-                                                    Barangmu
+                                                    <?= (int)$item['inc_count'] > 1 ? ((int)$item['inc_count'] . ' Barangmu') : 'Barangmu' ?>
                                                 </span>
-                                                <div class="w-full h-[76px] mt-2.5 rounded-[4px] bg-white overflow-hidden flex items-center justify-center">
+                                                <div class="relative w-full h-[76px] mt-2.5 rounded-[4px] bg-white overflow-hidden flex items-center justify-center">
                                                     <?php if ($hasIncFoto): ?>
                                                         <img src="<?= htmlspecialchars((string)$item['inc_foto'], ENT_QUOTES, 'UTF-8') ?>"
-                                                            alt="<?= htmlspecialchars($item['inc_nama'], ENT_QUOTES, 'UTF-8') ?>"
+                                                            alt="<?= htmlspecialchars($item['inc_ringkas'], ENT_QUOTES, 'UTF-8') ?>"
+                                                            width="136" height="76"
                                                             class="w-full h-full object-cover" />
                                                     <?php else: ?>
                                                         <i class="ph <?= htmlspecialchars(kategoriIcon($item['inc_kategori']), ENT_QUOTES, 'UTF-8') ?> text-2xl text-[#52525B]" aria-hidden="true"></i>
                                                     <?php endif; ?>
+                                                    <?php if ((int)$item['inc_count'] > 1 || (int)$item['inc_units'] > 1): ?>
+                                                        <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-[2px] bg-[#272727]/90 text-brand-yellow text-[9px] font-bold tabular-nums">
+                                                            <?= (int)$item['inc_count'] > 1 ? ('+' . ((int)$item['inc_count'] - 1) . ' lainnya') : ('x' . (int)$item['inc_units']) ?>
+                                                        </span>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <p class="mt-2 text-[11px] sm:text-xs font-bold text-[#272727] leading-snug line-clamp-2">
-                                                    <?= htmlspecialchars($item['inc_nama'], ENT_QUOTES, 'UTF-8') ?>
+                                                    <?= htmlspecialchars($item['inc_ringkas'], ENT_QUOTES, 'UTF-8') ?>
                                                 </p>
                                             </a>
                                         </div>
@@ -823,17 +973,27 @@ $statusMetaMap = [
                                                         <p class="text-[11px] text-[#52525B]">Penawaran balasan:</p>
                                                     <?php endif; ?>
 
+                                                    <?php
+                                                    $tawUnitLabel = (int)$item['taw_units'] . ' unit';
+                                                    $incUnitLabel = (int)$item['inc_units'] . ' unit';
+                                                    $tawSummaryText = (int)$item['taw_count'] > 1
+                                                        ? ((int)$item['taw_count'] . ' produk (' . $tawUnitLabel . ')')
+                                                        : ($tawUnitLabel . ' barang');
+                                                    $incSummaryText = (int)$item['inc_count'] > 1
+                                                        ? ((int)$item['inc_count'] . ' produk (' . $incUnitLabel . ')')
+                                                        : ($incUnitLabel . ' barang');
+                                                    ?>
                                                     <?php if ($activeDana > 0 && $activePihak !== 'tidak_ada'): ?>
                                                         <p class="text-xs sm:text-[13px] font-bold text-[#272727] tabular-nums">
                                                             <?php if ($activePihak === 'pembeli'): ?>
-                                                                1 barang + tambah <?= htmlspecialchars(formatRupiah($activeDana), ENT_QUOTES, 'UTF-8') ?>
+                                                                <?= htmlspecialchars($tawSummaryText, ENT_QUOTES, 'UTF-8') ?> + pembeli tambah <?= htmlspecialchars(formatRupiah($activeDana), ENT_QUOTES, 'UTF-8') ?>
                                                             <?php else: ?>
-                                                                1 barang (kamu tambah <?= htmlspecialchars(formatRupiah($activeDana), ENT_QUOTES, 'UTF-8') ?>)
+                                                                <?= htmlspecialchars($tawSummaryText, ENT_QUOTES, 'UTF-8') ?> (kamu tambah <?= htmlspecialchars(formatRupiah($activeDana), ENT_QUOTES, 'UTF-8') ?>)
                                                             <?php endif; ?>
                                                         </p>
                                                     <?php else: ?>
                                                         <p class="text-xs sm:text-[13px] font-bold text-[#272727]">
-                                                            1 barang ditukar dengan <?= $qtyIncar ?> barang
+                                                            <?= htmlspecialchars($tawSummaryText, ENT_QUOTES, 'UTF-8') ?> ditukar <?= htmlspecialchars($incSummaryText, ENT_QUOTES, 'UTF-8') ?>
                                                         </p>
                                                         <div>
                                                             <span class="inline-block px-2.5 py-1 rounded-[4px] bg-[#F4F4F5] text-[#52525B] text-[11px] font-medium">

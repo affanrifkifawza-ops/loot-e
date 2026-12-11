@@ -233,12 +233,23 @@ $stmtBarter = $db->prepare("
     LIMIT 20
 ");
 $stmtBarter->execute([$userId, $userId]);
-foreach ($stmtBarter->fetchAll() as $row) {
+$notifBarterRows = $stmtBarter->fetchAll();
+$notifBarterIds  = array_map(static fn(array $r): int => (int)$r['id'], $notifBarterRows);
+$notifBundles    = !empty($notifBarterIds) ? ambilItemBarterBatch($db, $notifBarterIds) : [];
+foreach ($notifBarterRows as $row) {
+    $bidNotif   = (int)$row['id'];
+    $bNotif     = $notifBundles[$bidNotif] ?? null;
+    $incLabel   = ($bNotif && !empty($bNotif['diincar']))
+        ? formatRingkasanBundleBarter($bNotif['diincar'], 40)
+        : (string)$row['nama_produk_diincar'];
+    $tawLabel   = ($bNotif && !empty($bNotif['ditawarkan']))
+        ? formatRingkasanBundleBarter($bNotif['ditawarkan'], 40)
+        : (string)$row['nama_produk_ditawarkan'];
     $isSeller   = (int)$row['id_penjual'] === $userId;
     $status     = (string)$row['status'];
     $eventTime  = (string)($row['updated_at'] ?: $row['created_at']);
     $viewerRole = $isSeller ? 'penjual' : 'pembeli';
-    $detailHref = $isSeller ? 'pengajuan_barter.php' : ('status_barter.php?id=' . (int)$row['id']);
+    $detailHref = $isSeller ? 'pengajuan_barter.php' : ('status_barter.php?id=' . $bidNotif);
 
     $activeDana  = $status === 'diterima' ? (int)$row['tambah_dana_deal'] : (int)($row['dana_terakhir'] ?? 0);
     $activePihak = $status === 'diterima'
@@ -257,21 +268,21 @@ foreach ($stmtBarter->fetchAll() as $row) {
     $metaIcon      = 'ph-arrows-left-right';
     $metaPrefix    = 'Penyesuaian:';
     $metaHighlight = $badgeMeta['label'];
-    $desc          = 'Barang ditawarkan: ' . $row['nama_produk_ditawarkan'] . '.';
+    $desc          = 'Bundle ditawarkan: ' . $tawLabel . '.';
 
     if ($isSeller && $status === 'pending') {
         $subtitle = 'Menunggu Respon Kamu';
-        $title    = $row['nama_pembeli'] . ' mengajukan barter untuk ' . $row['nama_produk_diincar'] . '.';
+        $title    = $row['nama_pembeli'] . ' mengajukan barter untuk ' . $incLabel . '.';
     } elseif (!$isSeller && $status === 'counter_offer') {
         $subtitle = 'Penawaran Balik Barter';
-        $title    = 'Penjual mengirim tawar balik untuk barter ' . $row['nama_produk_diincar'] . '.';
+        $title    = 'Penjual mengirim tawar balik untuk barter ' . $incLabel . '.';
     } elseif ($status === 'diterima') {
         if ($buyerPaid && $sellerPaid) {
             $subtitle = 'Dual-Checkout Barter Lunas';
-            $title    = 'Kedua pihak telah melunasi pembayaran Rekber untuk ' . $row['nama_produk_diincar'] . '.';
+            $title    = 'Kedua pihak telah melunasi pembayaran Rekber untuk ' . $incLabel . '.';
         } elseif (!$mySidePaid) {
             $subtitle = 'Segera Selesaikan Checkout Barter';
-            $title    = 'Kesepakatan barter tercapai untuk ' . $row['nama_produk_diincar'] . '. Selesaikan bagian checkoutmu dalam 1 jam.';
+            $title    = 'Kesepakatan barter tercapai untuk ' . $incLabel . '. Selesaikan bagian checkoutmu dalam 1 jam.';
         } else {
             $subtitle = 'Menunggu Lawan Barter Checkout';
             $title    = 'Pembayaran Rekbermu sudah diterima. Menunggu lawan barter menyelesaikan checkout.';

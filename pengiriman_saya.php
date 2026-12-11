@@ -177,47 +177,87 @@ $shipmentList = [];
 $loadError    = false;
 
 try {
+    ensureBarterSchemaColumns($db);
+
     $stmtShipments = $db->prepare("
         SELECT
             ps.id,
+            ps.id_barter,
             ps.tipe_transaksi,
             ps.kurir,
+            ps.biaya_pengiriman,
+            ps.biaya_layanan,
+            ps.biaya_proteksi,
+            ps.total_harga,
             ps.alamat_kirim,
             ps.nomor_resi,
             ps.status_pesanan,
             ps.created_at,
-            dp.kuantitas,
-            dp.harga_satuan,
-            p.nama_produk,
-            p.foto,
-            COALESCE(k.nama_kategori, 'Elektronik') AS nama_kategori,
             pb.nama AS pembeli_nama,
             pb.alamat AS pembeli_alamat
         FROM pesanan ps
-        INNER JOIN detail_pesanan dp ON dp.id = (
-            SELECT MIN(dp2.id)
-            FROM detail_pesanan dp2
-            INNER JOIN produk p2 ON p2.id = dp2.id_produk
-            WHERE dp2.id_pesanan = ps.id AND p2.id_penjual = ?
-        )
-        INNER JOIN produk p ON p.id = dp.id_produk
-        LEFT JOIN kategori k ON k.id = p.id_kategori
         INNER JOIN pengguna pb ON pb.id = ps.id_pembeli
         WHERE ps.status_pesanan <> 'menunggu_pembayaran'
+          AND EXISTS (
+              SELECT 1
+              FROM detail_pesanan dp2
+              INNER JOIN produk p2 ON p2.id = dp2.id_produk
+              WHERE dp2.id_pesanan = ps.id
+                AND p2.id_penjual = ?
+          )
         ORDER BY ps.created_at DESC, ps.id DESC
     ");
     $stmtShipments->execute([$userId]);
     $rows = $stmtShipments->fetchAll();
 
+    $itemsByOrder  = [];
     $returnByOrder = [];
     if (!empty($rows)) {
+        $shipmentOrderIds = array_map(static fn(array $r): int => (int)$r['id'], $rows);
+        $inPlaceholders   = implode(',', array_fill(0, count($shipmentOrderIds), '?'));
+
+        // Ambil seluruh item detail_pesanan milik seller ini per pesanan (mendukung bundle multi-item & barter M-to-N)
+        $stmtItems = $db->prepare("
+            SELECT
+                dp.id_pesanan,
+                dp.id_produk,
+                dp.kuantitas,
+                dp.harga_satuan,
+                p.nama_produk,
+                COALESCE(NULLIF(p.foto, ''), (
+                    SELECT pf.path_foto
+                    FROM produk_foto pf
+                    WHERE pf.id_produk = p.id
+                    ORDER BY pf.urutan ASC, pf.id ASC
+                    LIMIT 1
+                )) AS foto,
+                p.kondisi,
+                COALESCE(k.nama_kategori, 'Elektronik') AS nama_kategori
+            FROM detail_pesanan dp
+            INNER JOIN produk p ON p.id = dp.id_produk
+            LEFT JOIN kategori k ON k.id = p.id_kategori
+            WHERE dp.id_pesanan IN ($inPlaceholders)
+              AND p.id_penjual = ?
+            ORDER BY dp.id ASC
+        ");
+        $stmtItems->execute(array_merge($shipmentOrderIds, [$userId]));
+        foreach ($stmtItems->fetchAll() as $itRow) {
+            $itemsByOrder[(int)$itRow['id_pesanan']][] = [
+                'id_produk' => (int)$itRow['id_produk'],
+                'nama'      => (string)$itRow['nama_produk'],
+                'kategori'  => (string)$itRow['nama_kategori'],
+                'kondisi'   => (string)($itRow['kondisi'] ?? 'Bekas'),
+                'qty'       => max(1, (int)$itRow['kuantitas']),
+                'harga'     => (int)$itRow['harga_satuan'],
+                'foto'      => !empty($itRow['foto']) ? (string)$itRow['foto'] : null,
+            ];
+        }
+
         try {
-            $shipmentOrderIds = array_map(static fn(array $r): int => (int)$r['id'], $rows);
-            $retPlaceholders  = implode(',', array_fill(0, count($shipmentOrderIds), '?'));
             $stmtRetMap = $db->prepare("
                 SELECT id, id_pesanan, status, created_at
                 FROM pengembalian
-                WHERE id_pesanan IN ($retPlaceholders)
+                WHERE id_pesanan IN ($inPlaceholders)
             ");
             $stmtRetMap->execute($shipmentOrderIds);
             foreach ($stmtRetMap->fetchAll() as $retRow) {
@@ -233,10 +273,20 @@ try {
     }
 
     foreach ($rows as $row) {
-        $orderId  = (int)$row['id'];
-        $dbStatus = (string)$row['status_pesanan'];
+        $orderId    = (int)$row['id'];
+        $orderItems = $itemsByOrder[$orderId] ?? [];
+        if (empty($orderItems)) {
+            continue;
+        }
+        $dbStatus      = (string)$row['status_pesanan'];
+        $tipeTransaksi = (string)($row['tipe_transaksi'] ?? 'beli_langsung');
+        $isBarterOrder = ($tipeTransaksi === 'hasil_barter');
+        $barterCashDue = $isBarterOrder
+            ? max(0, (int)$row['total_harga'] - (int)$row['biaya_pengiriman'] - (int)$row['biaya_layanan'] - (int)$row['biaya_proteksi'])
+            : 0;
+        $totalUnits    = array_sum(array_column($orderItems, 'qty'));
 
-        $prefix = match ((string)($row['tipe_transaksi'] ?? '')) {
+        $prefix = match ($tipeTransaksi) {
             'hasil_nego'   => '#NGS-',
             'hasil_barter' => '#BTR-',
             default        => '#ORD-',
@@ -245,6 +295,12 @@ try {
 
         $createdTs  = strtotime((string)$row['created_at']) ?: time();
         $deadlineTs = $createdTs + (2 * 86400);
+
+        $barterIdOrder = isset($row['id_barter']) && $row['id_barter'] !== null ? (int)$row['id_barter'] : null;
+        $barterLock    = ($dbStatus === 'dibayar' && $barterIdOrder !== null && $barterIdOrder > 0)
+            ? apakahPengirimanBarterTerkunci($db, $barterIdOrder)
+            : ['locked' => false];
+        $isBarterLocked = !empty($barterLock['locked']);
 
         $statusKey     = 'perlu_diproses';
         $statusLabel   = '';
@@ -289,11 +345,19 @@ try {
                 $statusLabel = 'Return Diajukan';
                 $statusIcon  = 'ph ph-clock-counter-clockwise';
                 $statusClass = 'text-[#B45309]';
-                $subStrong   = 'Pembeli mengajukan pengembalian — perlu ditinjau';
+                $subStrong   = 'Pembeli mengajukan pengembalian, perlu ditinjau';
                 $subAccent   = 'text-[#B45309]';
                 $ctaLabel    = 'Kelola Return';
                 $ctaHref     = 'kelola_return.php?tab=menunggu_persetujuan';
             }
+        } elseif ($isBarterLocked) {
+            $statusKey   = 'perlu_diproses';
+            $statusLabel = 'Menunggu Lawan Barter Checkout';
+            $statusIcon  = 'ph ph-hourglass-medium';
+            $statusClass = 'text-[#B45309]';
+            $subPrefix   = 'Pengiriman dibuka otomatis setelah kedua pihak lunas Dual-Checkout.';
+            $ctaLabel    = 'Lihat Detail';
+            $ctaHref     = 'detail_pesanan.php?id=' . $orderId . '&role=seller';
         } elseif ($dbStatus === 'dibayar') {
             $statusKey = 'perlu_diproses';
             $subPrefix = 'Kirim sebelum ';
@@ -321,28 +385,28 @@ try {
         }
 
         $shipmentList[] = [
-            'id'             => $orderId,
-            'kode_pesanan'   => $kodePesanan,
-            'nama_produk'    => (string)$row['nama_produk'],
-            'kategori'       => (string)$row['nama_kategori'],
-            'foto'           => $row['foto'] !== null ? (string)$row['foto'] : null,
-            'qty'            => max(1, (int)$row['kuantitas']),
-            'harga'          => (int)$row['harga_satuan'],
-            'pembeli_nama'   => (string)$row['pembeli_nama'],
-            'pembeli_kota'   => ekstrakKotaPembeli($row['alamat_kirim'] ?? null, $row['pembeli_alamat'] ?? null),
-            'kurir'          => $kurirNama,
-            'resi'           => trim((string)($row['nomor_resi'] ?? '')),
-            'estimasi'       => estimasiKurirRingkas($kurirNama),
-            'status'         => $statusKey,
-            'status_label'   => $statusLabel,
-            'status_icon'    => $statusIcon,
-            'status_class'   => $statusClass,
-            'subtext_prefix' => $subPrefix,
-            'subtext_strong' => $subStrong,
-            'subtext_suffix' => $subSuffix,
-            'subtext_accent' => $subAccent,
-            'cta_label'      => $ctaLabel,
-            'cta_href'       => $ctaHref,
+            'id'              => $orderId,
+            'kode_pesanan'    => $kodePesanan,
+            'tipe_transaksi'  => $tipeTransaksi,
+            'is_barter'       => $isBarterOrder,
+            'barter_cash_due' => $barterCashDue,
+            'total_units'     => $totalUnits,
+            'items'           => $orderItems,
+            'pembeli_nama'    => (string)$row['pembeli_nama'],
+            'pembeli_kota'    => ekstrakKotaPembeli($row['alamat_kirim'] ?? null, $row['pembeli_alamat'] ?? null),
+            'kurir'           => $kurirNama,
+            'resi'            => trim((string)($row['nomor_resi'] ?? '')),
+            'estimasi'        => estimasiKurirRingkas($kurirNama),
+            'status'          => $statusKey,
+            'status_label'    => $statusLabel,
+            'status_icon'     => $statusIcon,
+            'status_class'    => $statusClass,
+            'subtext_prefix'  => $subPrefix,
+            'subtext_strong'  => $subStrong,
+            'subtext_suffix'  => $subSuffix,
+            'subtext_accent'  => $subAccent,
+            'cta_label'       => $ctaLabel,
+            'cta_href'        => $ctaHref,
         ];
     }
 } catch (PDOException $e) {
@@ -472,20 +536,20 @@ try {
                         <div id="shipment-cards-list" class="space-y-3">
                             <?php foreach ($shipmentList as $item): ?>
                                 <?php
-                                $itemId       = (int)$item['id'];
-                                $kodePesanan  = (string)$item['kode_pesanan'];
-                                $namaProduk   = (string)$item['nama_produk'];
-                                $kategori     = (string)$item['kategori'];
-                                $catIcon      = kategoriIcon($kategori);
-                                $qty          = (int)$item['qty'];
-                                $harga        = (int)$item['harga'];
-                                $pembeliNama  = (string)$item['pembeli_nama'];
-                                $pembeliKota  = (string)$item['pembeli_kota'];
-                                $kurir        = (string)$item['kurir'];
-                                $resi         = (string)$item['resi'];
-                                $estimasi     = (string)$item['estimasi'];
-                                $statusKey    = (string)$item['status'];
-                                $statusMeta   = $statusMetaMap[$statusKey] ?? $statusMetaMap['perlu_diproses'];
+                                $itemId        = (int)$item['id'];
+                                $kodePesanan   = (string)$item['kode_pesanan'];
+                                $orderItems    = $item['items'];
+                                $itemCount     = count($orderItems);
+                                $totalUnits    = (int)$item['total_units'];
+                                $isBarterOrder = !empty($item['is_barter']);
+                                $barterCashDue = (int)$item['barter_cash_due'];
+                                $pembeliNama   = (string)$item['pembeli_nama'];
+                                $pembeliKota   = (string)$item['pembeli_kota'];
+                                $kurir         = (string)$item['kurir'];
+                                $resi          = (string)$item['resi'];
+                                $estimasi      = (string)$item['estimasi'];
+                                $statusKey     = (string)$item['status'];
+                                $statusMeta    = $statusMetaMap[$statusKey] ?? $statusMetaMap['perlu_diproses'];
                                 if (!empty($item['status_label'])) {
                                     $statusMeta = [
                                         'label'     => (string)$item['status_label'],
@@ -493,54 +557,87 @@ try {
                                         'textClass' => (string)$item['status_class'],
                                     ];
                                 }
-                                $ctaLabel     = (string)$item['cta_label'];
-                                $ctaHref      = (string)$item['cta_href'];
-                                $subPrefix    = (string)$item['subtext_prefix'];
-                                $subStrong    = (string)$item['subtext_strong'];
-                                $subSuffix    = (string)$item['subtext_suffix'];
-                                $subAccent    = (string)$item['subtext_accent'];
-                                $hasFoto      = !empty($item['foto']) && is_string($item['foto']) && file_exists($item['foto']);
+                                $ctaLabel  = (string)$item['cta_label'];
+                                $ctaHref   = (string)$item['cta_href'];
+                                $subPrefix = (string)$item['subtext_prefix'];
+                                $subStrong = (string)$item['subtext_strong'];
+                                $subSuffix = (string)$item['subtext_suffix'];
+                                $subAccent = (string)$item['subtext_accent'];
                                 ?>
                                 <article data-shipment-card
                                     data-id="<?= $itemId ?>"
                                     data-status="<?= htmlspecialchars($statusKey, ENT_QUOTES, 'UTF-8') ?>"
                                     class="bg-white px-4 py-3.5 sm:px-5 sm:py-4 rounded-[2px] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
 
-                                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,0.95fr)_minmax(0,1.1fr)_minmax(0,1.25fr)_116px] gap-y-3 gap-x-4 xl:gap-x-3.5 items-start xl:items-center">
+                                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,0.9fr)_minmax(0,1.05fr)_minmax(0,1.2fr)_116px] gap-y-3 gap-x-4 xl:gap-x-3.5 items-start">
 
-                                        <div class="flex items-center gap-3 min-w-0 md:col-span-2 xl:col-span-1">
-                                            <div class="w-[68px] h-[54px] sm:w-[72px] sm:h-[56px] rounded-[4px] bg-[#F4F4F4] border border-[#E5E7EB] shrink-0 flex flex-col items-center justify-center overflow-hidden p-1.5">
-                                                <?php if ($hasFoto): ?>
-                                                    <img src="<?= htmlspecialchars((string)$item['foto'], ENT_QUOTES, 'UTF-8') ?>"
-                                                        alt="<?= htmlspecialchars($namaProduk, ENT_QUOTES, 'UTF-8') ?>"
-                                                        width="72" height="56"
-                                                        class="w-full h-full object-contain" />
-                                                <?php else: ?>
-                                                    <i class="ph <?= htmlspecialchars($catIcon, ENT_QUOTES, 'UTF-8') ?> text-[22px] text-[#52525B]" aria-hidden="true"></i>
-                                                    <span class="text-[9px] font-semibold text-[#52525B] uppercase tracking-wide mt-0.5 truncate max-w-full">
-                                                        <?= htmlspecialchars($kategori, ENT_QUOTES, 'UTF-8') ?>
+                                        <!-- Daftar Produk dalam Pesanan / Bundle -->
+                                        <div class="min-w-0 md:col-span-2 xl:col-span-1 space-y-2">
+                                            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-[#6B7280] leading-tight">
+                                                <span class="font-medium tabular-nums truncate"><?= htmlspecialchars($kodePesanan, ENT_QUOTES, 'UTF-8') ?></span>
+                                                <button type="button"
+                                                    data-copy="<?= htmlspecialchars($kodePesanan, ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-copy-label="Kode pesanan"
+                                                    aria-label="Salin kode pesanan <?= htmlspecialchars($kodePesanan, ENT_QUOTES, 'UTF-8') ?>"
+                                                    class="inline-flex items-center justify-center p-1 -m-1 text-[#71717A] hover:text-[#272727] rounded-[2px] transition shrink-0">
+                                                    <i class="ph ph-copy text-[12px]" aria-hidden="true"></i>
+                                                </button>
+                                                <?php if ($itemCount > 1): ?>
+                                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-[2px] bg-[#272727] text-brand-yellow text-[10px] font-bold tabular-nums">
+                                                        <?= $itemCount ?> Produk &bull; <?= $totalUnits ?> Unit
+                                                    </span>
+                                                <?php elseif ($isBarterOrder): ?>
+                                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-[2px] bg-[#FFF8E1] text-[#92400E] border border-amber-200 text-[10px] font-semibold">
+                                                        Barter
                                                     </span>
                                                 <?php endif; ?>
                                             </div>
 
-                                            <div class="min-w-0 flex-1">
-                                                <div class="flex items-center gap-1 text-[11px] text-[#6B7280] leading-tight">
-                                                    <span class="font-medium tabular-nums truncate"><?= htmlspecialchars($kodePesanan, ENT_QUOTES, 'UTF-8') ?></span>
-                                                    <button type="button"
-                                                        data-copy="<?= htmlspecialchars($kodePesanan, ENT_QUOTES, 'UTF-8') ?>"
-                                                        data-copy-label="Kode pesanan"
-                                                        aria-label="Salin kode pesanan <?= htmlspecialchars($kodePesanan, ENT_QUOTES, 'UTF-8') ?>"
-                                                        class="inline-flex items-center justify-center p-1 -m-1 text-[#71717A] hover:text-[#272727] rounded-[2px] transition shrink-0">
-                                                        <i class="ph ph-copy text-[12px]" aria-hidden="true"></i>
-                                                    </button>
-                                                </div>
-                                                <h2 class="text-[12.5px] sm:text-[13px] font-bold text-[#272727] leading-snug truncate mt-0.5"
-                                                    title="<?= htmlspecialchars($namaProduk, ENT_QUOTES, 'UTF-8') ?>">
-                                                    <?= htmlspecialchars($namaProduk, ENT_QUOTES, 'UTF-8') ?>
-                                                </h2>
-                                                <p class="text-[11.5px] text-[#52525B] mt-0.5 tabular-nums">
-                                                    <?= $qty ?> x <span class="font-bold text-[#272727]"><?= htmlspecialchars(formatRupiahRingkas($harga), ENT_QUOTES, 'UTF-8') ?></span>
-                                                </p>
+                                            <div class="space-y-2 <?= $itemCount > 1 ? 'divide-y divide-gray-100' : '' ?>">
+                                                <?php foreach ($orderItems as $itIdx => $prod): ?>
+                                                    <?php
+                                                    $prodId    = (int)$prod['id_produk'];
+                                                    $prodNama  = (string)$prod['nama'];
+                                                    $prodKat   = (string)$prod['kategori'];
+                                                    $prodIcon  = kategoriIcon($prodKat);
+                                                    $prodQty   = (int)$prod['qty'];
+                                                    $prodHarga = (int)$prod['harga'];
+                                                    $hasFoto   = !empty($prod['foto']) && is_string($prod['foto']) && file_exists($prod['foto']);
+                                                    ?>
+                                                    <div class="flex items-center gap-3 min-w-0 <?= $itIdx > 0 ? 'pt-2' : '' ?>">
+                                                        <a href="detail_produk.php?id=<?= $prodId ?>"
+                                                            aria-label="Lihat detail <?= htmlspecialchars($prodNama, ENT_QUOTES, 'UTF-8') ?>"
+                                                            class="w-[58px] h-[48px] sm:w-[64px] sm:h-[52px] rounded-[4px] bg-[#F4F4F4] border border-[#E5E7EB] hover:border-gray-300 shrink-0 flex flex-col items-center justify-center overflow-hidden p-1 transition">
+                                                            <?php if ($hasFoto): ?>
+                                                                <img src="<?= htmlspecialchars((string)$prod['foto'], ENT_QUOTES, 'UTF-8') ?>"
+                                                                    alt="<?= htmlspecialchars($prodNama, ENT_QUOTES, 'UTF-8') ?>"
+                                                                    width="64" height="52"
+                                                                    class="w-full h-full object-contain" />
+                                                            <?php else: ?>
+                                                                <i class="ph <?= htmlspecialchars($prodIcon, ENT_QUOTES, 'UTF-8') ?> text-[20px] text-[#52525B]" aria-hidden="true"></i>
+                                                                <span class="text-[8px] font-semibold text-[#52525B] uppercase tracking-wide mt-0.5 truncate max-w-full">
+                                                                    <?= htmlspecialchars($prodKat, ENT_QUOTES, 'UTF-8') ?>
+                                                                </span>
+                                                            <?php endif; ?>
+                                                        </a>
+
+                                                        <div class="min-w-0 flex-1">
+                                                            <h2 class="text-[12.5px] sm:text-[13px] font-bold text-[#272727] leading-snug truncate"
+                                                                title="<?= htmlspecialchars($prodNama, ENT_QUOTES, 'UTF-8') ?>">
+                                                                <a href="detail_produk.php?id=<?= $prodId ?>" class="hover:underline">
+                                                                    <?= htmlspecialchars($prodNama, ENT_QUOTES, 'UTF-8') ?>
+                                                                </a>
+                                                            </h2>
+                                                            <p class="text-[11.5px] text-[#52525B] mt-0.5 tabular-nums">
+                                                                <?php if ($isBarterOrder): ?>
+                                                                    <?= $prodQty ?>x Barter<?= ($itIdx === 0 && $barterCashDue > 0) ? (' + Tambah Dana ' . htmlspecialchars(formatRupiahRingkas($barterCashDue), ENT_QUOTES, 'UTF-8')) : '' ?>
+                                                                <?php else: ?>
+                                                                    <?= $prodQty ?> x <span class="font-bold text-[#272727]"><?= htmlspecialchars(formatRupiahRingkas($prodHarga), ENT_QUOTES, 'UTF-8') ?></span>
+                                                                <?php endif; ?>
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                <?php endforeach; ?>
                                             </div>
                                         </div>
 

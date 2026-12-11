@@ -20,6 +20,7 @@ DROP TABLE IF EXISTS `ulasan`;
 DROP TABLE IF EXISTS `detail_pesanan`;
 DROP TABLE IF EXISTS `pesanan`;
 DROP TABLE IF EXISTS `riwayat_barter`;
+DROP TABLE IF EXISTS `barter_item`;
 DROP TABLE IF EXISTS `barter`;
 DROP TABLE IF EXISTS `riwayat_negosiasi`;
 DROP TABLE IF EXISTS `negosiasi`;
@@ -178,12 +179,30 @@ CREATE TABLE `barter` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ----------------------------------------------------------
+-- 7b. Table `barter_item` (Bundle Multi-Item M-to-N per sisi)
+-- ----------------------------------------------------------
+CREATE TABLE `barter_item` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `id_barter` INT NOT NULL,
+  `sisi` ENUM('diincar', 'ditawarkan') NOT NULL COMMENT 'diincar=barang milik penjual, ditawarkan=barang milik pembeli',
+  `id_produk` INT NOT NULL,
+  `kuantitas` INT NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_barter_item_sisi_produk` (`id_barter`, `sisi`, `id_produk`),
+  KEY `idx_barter_item_barter_sisi` (`id_barter`, `sisi`),
+  KEY `idx_barter_item_produk` (`id_produk`),
+  CONSTRAINT `fk_barter_item_barter` FOREIGN KEY (`id_barter`) REFERENCES `barter` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_barter_item_produk` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ----------------------------------------------------------
 -- 8. Table `riwayat_barter`
 -- ----------------------------------------------------------
 CREATE TABLE `riwayat_barter` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `id_barter` INT NOT NULL,
-  `id_produk_ditawarkan` INT DEFAULT NULL COMMENT 'Snapshot produk yang ditawarkan pembeli pada putaran ini',
+  `id_produk_ditawarkan` INT DEFAULT NULL COMMENT 'Snapshot produk utama yang ditawarkan pembeli pada putaran ini',
+  `snapshot_items` TEXT DEFAULT NULL COMMENT 'JSON snapshot bundle kedua sisi (diincar & ditawarkan) beserta qty & fingerprint pada putaran ini',
   `pengirim_tawaran` ENUM('pembeli', 'penjual') NOT NULL,
   `penanggung_dana` ENUM('tidak_ada', 'pembeli', 'penjual') NOT NULL DEFAULT 'tidak_ada' COMMENT 'Pihak yang diusulkan menambah dana pada putaran ini',
   `tambah_dana` INT NOT NULL DEFAULT 0,
@@ -313,10 +332,12 @@ INSERT INTO `kategori` (`id`, `nama_kategori`) VALUES
 -- 1. Admin          : admin@loote.com  | pass: password
 -- 2. Verified User  : seller@loote.com | pass: password (is_verified = 1, bisa jual barang)
 -- 3. Regular User   : rizky@gmail.com  | pass: password (is_verified = 0, wajib verifikasi dulu untuk jual)
+-- 4. Verified User  : ujang@gmail.com  | pass: password (is_verified = 1, seller uji coba barter M-to-N)
 INSERT INTO `pengguna` (`id`, `nama`, `email`, `password`, `peran`, `nik`, `no_hp`, `alamat`, `info_rekening`, `is_verified`) VALUES
 (1, 'Admin Loot-E', 'admin@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin', NULL, NULL, NULL, NULL, 0),
 (2, 'Loot-E Official Store', 'seller@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3174011505000001', '081234567890', 'Jl. Teknologi No. 10, Jakarta Selatan', '{"nama_bank":"BCA","nama_pemilik":"Loot-E Official Store","nomor_rekening":"1234567890"}', 1),
-(3, 'Rizky', 'rizky@gmail.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', NULL, NULL, NULL, NULL, 0);
+(3, 'Rizky', 'rizky@gmail.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', NULL, NULL, NULL, NULL, 0),
+(4, 'ujang', 'ujang@gmail.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3273011208980002', '081398765432', 'Jl. Dago No. 45, Bandung', '{"nama_bank":"Mandiri","nama_pemilik":"ujang","nomor_rekening":"1300012345678"}', 1);
 
 -- Produk contoh (milik user id = 2 / Loot-E Official Store)
 INSERT INTO `produk` (`id`, `id_penjual`, `id_kategori`, `nama_produk`, `foto`, `harga`, `stok`, `kondisi`, `deskripsi`, `bisa_nego`, `bisa_barter`, `status_produk`) VALUES
@@ -327,7 +348,11 @@ INSERT INTO `produk` (`id`, `id_penjual`, `id_kategori`, `nama_produk`, `foto`, 
 (5, 2, 5, 'iPhone 11 128GB Black iBox', NULL, 3150000, 4, 'Bekas - Mulus', '{"ringkasan":"iPhone 11 resmi iBox 128GB warna hitam, layar bening dan seluruh fitur biometrik aktif normal.","spesifikasi":[{"label":"Kapasitas","nilai":"128GB"},{"label":"Garansi / Asal","nilai":"Resmi iBox Indonesia"},{"label":"Battery Health","nilai":"85%"}],"riwayat":{"fisik":"Mulus, layar bening","fungsi":"True Tone dan Face ID normal lancar, BH 85%","lama_pakai":"2 tahun","servis":"Belum pernah bongkar","minus":"Tidak ada","kelengkapan":"Fullset resmi iBox"}}', 1, 1, 'tersedia'),
 (6, 2, 6, 'ASUS ROG Strix XG27AQM 270Hz', NULL, 6441000, 2, 'Baru', '{"ringkasan":"Monitor gaming kompetitif 27 inch WQHD dengan refresh rate 270Hz dan panel Fast IPS.","spesifikasi":[{"label":"Ukuran Layar","nilai":"27 inch WQHD (2560x1440)"},{"label":"Panel","nilai":"Fast IPS"},{"label":"Refresh Rate","nilai":"270Hz"},{"label":"Response Time","nilai":"0.5ms (GTG)"}],"riwayat":{"fisik":"Baru segel","fungsi":"27 inch Fast IPS 2K WQHD 270Hz 0.5ms, no dead pixel","lama_pakai":"Baru","servis":"Tidak pernah","minus":"Tidak ada","kelengkapan":"Fullset Box Original"}}', 0, 0, 'tersedia'),
 (7, 2, 7, 'Sony WH-1000XM4 Wireless Noise Cancelling', NULL, 3200000, 3, 'Bekas - Seperti Baru', '{"ringkasan":"Headphone wireless flagship dengan Active Noise Cancelling, nyaman dipakai lama dan suara jernih.","spesifikasi":[{"label":"Konektivitas","nilai":"Bluetooth 5.0 / Aux 3.5mm"},{"label":"Fitur Utama","nilai":"Active Noise Cancelling (ANC)"},{"label":"Port Pengisian","nilai":"USB Type-C"}],"riwayat":{"fisik":"Earpad mulus tidak mengelupas","fungsi":"Active Noise Cancelling normal 100%","lama_pakai":"8 bulan","servis":"Belum pernah servis","minus":"Tidak ada","kelengkapan":"Unit, Carrying Case, Kabel USB-C & Aux"}}', 1, 0, 'tersedia'),
-(8, 2, 8, 'Logitech G Pro X Superlight Wireless', NULL, 1450000, 6, 'Bekas - Mulus', '{"ringkasan":"Mouse gaming wireless ultra-ringan dengan sensor HERO 25K, responsif untuk FPS kompetitif.","spesifikasi":[{"label":"Sensor","nilai":"HERO 25K"},{"label":"Konektivitas","nilai":"LIGHTSPEED Wireless"},{"label":"Bobot","nilai":"< 63 gram"}],"riwayat":{"fisik":"Mulus, grip bersih","fungsi":"Sensor Hero 25K normal, baterai tahan hingga 70 jam","lama_pakai":"6 bulan","servis":"Belum pernah servis","minus":"Tidak ada","kelengkapan":"Fullset Dongle + Kabel + Box"}}', 1, 1, 'tersedia');
+(8, 2, 8, 'Logitech G Pro X Superlight Wireless', NULL, 1450000, 6, 'Bekas - Mulus', '{"ringkasan":"Mouse gaming wireless ultra-ringan dengan sensor HERO 25K, responsif untuk FPS kompetitif.","spesifikasi":[{"label":"Sensor","nilai":"HERO 25K"},{"label":"Konektivitas","nilai":"LIGHTSPEED Wireless"},{"label":"Bobot","nilai":"< 63 gram"}],"riwayat":{"fisik":"Mulus, grip bersih","fungsi":"Sensor Hero 25K normal, baterai tahan hingga 70 jam","lama_pakai":"6 bulan","servis":"Belum pernah servis","minus":"Tidak ada","kelengkapan":"Fullset Dongle + Kabel + Box"}}', 1, 1, 'tersedia'),
+-- Produk contoh milik user id = 4 / ujang (untuk uji coba transaksi & barter M-to-N)
+(9, 4, 1, 'RTX 3060 12GB GDDR6 Dual Fan', NULL, 3850000, 2, 'Bekas - Seperti Baru', '{"ringkasan":"VGA RTX 3060 12GB GDDR6 pemakaian pribadi ringan, suhu stabil dan segel utuh.","spesifikasi":[{"label":"Graphics Engine","nilai":"NVIDIA GeForce RTX 3060"},{"label":"Video Memory","nilai":"12GB GDDR6 192-bit"},{"label":"Min. PSU","nilai":"550 W"}],"riwayat":{"fisik":"Mulus, segel baut utuh","fungsi":"Normal 100%, suhu full load 66C","lama_pakai":"10 bulan","servis":"Belum pernah servis","minus":"Tidak ada","kelengkapan":"Fullset Box Original"}}', 1, 1, 'tersedia'),
+(10, 4, 3, 'Corsair Vengeance LPX 16GB (2x8GB) DDR4 3200MHz', NULL, 750000, 4, 'Bekas - Mulus', '{"ringkasan":"RAM DDR4 low-profile 16GB dual channel 3200MHz, cocok untuk casing ringkas dan build harian.","spesifikasi":[{"label":"Kapasitas","nilai":"16GB (2x8GB)"},{"label":"Tipe","nilai":"DDR4 3200MHz"},{"label":"Profil","nilai":"Low-Profile Heatspreader"}],"riwayat":{"fisik":"Mulus tanpa lecet","fungsi":"Normal, XMP 3200MHz stabil","lama_pakai":"1 tahun","servis":"Belum pernah servis","minus":"Tidak ada","kelengkapan":"Box + Unit RAM"}}', 1, 1, 'tersedia'),
+(11, 4, 8, 'Keychron K2 V2 Mechanical Keyboard Wireless', NULL, 950000, 3, 'Bekas - Mulus', '{"ringkasan":"Keyboard mekanikal 75% wireless Bluetooth & kabel USB-C dengan switch Gateron Brown.","spesifikasi":[{"label":"Layout","nilai":"75% (84 Keys)"},{"label":"Switch","nilai":"Gateron Brown"},{"label":"Konektivitas","nilai":"Bluetooth 5.1 / USB Type-C"}],"riwayat":{"fisik":"Mulus, keycaps tidak mengkilap","fungsi":"Semua tombol & backlight normal 100%","lama_pakai":"8 bulan","servis":"Belum pernah servis","minus":"Tidak ada","kelengkapan":"Fullset Box, Kabel USB-C, Keycap Puller"}}', 1, 0, 'tersedia');
 
 SET FOREIGN_KEY_CHECKS = 1;
 COMMIT;

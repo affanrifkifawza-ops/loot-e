@@ -978,11 +978,6 @@ if ($statusKey === 'counter_offer' && !empty($catatanPenjual)) {
                             <?= htmlspecialchars(ekstrakKota($negoRow['alamat_penjual'] ?? '')) ?>
                         </span>
                     </div>
-
-                    <div class="flex items-center gap-1.5 text-[11px] font-medium text-gray-600 pt-0.5">
-                        <i class="ph-fill ph-shield-check text-brand-yellow text-sm" aria-hidden="true"></i>
-                        <span>Rekber Proteksi Loot-E</span>
-                    </div>
                 </div>
             </div>
 

@@ -129,7 +129,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtHeldBarter = $db->prepare("
                 SELECT COUNT(*)
                 FROM barter b
-                WHERE (b.id_produk_diincar = ? OR b.id_produk_ditawarkan = ?)
+                WHERE (
+                    b.id_produk_diincar = ?
+                    OR b.id_produk_ditawarkan = ?
+                    OR EXISTS (SELECT 1 FROM barter_item bi WHERE bi.id_barter = b.id AND bi.id_produk = ?)
+                )
                   AND b.status = 'diterima'
                   AND b.stok_ditahan = 1
                   AND (
@@ -139,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         AND ps.status_pesanan <> 'dibatalkan'
                   ) < 2
             ");
-            $stmtHeldBarter->execute([$produkId, $produkId]);
+            $stmtHeldBarter->execute([$produkId, $produkId, $produkId]);
             $hasPendingDualCheckout = (int)$stmtHeldBarter->fetchColumn() > 0;
 
             if ($hasPendingDualCheckout) {
@@ -171,14 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmtFailNego->execute([$produkId]);
                 $closedNego = $stmtFailNego->rowCount();
 
-                $stmtFailBarter = $db->prepare("
-                    UPDATE barter
-                    SET status = 'gagal'
-                    WHERE (id_produk_diincar = ? OR id_produk_ditawarkan = ?)
-                      AND status IN ('pending', 'counter_offer')
-                ");
-                $stmtFailBarter->execute([$produkId, $produkId]);
-                $closedBarter = $stmtFailBarter->rowCount();
+                $closedBarter = gugurkanPenawaranKenaStokBarter($db, $produkId, 0);
 
                 $db->commit();
 
@@ -217,7 +214,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ];
             }
         } elseif ($action === 'hapus') {
-            // Cek apakah ada negosiasi atau barter yang sedang berlangsung
+            ensureBarterSchemaColumns($db);
+            // Cek apakah ada negosiasi atau barter (termasuk M-to-N barter_item) yang sedang berlangsung
             $stmtActiveNego = $db->prepare("
                 SELECT COUNT(*)
                 FROM negosiasi
@@ -228,11 +226,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $stmtActiveBarter = $db->prepare("
                 SELECT COUNT(*)
-                FROM barter
-                WHERE (id_produk_diincar = ? OR id_produk_ditawarkan = ?)
-                  AND status IN ('pending', 'counter_offer')
+                FROM barter b
+                WHERE (
+                    b.id_produk_diincar = ?
+                    OR b.id_produk_ditawarkan = ?
+                    OR EXISTS (SELECT 1 FROM barter_item bi WHERE bi.id_barter = b.id AND bi.id_produk = ?)
+                )
+                  AND b.status IN ('pending', 'counter_offer')
             ");
-            $stmtActiveBarter->execute([$produkId, $produkId]);
+            $stmtActiveBarter->execute([$produkId, $produkId, $produkId]);
             $activeBarterCount = (int)$stmtActiveBarter->fetchColumn();
 
             if ($activeNegoCount > 0 || $activeBarterCount > 0) {
@@ -255,8 +257,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmtDealNego->execute([$produkId]);
                 $hasDealNego = (int)$stmtDealNego->fetchColumn() > 0;
 
-                $stmtDealBarter = $db->prepare("SELECT COUNT(*) FROM barter WHERE (id_produk_diincar = ? OR id_produk_ditawarkan = ?) AND status = 'diterima'");
-                $stmtDealBarter->execute([$produkId, $produkId]);
+                $stmtDealBarter = $db->prepare("
+                    SELECT COUNT(*)
+                    FROM barter b
+                    WHERE (
+                        b.id_produk_diincar = ?
+                        OR b.id_produk_ditawarkan = ?
+                        OR EXISTS (SELECT 1 FROM barter_item bi WHERE bi.id_barter = b.id AND bi.id_produk = ?)
+                    )
+                      AND b.status = 'diterima'
+                ");
+                $stmtDealBarter->execute([$produkId, $produkId, $produkId]);
                 $hasDealBarter = (int)$stmtDealBarter->fetchColumn() > 0;
 
                 if ($hasOrders || $hasReviews || $hasDealNego || $hasDealBarter) {
@@ -272,6 +283,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         WHERE id_produk = ? AND status IN ('ditolak', 'expired', 'gagal')
                     ");
                     $stmtCleanNego->execute([$produkId]);
+
+                    $stmtCleanBarterItems = $db->prepare("
+                        DELETE bi FROM barter_item bi
+                        INNER JOIN barter b ON b.id = bi.id_barter
+                        WHERE bi.id_produk = ?
+                          AND b.status IN ('ditolak', 'expired', 'gagal')
+                    ");
+                    $stmtCleanBarterItems->execute([$produkId]);
 
                     $stmtCleanBarter = $db->prepare("
                         DELETE FROM barter
