@@ -384,7 +384,7 @@ $statusMetaMap = [
     'selesai' => [
         'label'     => 'Selesai',
         'icon'      => 'ph-bold ph-check',
-        'textClass' => 'text-[#158055]',
+        'textClass' => 'text-[#16A34A]',
     ],
 ];
 ?>

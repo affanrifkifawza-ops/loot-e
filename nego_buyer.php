@@ -144,7 +144,7 @@ if ($db instanceof PDO) {
                         $statusKey = 'selesai';
                         $statusLabel = 'Selesai';
                         $statusColor = 'text-[#16A34A]';
-                        $statusIcon = 'ph-check-circle';
+                        $statusIcon = 'ph-bold ph-check';
                     } else {
                         $statusKey = 'diterima';
                         $statusLabel = 'Diterima';

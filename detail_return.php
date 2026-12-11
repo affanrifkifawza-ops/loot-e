@@ -373,7 +373,7 @@ $statusBadgeMap = [
         'bannerClass' => 'bg-emerald-50/80 border-emerald-200/80',
         'iconClass'   => 'ph ph-check-circle text-[#158055]',
         'bannerTitle' => 'Pengajuan return selesai',
-        'bannerDesc'  => 'Barang retur telah dikonfirmasi dan dana telah dikembalikan kepada pembeli.',
+        'bannerDesc'  => 'Barang retur telah dikonfirmasi dan dana rekber telah dikembalikan kepada pembeli.',
     ],
 ];
 

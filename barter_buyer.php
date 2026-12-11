@@ -160,7 +160,7 @@ if ($db instanceof PDO) {
                         $statusKey = 'selesai';
                         $statusLabel = 'Selesai Checkout';
                         $statusColor = 'text-[#16A34A]';
-                        $statusIcon = 'ph-check-circle';
+                        $statusIcon = 'ph-bold ph-check';
                     } elseif ($buyerPaid) {
                         $statusKey = 'diterima';
                         $statusLabel = 'Menunggu Checkout Penjual';
@@ -331,6 +331,7 @@ $filterTabs = [
         }
 
         @media (prefers-reduced-motion: reduce) {
+
             *,
             .barter-card,
             .barter-card::before {

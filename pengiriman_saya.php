@@ -76,9 +76,18 @@ function formatTanggalWaktuId(?string $datetime): string
         return (string)$datetime;
     }
     static $bulan = [
-        1  => 'Jan', 2  => 'Feb', 3  => 'Mar', 4  => 'Apr',
-        5  => 'Mei', 6  => 'Jun', 7  => 'Jul', 8  => 'Agu',
-        9  => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        1  => 'Jan',
+        2  => 'Feb',
+        3  => 'Mar',
+        4  => 'Apr',
+        5  => 'Mei',
+        6  => 'Jun',
+        7  => 'Jul',
+        8  => 'Agu',
+        9  => 'Sep',
+        10 => 'Okt',
+        11 => 'Nov',
+        12 => 'Des',
     ];
     return date('j', $ts) . ' ' . ($bulan[(int)date('n', $ts)] ?? date('M', $ts)) . ' ' . date('Y, H:i', $ts);
 }
@@ -145,7 +154,7 @@ $statusMetaMap = [
     'selesai' => [
         'label'     => 'Selesai',
         'icon'      => 'ph-bold ph-check',
-        'textClass' => 'text-[#15803D]',
+        'textClass' => 'text-[#16A34A]',
     ],
     'dibatalkan' => [
         'label'     => 'Dibatalkan',
@@ -270,10 +279,10 @@ try {
                 $ctaHref     = 'kelola_return.php?tab=ditolak';
             } elseif ($retSt === 'selesai') {
                 $statusLabel = 'Return Selesai';
-                $statusIcon  = 'ph-bold ph-check-circle';
-                $statusClass = 'text-[#15803D]';
+                $statusIcon  = 'ph ph-check-circle';
+                $statusClass = 'text-[#16A34A]';
                 $subStrong   = 'Pengembalian dana selesai diproses';
-                $subAccent   = 'text-[#15803D]';
+                $subAccent   = 'text-[#16A34A]';
                 $ctaLabel    = 'Lihat Return';
                 $ctaHref     = 'kelola_return.php?tab=selesai';
             } else {
