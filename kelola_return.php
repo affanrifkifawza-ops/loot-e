@@ -195,7 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'setujui_return') {
             $stmtApprove = $db->prepare("
                 UPDATE pengembalian
-                SET status = 'disetujui'
+                SET status = 'selesai'
                 WHERE id = ?
             ");
             $stmtApprove->execute([$returnId]);
@@ -203,7 +203,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->commit();
             $_SESSION['kelola_return_flash'] = [
                 'type'    => 'success',
-                'message' => 'Pengajuan return ' . $kodeReturn . ' dari ' . (string)$retRow['nama_pembeli'] . ' berhasil disetujui.',
+                'message' => 'Pengajuan return ' . $kodeReturn . ' dari ' . (string)$retRow['nama_pembeli'] . ' berhasil disetujui dan pengembalian selesai diproses.',
             ];
         } else {
             $alasanTolak = trim((string)($_POST['alasan_tolak'] ?? ''));
