@@ -1231,9 +1231,17 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                                 <?php endforeach; ?>
                             </ul>
                         <?php else: ?>
-                            <p class="text-xs sm:text-sm text-gray-500">
-                                Kondisi umum produk tercatat sebagai <strong><?= htmlspecialchars($kondisiProduk) ?></strong>.
-                            </p>
+                            <ul class="space-y-2.5 text-xs sm:text-sm text-gray-700">
+                                <?php foreach ($labelRiwayatMap as $label): ?>
+                                    <li class="flex items-start gap-2">
+                                        <i class="ph ph-minus-circle text-gray-400 text-base shrink-0 mt-0.5" aria-hidden="true"></i>
+                                        <span>
+                                            <strong class="text-gray-900"><?= htmlspecialchars($label) ?>:</strong>
+                                            <span class="text-gray-500">-</span>
+                                        </span>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
                         <?php endif; ?>
                     </div>
 

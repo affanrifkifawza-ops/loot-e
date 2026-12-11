@@ -281,24 +281,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // Validasi deskripsi lengkap (wajib untuk tayang & edit produk non-draft; opsional untuk draft)
+        $isKondisiBekas = str_starts_with($formValues['kondisi'], 'Bekas');
         if (!$isDraftSave) {
             if ($formValues['ringkasan'] === '') {
                 $fieldErrors['ringkasan'] = 'Ringkasan produk wajib diisi.';
                 $serverErrors[] = 'Ringkasan produk wajib diisi.';
             }
 
-            $riwayatLabelMap = [
-                'fisik'       => 'Kondisi Fisik',
-                'fungsi'      => 'Fungsi',
-                'lama_pakai'  => 'Lama Pemakaian',
-                'servis'      => 'Riwayat Servis',
-                'minus'       => 'Minus / Defect',
-                'kelengkapan' => 'Kelengkapan',
-            ];
-            foreach ($riwayatLabelMap as $rKey => $rLabel) {
-                if ($formValues['riwayat'][$rKey] === '') {
-                    $fieldErrors['riwayat_' . $rKey] = $rLabel . ' wajib diisi.';
-                    $serverErrors[] = $rLabel . ' wajib diisi.';
+            if ($isKondisiBekas) {
+                $riwayatLabelMap = [
+                    'fisik'       => 'Kondisi Fisik',
+                    'fungsi'      => 'Fungsi',
+                    'lama_pakai'  => 'Lama Pemakaian',
+                    'servis'      => 'Riwayat Servis',
+                    'minus'       => 'Minus / Defect',
+                    'kelengkapan' => 'Kelengkapan',
+                ];
+                foreach ($riwayatLabelMap as $rKey => $rLabel) {
+                    if ($formValues['riwayat'][$rKey] === '') {
+                        $fieldErrors['riwayat_' . $rKey] = $rLabel . ' wajib diisi.';
+                        $serverErrors[] = $rLabel . ' wajib diisi.';
+                    }
                 }
             }
         }
@@ -423,9 +426,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $serverErrors[] = 'Gagal menyimpan file foto ke server. Silakan coba lagi.';
                 } else {
                     $riwayatPayload = [];
-                    foreach ($formValues['riwayat'] as $rKey => $rVal) {
-                        if ($rVal !== '') {
-                            $riwayatPayload[$rKey] = $rVal;
+                    if ($isKondisiBekas) {
+                        foreach ($formValues['riwayat'] as $rKey => $rVal) {
+                            if ($rVal !== '') {
+                                $riwayatPayload[$rKey] = $rVal;
+                            }
                         }
                     }
                     $deskripsiJson = json_encode([
@@ -936,13 +941,16 @@ $initialSpecsJs = $formValues['spesifikasi'];
                 </section>
 
                 <!-- SECTION 4: Deskripsi, Riwayat Kondisi & Spesifikasi -->
+                <?php $isInitialKondisiBekas = str_starts_with($formValues['kondisi'], 'Bekas'); ?>
                 <section class="bg-white border border-gray-200/90 p-5 sm:p-6 shadow-2xs" aria-labelledby="sec-desc-title">
                     <div class="pb-4 mb-5 border-b border-gray-100">
                         <h2 id="sec-desc-title" class="text-base font-bold text-[#272727]">
-                            4. Deskripsi, Riwayat Kondisi &amp; Spesifikasi
+                            <?= $isInitialKondisiBekas ? '4. Deskripsi, Riwayat Kondisi &amp; Spesifikasi' : '4. Deskripsi &amp; Spesifikasi' ?>
                         </h2>
-                        <p class="text-xs text-gray-600 mt-1">
-                            Tuliskan kondisi fisik, riwayat pemakaian, dan detail teknis agar calon pembeli yakin dengan unit yang kamu jual.
+                        <p id="sec-desc-subtitle" class="text-xs text-gray-600 mt-1">
+                            <?= $isInitialKondisiBekas
+                                ? 'Tuliskan kondisi fisik, riwayat pemakaian, dan detail teknis agar calon pembeli yakin dengan unit yang kamu jual.'
+                                : 'Tuliskan gambaran umum produk, garansi atau kelengkapan, dan detail teknis agar calon pembeli yakin dengan barang yang kamu jual.' ?>
                         </p>
                     </div>
 
@@ -952,20 +960,22 @@ $initialSpecsJs = $formValues['spesifikasi'];
                             Ringkasan Produk <span class="text-red-600">*</span>
                         </label>
                         <textarea id="ringkasan" name="ringkasan" rows="3" required
-                            placeholder="Jelaskan gambaran umum barang, alasan jual, atau catatan penting untuk pembeli..."
+                            placeholder="<?= $isInitialKondisiBekas
+                                ? 'Jelaskan gambaran umum barang, alasan jual, atau catatan penting untuk pembeli...'
+                                : 'Jelaskan gambaran umum barang, informasi garansi, atau catatan penting untuk pembeli...' ?>"
                             class="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-300 rounded-md text-[#272727] placeholder:text-gray-400 focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 focus:outline-none transition<?= isset($fieldErrors['ringkasan']) ? ' field-error' : '' ?>"><?= htmlspecialchars($formValues['ringkasan'], ENT_QUOTES, 'UTF-8') ?></textarea>
                         <p id="err-ringkasan" class="<?= isset($fieldErrors['ringkasan']) ? '' : 'hidden ' ?>mt-1 text-xs font-medium text-red-600">
                             <?= htmlspecialchars($fieldErrors['ringkasan'] ?? '', ENT_QUOTES, 'UTF-8') ?>
                         </p>
                     </div>
 
-                    <!-- 4B: 6 Field Riwayat & Kondisi (ADR-0001) -->
-                    <div class="mb-6 pt-5 border-t border-gray-100">
+                    <!-- 4B: 6 Field Riwayat & Kondisi (khusus barang Bekas) -->
+                    <div id="section-riwayat-kondisi" class="mb-6 pt-5 border-t border-gray-100<?= $isInitialKondisiBekas ? '' : ' hidden' ?>">
                         <h3 class="text-sm font-bold text-[#272727] mb-1">
                             Rincian Riwayat &amp; Kondisi
                         </h3>
                         <p class="text-xs text-gray-600 mb-4">
-                            Keenam field ini wajib diisi agar tab <strong>Riwayat &amp; Kondisi</strong> dan ringkasan unit di halaman detail produk tampil lengkap.
+                            Keenam field ini wajib diisi untuk barang bekas agar tab <strong>Riwayat &amp; Kondisi</strong> dan ringkasan unit di halaman detail produk tampil lengkap.
                         </p>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -987,7 +997,7 @@ $initialSpecsJs = $formValues['spesifikasi'];
                                     <label for="<?= $fid ?>" class="block text-xs font-semibold text-gray-800 mb-1.5">
                                         <?= htmlspecialchars($rf['label'], ENT_QUOTES, 'UTF-8') ?> <span class="text-red-600">*</span>
                                     </label>
-                                    <input type="text" id="<?= $fid ?>" name="riwayat[<?= $rf['key'] ?>]" required
+                                    <input type="text" id="<?= $fid ?>" name="riwayat[<?= $rf['key'] ?>]"<?= $isInitialKondisiBekas ? ' required' : '' ?>
                                         value="<?= htmlspecialchars($fval, ENT_QUOTES, 'UTF-8') ?>"
                                         placeholder="<?= htmlspecialchars($rf['placeholder'], ENT_QUOTES, 'UTF-8') ?>"
                                         class="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-gray-300 rounded-md text-[#272727] placeholder:text-gray-400 focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 focus:outline-none transition<?= $ferr !== '' ? ' field-error' : '' ?>" />
@@ -1264,7 +1274,10 @@ $initialSpecsJs = $formValues['spesifikasi'];
                 bisaBarter: document.getElementById('bisa_barter'),
                 transaksiNote: document.getElementById('transaksi-summary-note'),
 
+                secDescTitle: document.getElementById('sec-desc-title'),
+                secDescSubtitle: document.getElementById('sec-desc-subtitle'),
                 ringkasan: document.getElementById('ringkasan'),
+                riwayatSection: document.getElementById('section-riwayat-kondisi'),
                 riwayat: {
                     fisik: document.getElementById('riwayat_fisik'),
                     fungsi: document.getElementById('riwayat_fungsi'),
@@ -1589,6 +1602,40 @@ $initialSpecsJs = $formValues['spesifikasi'];
                 if (lastInput) lastInput.focus();
             }
 
+            function isKondisiBekas() {
+                return els.kondisi.value.startsWith('Bekas');
+            }
+
+            function toggleRiwayatSection() {
+                const showRiwayat = isKondisiBekas();
+                if (els.secDescTitle) {
+                    els.secDescTitle.textContent = showRiwayat
+                        ? '4. Deskripsi, Riwayat Kondisi & Spesifikasi'
+                        : '4. Deskripsi & Spesifikasi';
+                }
+                if (els.secDescSubtitle) {
+                    els.secDescSubtitle.textContent = showRiwayat
+                        ? 'Tuliskan kondisi fisik, riwayat pemakaian, dan detail teknis agar calon pembeli yakin dengan unit yang kamu jual.'
+                        : 'Tuliskan gambaran umum produk, garansi atau kelengkapan, dan detail teknis agar calon pembeli yakin dengan barang yang kamu jual.';
+                }
+                if (els.ringkasan) {
+                    els.ringkasan.placeholder = showRiwayat
+                        ? 'Jelaskan gambaran umum barang, alasan jual, atau catatan penting untuk pembeli...'
+                        : 'Jelaskan gambaran umum barang, informasi garansi, atau catatan penting untuk pembeli...';
+                }
+                if (els.riwayatSection) {
+                    els.riwayatSection.classList.toggle('hidden', !showRiwayat);
+                }
+                Object.keys(els.riwayat).forEach(function (key) {
+                    const input = els.riwayat[key];
+                    if (!input) return;
+                    input.required = showRiwayat;
+                    if (!showRiwayat) {
+                        setFieldError('riwayat_' + key, '');
+                    }
+                });
+            }
+
             function updateReadiness() {
                 const hargaNum = Number(els.harga.value);
                 const stokNum = Number(els.stok.value);
@@ -1599,14 +1646,19 @@ $initialSpecsJs = $formValues['spesifikasi'];
                     state.photos.length >= 1,
                     els.harga.value !== '' && Number.isFinite(hargaNum) && hargaNum > 0 && hargaNum <= MAX_PRICE,
                     els.stok.value !== '' && Number.isInteger(stokNum) && stokNum >= 1,
-                    els.ringkasan.value.trim() !== '',
-                    els.riwayat.fisik.value.trim() !== '',
-                    els.riwayat.fungsi.value.trim() !== '',
-                    els.riwayat.lama_pakai.value.trim() !== '',
-                    els.riwayat.servis.value.trim() !== '',
-                    els.riwayat.minus.value.trim() !== '',
-                    els.riwayat.kelengkapan.value.trim() !== ''
+                    els.ringkasan.value.trim() !== ''
                 ];
+
+                if (isKondisiBekas()) {
+                    checks.push(
+                        els.riwayat.fisik.value.trim() !== '',
+                        els.riwayat.fungsi.value.trim() !== '',
+                        els.riwayat.lama_pakai.value.trim() !== '',
+                        els.riwayat.servis.value.trim() !== '',
+                        els.riwayat.minus.value.trim() !== '',
+                        els.riwayat.kelengkapan.value.trim() !== ''
+                    );
+                }
 
                 const total = checks.length;
                 const filled = checks.filter(Boolean).length;
@@ -1706,6 +1758,7 @@ $initialSpecsJs = $formValues['spesifikasi'];
                 }
                 els.cardOpsiBadges.innerHTML = badgeHtml.join('');
 
+                toggleRiwayatSection();
                 updateReadiness();
             }
 
@@ -1759,22 +1812,24 @@ $initialSpecsJs = $formValues['spesifikasi'];
                         errors.push({ id: 'ringkasan', msg: 'Ringkasan produk wajib diisi.' });
                     }
 
-                    const riwayatLabels = {
-                        fisik: 'Kondisi Fisik',
-                        fungsi: 'Fungsi',
-                        lama_pakai: 'Lama Pemakaian',
-                        servis: 'Riwayat Servis',
-                        minus: 'Minus / Defect',
-                        kelengkapan: 'Kelengkapan'
-                    };
+                    if (isKondisiBekas()) {
+                        const riwayatLabels = {
+                            fisik: 'Kondisi Fisik',
+                            fungsi: 'Fungsi',
+                            lama_pakai: 'Lama Pemakaian',
+                            servis: 'Riwayat Servis',
+                            minus: 'Minus / Defect',
+                            kelengkapan: 'Kelengkapan'
+                        };
 
-                    Object.keys(els.riwayat).forEach(function (key) {
-                        if (!els.riwayat[key].value.trim()) {
-                            const fieldId = 'riwayat_' + key;
-                            setFieldError(fieldId, riwayatLabels[key] + ' wajib diisi.');
-                            errors.push({ id: fieldId, msg: riwayatLabels[key] + ' wajib diisi.' });
-                        }
-                    });
+                        Object.keys(els.riwayat).forEach(function (key) {
+                            if (!els.riwayat[key].value.trim()) {
+                                const fieldId = 'riwayat_' + key;
+                                setFieldError(fieldId, riwayatLabels[key] + ' wajib diisi.');
+                                errors.push({ id: fieldId, msg: riwayatLabels[key] + ' wajib diisi.' });
+                            }
+                        });
+                    }
                 }
 
                 if (errors.length > 0) {
