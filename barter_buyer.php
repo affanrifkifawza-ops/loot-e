@@ -141,7 +141,14 @@ if ($db instanceof PDO) {
         $rawBarterRows = $stmtBarter->fetchAll();
 
         if (!empty($rawBarterRows)) {
+            $barterIds = array_map(static fn(array $r): int => (int)$r['id'], $rawBarterRows);
+            $bundlesByBarter = ambilItemBarterBatch($db, $barterIds);
+
             foreach ($rawBarterRows as $row) {
+                $bid = (int)$row['id'];
+                $bData = $bundlesByBarter[$bid] ?? null;
+                $incBundle = ($bData && !empty($bData['diincar'])) ? $bData['diincar'] : [];
+                $tawBundle = ($bData && !empty($bData['ditawarkan'])) ? $bData['ditawarkan'] : [];
                 $statusDb = (string)$row['status'];
                 $statusKey = 'menunggu_respons';
                 $statusLabel = 'Menunggu Respons Penjual';
@@ -193,7 +200,9 @@ if ($db instanceof PDO) {
                 $code = '#BAR-' . $catSlug . '-' . str_pad((string)$row['id'], 4, '0', STR_PAD_LEFT);
                 $kondisi = (string)($row['kondisi_diincar'] ?? 'Bekas');
 
-                $hargaAsliNominal = (int)$row['harga_produk_diincar'];
+                $hargaAsliNominal = !empty($incBundle)
+                    ? (int)$bData['total_diincar']
+                    : (int)$row['harga_produk_diincar'];
                 if ($statusDb === 'diterima') {
                     $activeDana  = max(0, (int)$row['tambah_dana_deal']);
                     $activePihak = (string)($row['penanggung_dana_deal'] ?? ($activeDana > 0 ? 'pembeli' : 'tidak_ada'));
@@ -203,12 +212,17 @@ if ($db instanceof PDO) {
                 }
                 $badgeMeta = formatBadgePenyesuaianBarter($activePihak, $activeDana, 'pembeli');
                 $ts = strtotime((string)$row['created_at']) ?: time();
-                $namaTawar = trim((string)($row['nama_produk_ditawarkan'] ?? ''));
+                $namaIncarDisplay = !empty($incBundle)
+                    ? formatRingkasanBundleBarter($incBundle, 46)
+                    : (string)$row['nama_produk_diincar'];
+                $namaTawarDisplay = !empty($tawBundle)
+                    ? formatRingkasanBundleBarter($tawBundle, 46)
+                    : trim((string)($row['nama_produk_ditawarkan'] ?? ''));
 
                 $barterItems[] = [
-                    'id'                 => (int)$row['id'],
+                    'id'                 => $bid,
                     'code'               => $code,
-                    'detail_url'         => 'status_barter.php?id=' . (int)$row['id'],
+                    'detail_url'         => 'status_barter.php?id=' . $bid,
                     'timestamp'          => $ts,
                     'nominal_harga'      => $hargaAsliNominal,
                     'waktu'              => formatTanggalBarter((string)$row['created_at']),
@@ -217,12 +231,12 @@ if ($db instanceof PDO) {
                     'status_label'       => $statusLabel,
                     'status_color'       => $statusColor,
                     'status_icon'        => $statusIcon,
-                    'nama_produk'        => (string)$row['nama_produk_diincar'],
+                    'nama_produk'        => $namaIncarDisplay,
                     'nama_kategori'      => (string)$row['nama_kategori_diincar'],
                     'kondisi'            => $kondisi,
                     'kondisi_classes'    => kondisiBadgeClasses($kondisi),
                     'tipe_arah'          => 'keluar',
-                    'subteks'            => $namaTawar !== '' ? ('Barang tawaranmu: ' . $namaTawar) : 'Kamu mengajukan barter',
+                    'subteks'            => $namaTawarDisplay !== '' ? ('Tawaranmu: ' . $namaTawarDisplay) : 'Kamu mengajukan barter',
                     'subteks_icon'       => 'ph-arrows-left-right',
                     'harga_asli'         => formatRupiahBarter($hargaAsliNominal),
                     'penawaran_terakhir' => $badgeMeta['label'],

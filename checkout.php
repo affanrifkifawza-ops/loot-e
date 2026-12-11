@@ -369,15 +369,41 @@ function resolveCheckoutContext(PDO $db, int $userId, array $intent): array
             return $result;
         }
 
-        $qtyIncar = max(1, (int)$row['kuantitas_diincar']);
+        $qtyIncar     = max(1, (int)$row['kuantitas_diincar']);
+        $bundleBarter = ambilItemBarterTunggal($db, $barterId);
+        $incItems     = !empty($bundleBarter['diincar']) ? $bundleBarter['diincar'] : [[
+            'id_produk'     => (int)$row['produk_id'],
+            'kuantitas'     => $qtyIncar,
+            'id_penjual'    => $sellerId,
+            'nama_produk'   => (string)$row['nama_produk'],
+            'nama_kategori' => (string)$row['nama_kategori'],
+            'foto'          => (string)($row['foto'] ?? ''),
+            'stok'          => (int)$row['stok'],
+            'status_produk' => (string)$row['status_produk'],
+        ]];
+        $tawItems     = !empty($bundleBarter['ditawarkan']) ? $bundleBarter['ditawarkan'] : [[
+            'id_produk'     => (int)$row['produk_tawar_id'],
+            'kuantitas'     => 1,
+            'id_penjual'    => $buyerId,
+            'nama_produk'   => (string)$row['nama_produk_tawar'],
+            'nama_kategori' => (string)$row['kategori_tawar'],
+            'foto'          => (string)($row['foto_tawar'] ?? ''),
+            'stok'          => (int)$row['stok_tawar'],
+            'status_produk' => (string)$row['status_tawar'],
+        ]];
+
         if (!$stokDitahan) {
-            if ($row['status_produk'] !== 'tersedia' || (int)$row['stok'] < $qtyIncar) {
-                $result['error'] = 'Stok produk yang diincar tidak mencukupi.';
-                return $result;
+            foreach ($incItems as $it) {
+                if ((string)$it['status_produk'] !== 'tersedia' || (int)$it['stok'] < max(1, (int)$it['kuantitas'])) {
+                    $result['error'] = 'Stok "' . $it['nama_produk'] . '" pada bundle penjual tidak mencukupi.';
+                    return $result;
+                }
             }
-            if ((int)$row['pemilik_tawar'] !== $buyerId || $row['status_tawar'] !== 'tersedia' || (int)$row['stok_tawar'] < 1) {
-                $result['error'] = 'Barang tukaran dari katalog pembeli sudah tidak tersedia.';
-                return $result;
+            foreach ($tawItems as $it) {
+                if ((int)$it['id_penjual'] !== $buyerId || (string)$it['status_produk'] !== 'tersedia' || (int)$it['stok'] < max(1, (int)$it['kuantitas'])) {
+                    $result['error'] = 'Stok "' . $it['nama_produk'] . '" pada bundle pembeli sudah tidak tersedia.';
+                    return $result;
+                }
             }
         }
 
@@ -389,39 +415,49 @@ function resolveCheckoutContext(PDO $db, int $userId, array $intent): array
 
         if ($isBuyerSide) {
             $myCashDue = $penanggungDeal === 'pembeli' ? $tambahDanaDeal : 0;
-            $result['items'][] = [
-                'keranjang_id'  => 0,
-                'produk_id'     => (int)$row['produk_id'],
-                'id_penjual'    => $sellerId,
-                'nama_penjual'  => (string)$row['nama_penjual'],
-                'nama_produk'   => (string)$row['nama_produk'],
-                'nama_kategori' => (string)$row['nama_kategori'],
-                'foto'          => (string)($row['foto'] ?? ''),
-                'qty'           => $qtyIncar,
-                'harga'         => $myCashDue,
-                'subtotal'      => $myCashDue,
-                'stok'          => (int)$row['stok'],
-            ];
-            $namaBarangDiserahkan = (string)$row['nama_produk_tawar'];
-            $idBarangDiserahkan   = (int)$row['produk_tawar_id'];
+            foreach ($incItems as $idx => $it) {
+                $itemSub = ($idx === 0) ? $myCashDue : 0;
+                $itemQty = max(1, (int)$it['kuantitas']);
+                $result['items'][] = [
+                    'keranjang_id'  => 0,
+                    'produk_id'     => (int)$it['id_produk'],
+                    'id_penjual'    => $sellerId,
+                    'nama_penjual'  => (string)$row['nama_penjual'],
+                    'nama_produk'   => (string)$it['nama_produk'],
+                    'nama_kategori' => (string)$it['nama_kategori'],
+                    'foto'          => (string)($it['foto'] ?? ''),
+                    'qty'           => $itemQty,
+                    'harga'         => ($idx === 0 && $itemQty === 1) ? $myCashDue : 0,
+                    'subtotal'      => $itemSub,
+                    'stok'          => (int)$it['stok'],
+                ];
+            }
+            $handedOverItems      = $tawItems;
+            $namaBarangDiserahkan = formatRingkasanBundleBarter($tawItems, 48);
+            $idBarangDiserahkan   = (int)$tawItems[0]['id_produk'];
             $partnerPaid          = $chkStatus['seller_paid'];
         } else {
             $myCashDue = $penanggungDeal === 'penjual' ? $tambahDanaDeal : 0;
-            $result['items'][] = [
-                'keranjang_id'  => 0,
-                'produk_id'     => (int)$row['produk_tawar_id'],
-                'id_penjual'    => $buyerId,
-                'nama_penjual'  => (string)$row['nama_pembeli'],
-                'nama_produk'   => (string)$row['nama_produk_tawar'],
-                'nama_kategori' => (string)$row['kategori_tawar'],
-                'foto'          => (string)($row['foto_tawar'] ?? ''),
-                'qty'           => 1,
-                'harga'         => $myCashDue,
-                'subtotal'      => $myCashDue,
-                'stok'          => (int)$row['stok_tawar'],
-            ];
-            $namaBarangDiserahkan = (string)$row['nama_produk'];
-            $idBarangDiserahkan   = (int)$row['produk_id'];
+            foreach ($tawItems as $idx => $it) {
+                $itemSub = ($idx === 0) ? $myCashDue : 0;
+                $itemQty = max(1, (int)$it['kuantitas']);
+                $result['items'][] = [
+                    'keranjang_id'  => 0,
+                    'produk_id'     => (int)$it['id_produk'],
+                    'id_penjual'    => $buyerId,
+                    'nama_penjual'  => (string)$row['nama_pembeli'],
+                    'nama_produk'   => (string)$it['nama_produk'],
+                    'nama_kategori' => (string)$it['nama_kategori'],
+                    'foto'          => (string)($it['foto'] ?? ''),
+                    'qty'           => $itemQty,
+                    'harga'         => ($idx === 0 && $itemQty === 1) ? $myCashDue : 0,
+                    'subtotal'      => $itemSub,
+                    'stok'          => (int)$it['stok'],
+                ];
+            }
+            $handedOverItems      = $incItems;
+            $namaBarangDiserahkan = formatRingkasanBundleBarter($incItems, 48);
+            $idBarangDiserahkan   = (int)$incItems[0]['id_produk'];
             $partnerPaid          = $chkStatus['buyer_paid'];
         }
 
@@ -432,6 +468,10 @@ function resolveCheckoutContext(PDO $db, int $userId, array $intent): array
             'role'                 => $barterRole,
             'stok_ditahan'         => $stokDitahan,
             'produk_tawar_id'      => $idBarangDiserahkan,
+            'items_diserahkan'     => array_map(
+                static fn(array $it): array => ['id_produk' => (int)$it['id_produk'], 'kuantitas' => max(1, (int)$it['kuantitas'])],
+                $handedOverItems
+            ),
             'nama_produk_tawar'    => $namaBarangDiserahkan,
             'penanggung_dana_deal' => $penanggungDeal,
             'tambah_dana_deal'     => $tambahDanaDeal,
@@ -688,16 +728,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach ($ctx['items'] as $it) {
                 $productIdsToLock[] = (int)$it['produk_id'];
             }
-            if (!empty($ctx['barter_meta']['produk_tawar_id'])) {
+            if (!empty($ctx['barter_meta']['items_diserahkan']) && is_array($ctx['barter_meta']['items_diserahkan'])) {
+                foreach ($ctx['barter_meta']['items_diserahkan'] as $hd) {
+                    $productIdsToLock[] = (int)($hd['id_produk'] ?? 0);
+                }
+            } elseif (!empty($ctx['barter_meta']['produk_tawar_id'])) {
                 $productIdsToLock[] = (int)$ctx['barter_meta']['produk_tawar_id'];
             }
-            $productIdsToLock = array_values(array_unique($productIdsToLock));
+            $productIdsToLock = array_values(array_unique(array_filter($productIdsToLock, static fn(int $id): bool => $id > 0)));
+            sort($productIdsToLock, SORT_NUMERIC);
             $lockPlaceholders = implode(',', array_fill(0, count($productIdsToLock), '?'));
 
             $stmtLock = $db->prepare("
                 SELECT id, id_penjual, nama_produk, harga, stok, status_produk
                 FROM produk
                 WHERE id IN ($lockPlaceholders)
+                ORDER BY id ASC
                 FOR UPDATE
             ");
             $stmtLock->execute($productIdsToLock);
@@ -756,14 +802,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !$isHeldBarterOrder && !empty($ctx['barter_meta']['produk_tawar_id'])) {
-                $tawarId = (int)$ctx['barter_meta']['produk_tawar_id'];
-                if (!isset($lockedProducts[$tawarId])) {
-                    throw new RuntimeException('Produk barter yang diserahkan tidak ditemukan.');
-                }
-                $lt = $lockedProducts[$tawarId];
-                if ($lt['status_produk'] !== 'tersedia' || (int)$lt['stok'] < 1) {
-                    throw new RuntimeException('Produk barter yang diserahkan sudah tidak tersedia.');
+            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !$isHeldBarterOrder && !empty($ctx['barter_meta']['items_diserahkan'])) {
+                foreach ($ctx['barter_meta']['items_diserahkan'] as $hd) {
+                    $hdId  = (int)($hd['id_produk'] ?? 0);
+                    $hdQty = max(1, (int)($hd['kuantitas'] ?? 1));
+                    if (!isset($lockedProducts[$hdId])) {
+                        throw new RuntimeException('Produk barter yang diserahkan tidak ditemukan.');
+                    }
+                    $lt = $lockedProducts[$hdId];
+                    if ($lt['status_produk'] !== 'tersedia' || (int)$lt['stok'] < $hdQty) {
+                        throw new RuntimeException('Stok "' . $lt['nama_produk'] . '" yang diserahkan tidak mencukupi.');
+                    }
                 }
             }
 
@@ -790,20 +839,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 WHERE id_produk = ?
                   AND status IN ('pending', 'counter_offer')
                   AND (? <= 0 OR kuantitas > ?)
-            ");
-            $stmtFailBarterInc = $db->prepare("
-                UPDATE barter
-                SET status = 'gagal'
-                WHERE id_produk_diincar = ?
-                  AND status IN ('pending', 'counter_offer')
-                  AND (? <= 0 OR kuantitas_diincar > ?)
-            ");
-            $stmtFailBarterTaw = $db->prepare("
-                UPDATE barter
-                SET status = 'gagal'
-                WHERE id_produk_ditawarkan = ?
-                  AND status IN ('pending', 'counter_offer')
-                  AND ? <= 0
             ");
 
             $createdOrderIds = [];
@@ -856,19 +891,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             // BR-02 Khusus Barter legacy (hanya jika stok belum ditahan saat deal)
-            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !$isHeldBarterOrder && !empty($ctx['barter_meta']['produk_tawar_id'])) {
-                $tawarId = (int)$ctx['barter_meta']['produk_tawar_id'];
-                $stmtUpdateStok->execute([1, 1, $tawarId]);
-                $newStokTawar = max(0, (int)$lockedProducts[$tawarId]['stok'] - 1);
-                $lockedProducts[$tawarId]['stok'] = $newStokTawar;
-                $stockChanges[$tawarId] = $newStokTawar;
+            if ($ctx['tipe_transaksi'] === 'hasil_barter' && !$isHeldBarterOrder && !empty($ctx['barter_meta']['items_diserahkan'])) {
+                foreach ($ctx['barter_meta']['items_diserahkan'] as $hd) {
+                    $hdId  = (int)($hd['id_produk'] ?? 0);
+                    $hdQty = max(1, (int)($hd['kuantitas'] ?? 1));
+                    if ($hdId > 0 && isset($lockedProducts[$hdId])) {
+                        $stmtUpdateStok->execute([$hdQty, $hdQty, $hdId]);
+                        $newStokTawar = max(0, (int)$lockedProducts[$hdId]['stok'] - $hdQty);
+                        $lockedProducts[$hdId]['stok'] = $newStokTawar;
+                        $stockChanges[$hdId] = $newStokTawar;
+                    }
+                }
             }
 
-            // BR-03: Auto-gagal penawaran nego & barter aktif lain yang kuantitasnya melebihi sisa stok
+            // BR-03: Auto-gagal penawaran nego & barter aktif lain (termasuk M-to-N barter_item) yang kuantitasnya melebihi sisa stok
+            ensureBarterSchemaColumns($db);
             foreach ($stockChanges as $pid => $remainingStock) {
                 $stmtFailNego->execute([$pid, $remainingStock, $remainingStock]);
-                $stmtFailBarterInc->execute([$pid, $remainingStock, $remainingStock]);
-                $stmtFailBarterTaw->execute([$pid, $remainingStock]);
+                gugurkanPenawaranKenaStokBarter($db, (int)$pid, (int)$remainingStock);
             }
 
             // Hapus hanya item yang di-checkout dari tabel `keranjang` bila berasal dari keranjang

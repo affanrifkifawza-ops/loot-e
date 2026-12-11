@@ -390,8 +390,12 @@ function hitungAturanCounterNego(
     ];
 }
 
+if (!defined('BARTER_MAX_ITEMS_PER_SIDE')) {
+    define('BARTER_MAX_ITEMS_PER_SIDE', 3);
+}
+
 /**
- * Migrasi idempoten skema Barter Dua Arah & Dual-Checkout agar database lokal tim
+ * Migrasi idempoten skema Barter Dua Arah, M-to-N Bundle, & Dual-Checkout agar database lokal tim
  * langsung kompatibel meskipun belum mengimpor ulang db_loote.sql.
  */
 function ensureBarterSchemaColumns(PDO $db): void
@@ -421,9 +425,45 @@ function ensureBarterSchemaColumns(PDO $db): void
             $db->exec("UPDATE barter SET penanggung_dana_deal = 'pembeli' WHERE tambah_dana_deal > 0 AND penanggung_dana_deal = 'tidak_ada'");
         }
 
+        // Tabel bundle multi-item M-to-N per sisi (diincar = milik penjual, ditawarkan = milik pembeli)
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS `barter_item` (
+                `id` INT NOT NULL AUTO_INCREMENT,
+                `id_barter` INT NOT NULL,
+                `sisi` ENUM('diincar', 'ditawarkan') NOT NULL,
+                `id_produk` INT NOT NULL,
+                `kuantitas` INT NOT NULL DEFAULT 1,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_barter_item_sisi_produk` (`id_barter`, `sisi`, `id_produk`),
+                KEY `idx_barter_item_barter_sisi` (`id_barter`, `sisi`),
+                KEY `idx_barter_item_produk` (`id_produk`),
+                CONSTRAINT `fk_barter_item_barter` FOREIGN KEY (`id_barter`) REFERENCES `barter` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+                CONSTRAINT `fk_barter_item_produk` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+        ");
+
+        // Backfill barter lama yang belum memiliki entri di barter_item
+        $db->exec("
+            INSERT IGNORE INTO barter_item (id_barter, sisi, id_produk, kuantitas)
+            SELECT b.id, 'diincar', b.id_produk_diincar, GREATEST(1, COALESCE(b.kuantitas_diincar, 1))
+            FROM barter b
+            WHERE NOT EXISTS (
+                SELECT 1 FROM barter_item bi WHERE bi.id_barter = b.id AND bi.sisi = 'diincar'
+            )
+        ");
+        $db->exec("
+            INSERT IGNORE INTO barter_item (id_barter, sisi, id_produk, kuantitas)
+            SELECT b.id, 'ditawarkan', b.id_produk_ditawarkan, 1
+            FROM barter b
+            WHERE NOT EXISTS (
+                SELECT 1 FROM barter_item bi WHERE bi.id_barter = b.id AND bi.sisi = 'ditawarkan'
+            )
+        ");
+
         $riwayatCols = array_flip($db->query("SHOW COLUMNS FROM riwayat_barter")->fetchAll(PDO::FETCH_COLUMN));
         $riwayatAlters = [
             'id_produk_ditawarkan' => "ALTER TABLE riwayat_barter ADD COLUMN id_produk_ditawarkan INT DEFAULT NULL AFTER id_barter",
+            'snapshot_items'       => "ALTER TABLE riwayat_barter ADD COLUMN snapshot_items TEXT DEFAULT NULL AFTER id_produk_ditawarkan",
             'penanggung_dana'      => "ALTER TABLE riwayat_barter ADD COLUMN penanggung_dana ENUM('tidak_ada', 'pembeli', 'penjual') NOT NULL DEFAULT 'tidak_ada' AFTER pengirim_tawaran",
             'catatan'              => "ALTER TABLE riwayat_barter ADD COLUMN catatan VARCHAR(300) DEFAULT NULL AFTER tambah_dana",
         ];
@@ -447,6 +487,384 @@ function ensureBarterSchemaColumns(PDO $db): void
     } catch (PDOException $e) {
         // Lewati bila user DB tidak memiliki izin DDL
     }
+}
+
+/**
+ * Normalisasi input bundle barter (array of ['id_produk','kuantitas'|'qty'] atau JSON string)
+ * dengan batas maksimal produk berbeda per sisi (default 3).
+ */
+function normalisasiInputBundleBarter($rawInput, int $maxDistinct = BARTER_MAX_ITEMS_PER_SIDE): array
+{
+    if (is_string($rawInput)) {
+        $decoded = json_decode($rawInput, true);
+        $rawInput = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($rawInput)) {
+        $rawInput = [];
+    }
+
+    $normalizedMap = [];
+    foreach ($rawInput as $key => $entry) {
+        $pid = 0;
+        $qty = 1;
+        if (is_array($entry)) {
+            $pid = (int)($entry['id_produk'] ?? $entry['id'] ?? 0);
+            $qty = (int)($entry['kuantitas'] ?? $entry['qty'] ?? 1);
+        } elseif (is_numeric($key) && is_numeric($entry)) {
+            $pid = (int)$key;
+            $qty = (int)$entry;
+        }
+        if ($pid <= 0 || $qty <= 0) {
+            continue;
+        }
+        $normalizedMap[$pid] = $qty;
+    }
+
+    if (empty($normalizedMap)) {
+        return [
+            'ok'      => false,
+            'items'   => [],
+            'message' => 'Pilih minimal 1 barang dengan jumlah minimal 1 unit.',
+        ];
+    }
+
+    if (count($normalizedMap) > $maxDistinct) {
+        return [
+            'ok'      => false,
+            'items'   => [],
+            'message' => 'Maksimal ' . $maxDistinct . ' produk berbeda dalam satu bundle barter.',
+        ];
+    }
+
+    $items = [];
+    foreach ($normalizedMap as $pid => $qty) {
+        $items[] = [
+            'id_produk' => (int)$pid,
+            'kuantitas' => (int)$qty,
+        ];
+    }
+
+    return [
+        'ok'      => true,
+        'items'   => $items,
+        'message' => '',
+    ];
+}
+
+/**
+ * Menghasilkan fingerprint deterministik dari komposisi bundle kedua sisi (diincar & ditawarkan)
+ * untuk mendeteksi perubahan item/qty pada epoch riwayat dan aturan NetCash.
+ */
+function hitungFingerprintBundleBarter(array $diincarItems, array $ditawarkanItems): string
+{
+    $formatSide = static function (array $list): string {
+        $pairs = [];
+        foreach ($list as $it) {
+            $pid = (int)($it['id_produk'] ?? $it['id'] ?? 0);
+            $qty = max(1, (int)($it['kuantitas'] ?? $it['qty'] ?? 1));
+            if ($pid > 0) {
+                $pairs[$pid] = $qty;
+            }
+        }
+        ksort($pairs, SORT_NUMERIC);
+        $parts = [];
+        foreach ($pairs as $pid => $qty) {
+            $parts[] = $pid . ':' . $qty;
+        }
+        return implode(',', $parts);
+    };
+
+    return 'IN:' . $formatSide($diincarItems) . '|OUT:' . $formatSide($ditawarkanItems);
+}
+
+/**
+ * Mengambil seluruh baris `barter_item` (kedua sisi) secara batch untuk daftar id_barter.
+ */
+function ambilItemBarterBatch(PDO $db, array $barterIds): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $barterIds), static fn(int $id): bool => $id > 0)));
+    if (empty($ids)) {
+        return [];
+    }
+
+    $result = [];
+    foreach ($ids as $bid) {
+        $result[$bid] = [
+            'diincar'          => [],
+            'ditawarkan'       => [],
+            'total_diincar'    => 0,
+            'total_ditawarkan' => 0,
+            'qty_diincar'      => 0,
+            'qty_ditawarkan'   => 0,
+            'fingerprint'      => 'IN:|OUT:',
+        ];
+    }
+
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = $db->prepare("
+        SELECT bi.id AS item_row_id,
+               bi.id_barter,
+               bi.sisi,
+               bi.id_produk,
+               bi.kuantitas,
+               p.id_penjual,
+               p.nama_produk,
+               p.harga,
+               p.stok,
+               p.kondisi,
+               p.status_produk,
+               p.bisa_barter,
+               COALESCE(NULLIF(p.foto, ''), (
+                   SELECT pf.path_foto
+                   FROM produk_foto pf
+                   WHERE pf.id_produk = p.id
+                   ORDER BY pf.urutan ASC, pf.id ASC
+                   LIMIT 1
+               )) AS foto_utama,
+               k.nama_kategori
+        FROM barter_item bi
+        INNER JOIN produk p ON p.id = bi.id_produk
+        INNER JOIN kategori k ON k.id = p.id_kategori
+        WHERE bi.id_barter IN ($placeholders)
+        ORDER BY bi.id ASC
+    ");
+    $stmt->execute($ids);
+
+    foreach ($stmt->fetchAll() as $row) {
+        $bid  = (int)$row['id_barter'];
+        $sisi = (string)$row['sisi'] === 'diincar' ? 'diincar' : 'ditawarkan';
+        $qty  = max(1, (int)$row['kuantitas']);
+        $hrg  = (int)$row['harga'];
+        $sub  = $hrg * $qty;
+
+        $entry = [
+            'id_produk'     => (int)$row['id_produk'],
+            'kuantitas'     => $qty,
+            'id_penjual'    => (int)$row['id_penjual'],
+            'nama_produk'   => (string)$row['nama_produk'],
+            'harga'         => $hrg,
+            'subtotal'      => $sub,
+            'stok'          => (int)$row['stok'],
+            'kondisi'       => (string)$row['kondisi'],
+            'status_produk' => (string)$row['status_produk'],
+            'bisa_barter'   => (int)$row['bisa_barter'],
+            'nama_kategori' => (string)$row['nama_kategori'],
+            'foto'          => !empty($row['foto_utama']) ? (string)$row['foto_utama'] : '',
+        ];
+
+        $result[$bid][$sisi][] = $entry;
+        if ($sisi === 'diincar') {
+            $result[$bid]['total_diincar'] += $sub;
+            $result[$bid]['qty_diincar']   += $qty;
+        } else {
+            $result[$bid]['total_ditawarkan'] += $sub;
+            $result[$bid]['qty_ditawarkan']   += $qty;
+        }
+    }
+
+    foreach ($result as $bid => &$bundle) {
+        $bundle['fingerprint'] = hitungFingerprintBundleBarter($bundle['diincar'], $bundle['ditawarkan']);
+    }
+    unset($bundle);
+
+    return $result;
+}
+
+/**
+ * Mengambil bundle item kedua sisi untuk satu sesi barter.
+ */
+function ambilItemBarterTunggal(PDO $db, int $barterId): array
+{
+    $batch = ambilItemBarterBatch($db, [$barterId]);
+    return $batch[$barterId] ?? [
+        'diincar'          => [],
+        'ditawarkan'       => [],
+        'total_diincar'    => 0,
+        'total_ditawarkan' => 0,
+        'qty_diincar'      => 0,
+        'qty_ditawarkan'   => 0,
+        'fingerprint'      => 'IN:|OUT:',
+    ];
+}
+
+/**
+ * Menyimpan/mengganti daftar item untuk satu sisi ('diincar' atau 'ditawarkan') pada `barter_item`
+ * dan menyinkronkan kolom produk utama pada tabel `barter`.
+ */
+function simpanSisiItemBarter(PDO $db, int $barterId, string $sisi, array $items): void
+{
+    if (!in_array($sisi, ['diincar', 'ditawarkan'], true) || empty($items)) {
+        throw new RuntimeException('Data sisi bundle barter tidak valid.');
+    }
+
+    $stmtDel = $db->prepare("DELETE FROM barter_item WHERE id_barter = ? AND sisi = ?");
+    $stmtDel->execute([$barterId, $sisi]);
+
+    $stmtIns = $db->prepare("
+        INSERT INTO barter_item (id_barter, sisi, id_produk, kuantitas)
+        VALUES (?, ?, ?, ?)
+    ");
+    foreach ($items as $it) {
+        $pid = (int)($it['id_produk'] ?? $it['id'] ?? 0);
+        $qty = max(1, (int)($it['kuantitas'] ?? $it['qty'] ?? 1));
+        if ($pid > 0) {
+            $stmtIns->execute([$barterId, $sisi, $pid, $qty]);
+        }
+    }
+
+    $primaryPid = (int)($items[0]['id_produk'] ?? $items[0]['id'] ?? 0);
+    $primaryQty = max(1, (int)($items[0]['kuantitas'] ?? $items[0]['qty'] ?? 1));
+    if ($primaryPid > 0) {
+        if ($sisi === 'diincar') {
+            $stmtSync = $db->prepare("UPDATE barter SET id_produk_diincar = ?, kuantitas_diincar = ? WHERE id = ?");
+            $stmtSync->execute([$primaryPid, $primaryQty, $barterId]);
+        } else {
+            $stmtSync = $db->prepare("UPDATE barter SET id_produk_ditawarkan = ? WHERE id = ?");
+            $stmtSync->execute([$primaryPid, $barterId]);
+        }
+    }
+}
+
+/**
+ * Membuat JSON snapshot bundle kedua sisi untuk disimpan pada kolom `riwayat_barter.snapshot_items`.
+ */
+function buatSnapshotRiwayatBarter(array $diincarItems, array $ditawarkanItems): string
+{
+    $pack = static function (array $list): array {
+        $out = [];
+        foreach ($list as $it) {
+            $pid = (int)($it['id_produk'] ?? $it['id'] ?? 0);
+            $qty = max(1, (int)($it['kuantitas'] ?? $it['qty'] ?? 1));
+            if ($pid <= 0) {
+                continue;
+            }
+            $out[] = [
+                'id'    => $pid,
+                'qty'   => $qty,
+                'nama'  => (string)($it['nama_produk'] ?? $it['nama'] ?? ''),
+                'harga' => (int)($it['harga'] ?? 0),
+            ];
+        }
+        return $out;
+    };
+
+    $incPacked = $pack($diincarItems);
+    $tawPacked = $pack($ditawarkanItems);
+
+    return (string)json_encode([
+        'fp'         => hitungFingerprintBundleBarter($incPacked, $tawPacked),
+        'diincar'    => $incPacked,
+        'ditawarkan' => $tawPacked,
+    ], JSON_UNESCAPED_UNICODE);
+}
+
+/**
+ * Membaca snapshot bundle dari `riwayat_barter.snapshot_items` dengan fallback baris legacy.
+ */
+function parseSnapshotRiwayatBarter(
+    ?string $rawJson,
+    ?int $fallbackTawId = null,
+    ?string $fallbackTawNama = null,
+    ?int $fallbackIncId = null,
+    int $fallbackIncQty = 1,
+    ?string $fallbackIncNama = null
+): array {
+    if ($rawJson !== null && trim($rawJson) !== '') {
+        $decoded = json_decode($rawJson, true);
+        if (is_array($decoded) && (isset($decoded['diincar']) || isset($decoded['ditawarkan']))) {
+            $inc = is_array($decoded['diincar'] ?? null) ? $decoded['diincar'] : [];
+            $taw = is_array($decoded['ditawarkan'] ?? null) ? $decoded['ditawarkan'] : [];
+            $fp  = !empty($decoded['fp']) && is_string($decoded['fp'])
+                ? $decoded['fp']
+                : hitungFingerprintBundleBarter($inc, $taw);
+            return [
+                'fp'         => $fp,
+                'diincar'    => $inc,
+                'ditawarkan' => $taw,
+            ];
+        }
+    }
+
+    $inc = ($fallbackIncId !== null && $fallbackIncId > 0)
+        ? [['id' => $fallbackIncId, 'qty' => max(1, $fallbackIncQty), 'nama' => (string)($fallbackIncNama ?? ''), 'harga' => 0]]
+        : [];
+    $taw = ($fallbackTawId !== null && $fallbackTawId > 0)
+        ? [['id' => $fallbackTawId, 'qty' => 1, 'nama' => (string)($fallbackTawNama ?? ''), 'harga' => 0]]
+        : [];
+
+    return [
+        'fp'         => hitungFingerprintBundleBarter($inc, $taw),
+        'diincar'    => $inc,
+        'ditawarkan' => $taw,
+    ];
+}
+
+/**
+ * Merangkum daftar item bundle menjadi teks ringkas untuk kartu, notifikasi, dan riwayat.
+ */
+function formatRingkasanBundleBarter(array $items, int $maxNamaLen = 36): string
+{
+    if (empty($items)) {
+        return '-';
+    }
+    $first = $items[0];
+    $nama  = trim((string)($first['nama_produk'] ?? $first['nama'] ?? 'Produk'));
+    if (mb_strlen($nama) > $maxNamaLen) {
+        $nama = rtrim(mb_substr($nama, 0, $maxNamaLen - 3)) . '...';
+    }
+    $qty = max(1, (int)($first['kuantitas'] ?? $first['qty'] ?? 1));
+    $label = $qty > 1 ? ($nama . ' (x' . $qty . ')') : $nama;
+    $extra = count($items) - 1;
+    if ($extra > 0) {
+        $label .= ' +' . $extra . ' barang lainnya';
+    }
+    return $label;
+}
+
+/**
+ * BR-03: Menutup otomatis sesi barter aktif ('pending' / 'counter_offer') yang mengandung
+ * produk tertentu bila sisa stok habis atau lebih kecil dari kuantitas yang dibutuhkan.
+ */
+function gugurkanPenawaranKenaStokBarter(PDO $db, int $produkId, int $sisaStok, ?int $excludeBarterId = null): int
+{
+    if ($produkId <= 0) {
+        return 0;
+    }
+
+    $excludeSql = ($excludeBarterId !== null && $excludeBarterId > 0) ? " AND b.id <> ?" : "";
+    $sql = "
+        UPDATE barter b
+        SET b.status = 'gagal'
+        WHERE b.status IN ('pending', 'counter_offer')
+          {$excludeSql}
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM barter_item bi
+                  WHERE bi.id_barter = b.id
+                    AND bi.id_produk = ?
+                    AND (? <= 0 OR bi.kuantitas > ?)
+              )
+              OR (b.id_produk_diincar = ? AND (? <= 0 OR b.kuantitas_diincar > ?))
+              OR (b.id_produk_ditawarkan = ? AND ? <= 0)
+          )
+    ";
+    $params = [];
+    if ($excludeBarterId !== null && $excludeBarterId > 0) {
+        $params[] = $excludeBarterId;
+    }
+    $params[] = $produkId;
+    $params[] = $sisaStok;
+    $params[] = $sisaStok;
+    $params[] = $produkId;
+    $params[] = $sisaStok;
+    $params[] = $sisaStok;
+    $params[] = $produkId;
+    $params[] = $sisaStok;
+
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->rowCount();
 }
 
 /**
@@ -542,7 +960,7 @@ function formatBadgePenyesuaianBarter(string $penanggung, int $nominal, string $
             'net_cash'        => 0,
             'label'           => 'Tukar Setara (Rp 0)',
             'short_label'     => 'Tukar Setara',
-            'detail'          => 'Tukar barang 1:1 tanpa tambahan dana tunai',
+            'detail'          => 'Tukar barang tanpa tambahan dana tunai',
             'badge_class'     => 'bg-gray-100 text-gray-800 border border-gray-300',
             'icon'            => 'ph-scales',
         ];
@@ -625,15 +1043,21 @@ function formatBadgePenyesuaianBarter(string $penanggung, int $nominal, string $
 }
 
 /**
- * Mengekstrak tawaran terakhir pembeli & penjual pada epoch produk tukaran aktif saat ini
- * (berhenti saat riwayat terdahulu menggunakan id_produk_ditawarkan yang berbeda).
+ * Mengekstrak tawaran terakhir pembeli & penjual pada epoch komposisi bundle aktif saat ini
+ * (berhenti saat riwayat terdahulu memiliki fingerprint bundle atau produk ditawarkan yang berbeda).
  * Parameter $riwayatDesc harus terurut terbaru lebih dulu (waktu DESC, id DESC).
  */
-function ekstrakEpochRiwayatBarter(array $riwayatDesc, int $currentOfferedId): array
-{
+function ekstrakEpochRiwayatBarter(
+    array $riwayatDesc,
+    int $currentOfferedId,
+    ?string $currentFingerprint = null,
+    ?int $fallbackIncId = null,
+    int $fallbackIncQty = 1
+): array {
     $latestOverall = null;
     $lastBuyer     = null;
     $lastSeller    = null;
+    $useFp         = ($currentFingerprint !== null && $currentFingerprint !== '' && $currentFingerprint !== 'IN:|OUT:');
 
     foreach ($riwayatDesc as $idx => $rw) {
         $penanggung = (string)($rw['penanggung_dana'] ?? ((int)($rw['tambah_dana'] ?? 0) > 0 ? 'pembeli' : 'tidak_ada'));
@@ -642,10 +1066,20 @@ function ekstrakEpochRiwayatBarter(array $riwayatDesc, int $currentOfferedId): a
         $prodId     = isset($rw['id_produk_ditawarkan']) && (int)$rw['id_produk_ditawarkan'] > 0
             ? (int)$rw['id_produk_ditawarkan']
             : $currentOfferedId;
+        $snap       = parseSnapshotRiwayatBarter(
+            $rw['snapshot_items'] ?? null,
+            $prodId,
+            null,
+            $fallbackIncId,
+            $fallbackIncQty,
+            null
+        );
 
         $normalized = [
             'id'                   => (int)($rw['id'] ?? 0),
             'id_produk_ditawarkan' => $prodId,
+            'fingerprint'          => (string)$snap['fp'],
+            'snapshot'             => $snap,
             'pengirim_tawaran'     => (string)($rw['pengirim_tawaran'] ?? 'pembeli'),
             'penanggung_dana'      => $nominal === 0 ? 'tidak_ada' : $penanggung,
             'tambah_dana'          => $nominal,
@@ -658,7 +1092,11 @@ function ekstrakEpochRiwayatBarter(array $riwayatDesc, int $currentOfferedId): a
             $latestOverall = $normalized;
         }
 
-        if ($prodId !== $currentOfferedId) {
+        if ($useFp) {
+            if ($normalized['fingerprint'] !== $currentFingerprint) {
+                break;
+            }
+        } elseif ($prodId !== $currentOfferedId) {
             break;
         }
 
@@ -678,18 +1116,18 @@ function ekstrakEpochRiwayatBarter(array $riwayatDesc, int $currentOfferedId): a
 
 /**
  * Menghitung koridor mengerucut counter-offer barter berbasis NetCash (kelipatan Rp 1.000).
- * Jika pembeli mengganti produk tukaran ($isSameOfferedProduct = false), koridor di-reset penuh.
+ * Jika pembeli atau penjual mengubah komposisi bundle/qty miliknya ($isSameBundle = false), koridor di-reset penuh.
  */
 function hitungAturanCounterBarter(
     ?int $lastBuyerNet,
     ?int $lastSellerNet,
     string $role = 'pembeli',
-    bool $isSameOfferedProduct = true
+    bool $isSameBundle = true
 ): array {
     $step   = 1000;
     $absCap = 2000000000;
 
-    if ($role === 'pembeli' && !$isSameOfferedProduct) {
+    if (!$isSameBundle) {
         return [
             'role'              => $role,
             'step'              => $step,
@@ -952,9 +1390,24 @@ function sinkronkanKadaluarsaBarter(PDO $db, ?int $onlyBarterId = null): void
                     $stmtCancelOrders->execute([$bid]);
 
                     if ((int)$locked['stok_ditahan'] === 1) {
-                        $qtyInc = max(1, (int)$locked['kuantitas_diincar']);
-                        $stmtRestoreProd->execute([$qtyInc, (int)$locked['id_produk_diincar']]);
-                        $stmtRestoreProd->execute([1, (int)$locked['id_produk_ditawarkan']]);
+                        $stmtItemsRestore = $db->prepare("
+                            SELECT id_produk, kuantitas
+                            FROM barter_item
+                            WHERE id_barter = ?
+                            ORDER BY id_produk ASC
+                        ");
+                        $stmtItemsRestore->execute([$bid]);
+                        $itemsToRestore = $stmtItemsRestore->fetchAll();
+
+                        if (!empty($itemsToRestore)) {
+                            foreach ($itemsToRestore as $ir) {
+                                $stmtRestoreProd->execute([max(1, (int)$ir['kuantitas']), (int)$ir['id_produk']]);
+                            }
+                        } else {
+                            $qtyInc = max(1, (int)$locked['kuantitas_diincar']);
+                            $stmtRestoreProd->execute([$qtyInc, (int)$locked['id_produk_diincar']]);
+                            $stmtRestoreProd->execute([1, (int)$locked['id_produk_ditawarkan']]);
+                        }
                     }
 
                     $stmtExpireBarter->execute([$bid]);
@@ -1046,34 +1499,91 @@ function terimaKesepakatanBarterAtomik(PDO $db, int $barterId, int $actorUserId,
             throw new RuntimeException('Batas waktu respons 30 menit pada sesi barter ini telah habis.');
         }
 
-        $incId  = (int)$barterRow['id_produk_diincar'];
-        $tawId  = (int)$barterRow['id_produk_ditawarkan'];
-        $qtyInc = max(1, (int)$barterRow['kuantitas_diincar']);
+        // Ambil seluruh item M-to-N dari barter_item (dengan fallback baris legacy)
+        $stmtItemsLock = $db->prepare("
+            SELECT sisi, id_produk, kuantitas
+            FROM barter_item
+            WHERE id_barter = ?
+            ORDER BY id ASC
+        ");
+        $stmtItemsLock->execute([$barterId]);
+        $allBarterItems = $stmtItemsLock->fetchAll();
 
-        // Kunci kedua baris produk dengan urutan ID menaik untuk mencegah deadlock
-        $firstLockId  = min($incId, $tawId);
-        $secondLockId = max($incId, $tawId);
+        $diincarItems    = [];
+        $ditawarkanItems = [];
+        foreach ($allBarterItems as $bi) {
+            $entry = [
+                'id_produk' => (int)$bi['id_produk'],
+                'kuantitas' => max(1, (int)$bi['kuantitas']),
+            ];
+            if ((string)$bi['sisi'] === 'diincar') {
+                $diincarItems[] = $entry;
+            } else {
+                $ditawarkanItems[] = $entry;
+            }
+        }
+        if (empty($diincarItems)) {
+            $diincarItems[] = [
+                'id_produk' => (int)$barterRow['id_produk_diincar'],
+                'kuantitas' => max(1, (int)$barterRow['kuantitas_diincar']),
+            ];
+        }
+        if (empty($ditawarkanItems)) {
+            $ditawarkanItems[] = [
+                'id_produk' => (int)$barterRow['id_produk_ditawarkan'],
+                'kuantitas' => 1,
+            ];
+        }
+
+        if (count($diincarItems) > BARTER_MAX_ITEMS_PER_SIDE || count($ditawarkanItems) > BARTER_MAX_ITEMS_PER_SIDE) {
+            throw new RuntimeException('Jumlah jenis produk dalam bundle barter melebihi batas maksimal ' . BARTER_MAX_ITEMS_PER_SIDE . ' produk per sisi.');
+        }
+
+        // Kunci seluruh baris produk terlibat dengan urutan ID menaik untuk mencegah deadlock
+        $allProdIds = [];
+        foreach (array_merge($diincarItems, $ditawarkanItems) as $it) {
+            $allProdIds[] = (int)$it['id_produk'];
+        }
+        $allProdIds = array_values(array_unique($allProdIds));
+        sort($allProdIds, SORT_NUMERIC);
+
+        $inPlaceholders = implode(',', array_fill(0, count($allProdIds), '?'));
         $stmtProdLock = $db->prepare("
             SELECT id, id_penjual, nama_produk, stok, status_produk, bisa_barter
             FROM produk
-            WHERE id IN (?, ?)
+            WHERE id IN ($inPlaceholders)
             ORDER BY id ASC
             FOR UPDATE
         ");
-        $stmtProdLock->execute([$firstLockId, $secondLockId]);
+        $stmtProdLock->execute($allProdIds);
         $lockedProds = [];
         foreach ($stmtProdLock->fetchAll() as $pr) {
             $lockedProds[(int)$pr['id']] = $pr;
         }
 
-        $prodInc = $lockedProds[$incId] ?? null;
-        $prodTaw = $lockedProds[$tawId] ?? null;
-
-        if (!$prodInc || (string)$prodInc['status_produk'] !== 'tersedia' || (int)$prodInc['stok'] < $qtyInc) {
-            throw new RuntimeException('Stok produk yang diincar sudah tidak mencukupi atau tidak tersedia.');
+        $diincarIdSet = [];
+        foreach ($diincarItems as $it) {
+            $pid = (int)$it['id_produk'];
+            $qty = (int)$it['kuantitas'];
+            $pr  = $lockedProds[$pid] ?? null;
+            if (!$pr || (int)$pr['id_penjual'] !== $sellerId || (string)$pr['status_produk'] !== 'tersedia' || (int)$pr['stok'] < $qty) {
+                $nm = $pr ? ('"' . $pr['nama_produk'] . '"') : 'produk penjual';
+                throw new RuntimeException('Stok ' . $nm . ' pada bundle penjual sudah tidak mencukupi atau tidak tersedia.');
+            }
+            $diincarIdSet[$pid] = true;
         }
-        if (!$prodTaw || (int)$prodTaw['id_penjual'] !== $buyerId || (string)$prodTaw['status_produk'] !== 'tersedia' || (int)$prodTaw['stok'] < 1) {
-            throw new RuntimeException('Barang tukaran dari katalog pembeli sudah tidak tersedia atau stok habis.');
+
+        foreach ($ditawarkanItems as $it) {
+            $pid = (int)$it['id_produk'];
+            $qty = (int)$it['kuantitas'];
+            if (isset($diincarIdSet[$pid])) {
+                throw new RuntimeException('Terdapat produk yang sama pada kedua sisi barter.');
+            }
+            $pr = $lockedProds[$pid] ?? null;
+            if (!$pr || (int)$pr['id_penjual'] !== $buyerId || (string)$pr['status_produk'] !== 'tersedia' || (int)$pr['stok'] < $qty) {
+                $nm = $pr ? ('"' . $pr['nama_produk'] . '"') : 'barang tukaran pembeli';
+                throw new RuntimeException('Stok ' . $nm . ' pada bundle pembeli sudah tidak mencukupi atau tidak tersedia.');
+            }
         }
 
         // Ambil tawaran terakhir pihak lawan yang disetujui
@@ -1109,18 +1619,20 @@ function terimaKesepakatanBarterAtomik(PDO $db, int $barterId, int $actorUserId,
             $dealNominal = 0;
         }
 
-        // BR-02: Potong/tahan stok kedua produk saat kesepakatan tercapai
+        // BR-02: Potong/tahan stok seluruh produk pada kedua sisi bundle saat kesepakatan tercapai
         $stmtDecStok = $db->prepare("
             UPDATE produk
             SET stok = stok - ?,
                 status_produk = CASE WHEN stok - ? <= 0 THEN 'habis' ELSE status_produk END
             WHERE id = ?
         ");
-        $stmtDecStok->execute([$qtyInc, $qtyInc, $incId]);
-        $stmtDecStok->execute([1, 1, $tawId]);
-
-        $remStokInc = max(0, (int)$prodInc['stok'] - $qtyInc);
-        $remStokTaw = max(0, (int)$prodTaw['stok'] - 1);
+        $remStokByProd = [];
+        foreach (array_merge($diincarItems, $ditawarkanItems) as $it) {
+            $pid = (int)$it['id_produk'];
+            $qty = (int)$it['kuantitas'];
+            $stmtDecStok->execute([$qty, $qty, $pid]);
+            $remStokByProd[$pid] = max(0, (int)$lockedProds[$pid]['stok'] - $qty);
+        }
 
         // BR-03: Tutup otomatis penawaran nego & barter aktif lain yang kuantitasnya melebihi sisa stok
         $stmtFailNego = $db->prepare("
@@ -1130,27 +1642,10 @@ function terimaKesepakatanBarterAtomik(PDO $db, int $barterId, int $actorUserId,
               AND status IN ('pending', 'counter_offer')
               AND (? <= 0 OR kuantitas > ?)
         ");
-        $stmtFailBarterInc = $db->prepare("
-            UPDATE barter
-            SET status = 'gagal'
-            WHERE id <> ?
-              AND id_produk_diincar = ?
-              AND status IN ('pending', 'counter_offer')
-              AND (? <= 0 OR kuantitas_diincar > ?)
-        ");
-        $stmtFailBarterTaw = $db->prepare("
-            UPDATE barter
-            SET status = 'gagal'
-            WHERE id <> ?
-              AND id_produk_ditawarkan = ?
-              AND status IN ('pending', 'counter_offer')
-              AND ? <= 0
-        ");
 
-        foreach ([$incId => $remStokInc, $tawId => $remStokTaw] as $pid => $rem) {
+        foreach ($remStokByProd as $pid => $rem) {
             $stmtFailNego->execute([$pid, $rem, $rem]);
-            $stmtFailBarterInc->execute([$barterId, $pid, $rem, $rem]);
-            $stmtFailBarterTaw->execute([$barterId, $pid, $rem]);
+            gugurkanPenawaranKenaStokBarter($db, $pid, $rem, $barterId);
         }
 
         // Set status diterima + batas waktu Dual-Checkout 1 jam
