@@ -1083,19 +1083,26 @@ if (($_GET['download_invoice'] ?? '') === '1') {
     $invBadgeBg     = '#ECFDF5';
     $invBadgeBorder = '#6EE7B7';
     $invBadgeColor  = '#047857';
+    $invBadgeSvgInner = '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>';
     if ($invDbStatus === 'menunggu_bayar') {
         $invBadgeText   = 'MENUNGGU PEMBAYARAN';
         $invBadgeBg     = '#FFFBEB';
         $invBadgeBorder = '#FCD34D';
         $invBadgeColor  = '#B45309';
+        $invBadgeSvgInner = '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>';
     } elseif ($invDbStatus === 'dibatalkan') {
         $invBadgeText   = 'DIBATALKAN';
         $invBadgeBg     = '#FEF2F2';
         $invBadgeBorder = '#FCA5A5';
         $invBadgeColor  = '#B91C1C';
+        $invBadgeSvgInner = '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>';
     }
+    $invBadgeIconSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' . $invBadgeColor . '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' . $invBadgeSvgInner . '</svg>';
+    $invBadgeIconUri = 'data:image/svg+xml;base64,' . base64_encode($invBadgeIconSvg);
 
     $invLogoUri = $invoiceImageToDataUri('assets/logo-no_bg.png');
+    $invShieldSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>';
+    $invShieldIconUri = 'data:image/svg+xml;base64,' . base64_encode($invShieldSvg);
     $invRootDir = realpath(__DIR__) ?: __DIR__;
     $invFontDir = str_replace('\\', '/', $invRootDir . '/assets/fonts');
 
@@ -1184,15 +1191,24 @@ if (($_GET['download_invoice'] ?? '') === '1') {
 
             .status-badge {
                 display: inline-block;
-                margin-top: 8px;
-                padding: 3px 10px;
+                margin-top: 7px;
+                padding: 1px 9px 3px 9px;
                 border-radius: 12px;
-                font-size: 9.5px;
+                font-size: 9px;
                 font-weight: bold;
+                line-height: 11px;
                 letter-spacing: 0.4px;
+                white-space: nowrap;
                 background-color: <?= $invBadgeBg ?>;
                 border: 1px solid <?= $invBadgeBorder ?>;
                 color: <?= $invBadgeColor ?>;
+            }
+
+            .status-badge-icon {
+                width: 10.5px;
+                height: 10.5px;
+                vertical-align: -2px;
+                margin-right: 3.5px;
             }
 
             .accent-bar {
@@ -1365,7 +1381,7 @@ if (($_GET['download_invoice'] ?? '') === '1') {
                     <td style="width: 45%; text-align: right; vertical-align: top;">
                         <div class="invoice-heading">INVOICE</div>
                         <div class="invoice-number"><?= htmlspecialchars($invCode, ENT_QUOTES, 'UTF-8') ?></div>
-                        <div class="status-badge"><?= htmlspecialchars($invBadgeText, ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="status-badge"><img class="status-badge-icon" src="<?= $invBadgeIconUri ?>" alt=""><?= htmlspecialchars($invBadgeText, ENT_QUOTES, 'UTF-8') ?></div>
                     </td>
                 </tr>
             </table>
@@ -1482,10 +1498,17 @@ if (($_GET['download_invoice'] ?? '') === '1') {
 
             <div class="divider" style="margin-top: 22px;"></div>
 
-            <div>
-                <div class="protection-title">Loot-E Protection</div>
-                <div class="protection-desc">Dokumen ini merupakan bukti transaksi elektronik yang diterbitkan oleh Loot-E.</div>
-            </div>
+            <table>
+                <tr>
+                    <td style="width: 24px; vertical-align: top; padding-top: 7px; padding-right: 6px;">
+                        <img src="<?= $invShieldIconUri ?>" alt="Loot-E Protection" style="width: 18px; height: 18px; display: block;">
+                    </td>
+                    <td style="vertical-align: top;">
+                        <div class="protection-title">Loot-E Protection</div>
+                        <div class="protection-desc">Dokumen ini merupakan bukti transaksi elektronik yang diterbitkan oleh Loot-E.</div>
+                    </td>
+                </tr>
+            </table>
 
             <div class="thank-you">Terima kasih telah bertransaksi melalui Loot-E.</div>
         </div>

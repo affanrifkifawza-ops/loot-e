@@ -69,10 +69,11 @@
         }
 
         #invoice-printable-area {
-            border: 1px solid #E5E7EB !important;
+            border: none !important;
+            border-radius: 0 !important;
             box-shadow: none !important;
             margin: 0 !important;
-            padding: 24px !important;
+            padding: 0 !important;
             width: 100% !important;
             page-break-inside: avoid;
             -webkit-print-color-adjust: exact !important;
