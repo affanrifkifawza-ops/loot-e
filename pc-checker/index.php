@@ -44,6 +44,12 @@ $categories = CHECKER_CATEGORIES;
 <style>.checker-session-pending > :not(#session-retry){visibility:hidden!important} .checker-session-pending dialog{visibility:hidden!important} .checker-page main.checker{box-sizing:content-box}.checker .outline:not(:focus-visible){outline-style:none}.checker-page dialog{margin:auto}.checker-page dialog:not([open]){display:none}</style></head><body class="checker-page"><p id="session-retry" hidden>Sesi belum dapat diperiksa. <a href="pc-checker.php">Muat ulang Anti-Bottleneck</a></p>
 <?php require dirname(__DIR__).'/components/navbar.php'; require __DIR__.'/views/icons.php'; ?>
 <main class="checker" data-storage-scope="<?= htmlspecialchars($storageScope, ENT_QUOTES, 'UTF-8') ?>">
+ <div class="mb-2">
+  <a href="index.php" class="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#272727] transition">
+   <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
+   <span>Kembali ke Beranda</span>
+  </a>
+ </div>
  <header class="page-head"><h1>Anti-Bottleneck</h1><button class="quiet" id="reset" disabled><?= checkerIcon('reset') ?>Reset rakitan</button></header>
  <div class="workspace">
   <section class="visual panel" aria-labelledby="visual-title">
