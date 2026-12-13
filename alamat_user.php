@@ -58,12 +58,6 @@ if (!empty($_SESSION['address_flash']) && is_array($_SESSION['address_flash'])) 
     unset($_SESSION['address_flash']);
 }
 
-// Opsi dropdown wilayah
-$provinsiOptions  = ['Jawa Barat', 'DKI Jakarta', 'Banten', 'Jawa Tengah', 'DI Yogyakarta', 'Jawa Timur', 'Bali'];
-$kotaOptions      = ['Kota Bekasi', 'Kabupaten Bekasi', 'Kota Bandung', 'Kota Depok', 'Kota Bogor', 'Jakarta Selatan', 'Jakarta Pusat', 'Jakarta Timur'];
-$kecamatanOptions = ['Pondok Gede', 'Jatiasih', 'Bekasi Barat', 'Bekasi Selatan', 'Pondok Melati'];
-$kelurahanOptions = ['Jatibening Baru', 'Jatibening', 'Jatimakmur', 'Jatiwaringin', 'Jatimurni'];
-
 // Helper format nomor telepon untuk tampilan
 function formatTeleponDisplay(string $telepon): string
 {
@@ -123,19 +117,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($provinsi === '') {
-            $fieldErrors['provinsi'] = 'Provinsi wajib dipilih.';
+            $fieldErrors['provinsi'] = 'Provinsi wajib diisi.';
         }
 
         if ($kota === '') {
-            $fieldErrors['kota'] = 'Kota / Kabupaten wajib dipilih.';
+            $fieldErrors['kota'] = 'Kota / Kabupaten wajib diisi.';
         }
 
         if ($kecamatan === '') {
-            $fieldErrors['kecamatan'] = 'Kecamatan wajib dipilih.';
+            $fieldErrors['kecamatan'] = 'Kecamatan wajib diisi.';
         }
 
         if ($kelurahan === '') {
-            $fieldErrors['kelurahan'] = 'Kelurahan wajib dipilih.';
+            $fieldErrors['kelurahan'] = 'Kelurahan wajib diisi.';
         }
 
         if ($kodePos === '') {
@@ -198,22 +192,6 @@ $address = parseAlamatPengguna($userRow['alamat'] ?? null, [
 ]);
 
 $hasAddress = $address !== null;
-
-// Pastikan opsi wilayah yang sudah tersimpan tetap ada di dropdown jika di luar daftar bawaan
-if ($address) {
-    if ($address['provinsi'] !== '' && !in_array($address['provinsi'], $provinsiOptions, true)) {
-        $provinsiOptions[] = $address['provinsi'];
-    }
-    if ($address['kota'] !== '' && !in_array($address['kota'], $kotaOptions, true)) {
-        $kotaOptions[] = $address['kota'];
-    }
-    if ($address['kecamatan'] !== '' && !in_array($address['kecamatan'], $kecamatanOptions, true)) {
-        $kecamatanOptions[] = $address['kecamatan'];
-    }
-    if ($address['kelurahan'] !== '' && !in_array($address['kelurahan'], $kelurahanOptions, true)) {
-        $kelurahanOptions[] = $address['kelurahan'];
-    }
-}
 
 // Tentukan state awal tampilan
 if ($forcedState !== null) {
@@ -495,40 +473,22 @@ if ($forcedState !== null) {
                             <!-- 2. Provinsi & Kota / Kabupaten (2 Kolom) -->
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
-                                    <label for="select-provinsi" class="block text-xs font-semibold text-gray-700 mb-1.5">
+                                    <label for="input-provinsi" class="block text-xs font-semibold text-gray-700 mb-1.5">
                                         Provinsi
                                     </label>
-                                    <div class="relative">
-                                        <select id="select-provinsi" name="provinsi" required
-                                            <?= isset($fieldErrors['provinsi']) ? 'aria-invalid="true" ' : '' ?>class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 appearance-none focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow cursor-pointer transition<?= isset($fieldErrors['provinsi']) ? ' field-error' : '' ?>">
-                                            <option value="" disabled selected>Pilih provinsi</option>
-                                            <?php foreach ($provinsiOptions as $prov): ?>
-                                                <option value="<?= htmlspecialchars($prov, ENT_QUOTES, 'UTF-8') ?>">
-                                                    <?= htmlspecialchars($prov, ENT_QUOTES, 'UTF-8') ?>
-                                                </option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <i class="ph ph-caret-down text-gray-400 text-xs absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
-                                    </div>
+                                    <input type="text" id="input-provinsi" name="provinsi" required
+                                        <?= isset($fieldErrors['provinsi']) ? 'aria-invalid="true" ' : '' ?>placeholder="Masukkan provinsi"
+                                        class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition<?= isset($fieldErrors['provinsi']) ? ' field-error' : '' ?>" />
                                     <p id="err-provinsi" class="<?= isset($fieldErrors['provinsi']) ? '' : 'hidden ' ?>mt-1 text-xs font-medium text-red-600"><?= htmlspecialchars($fieldErrors['provinsi'] ?? '', ENT_QUOTES, 'UTF-8') ?></p>
                                 </div>
 
                                 <div>
-                                    <label for="select-kota" class="block text-xs font-semibold text-gray-700 mb-1.5">
+                                    <label for="input-kota" class="block text-xs font-semibold text-gray-700 mb-1.5">
                                         Kota / Kabupaten
                                     </label>
-                                    <div class="relative">
-                                        <select id="select-kota" name="kota" required
-                                            <?= isset($fieldErrors['kota']) ? 'aria-invalid="true" ' : '' ?>class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 appearance-none focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow cursor-pointer transition<?= isset($fieldErrors['kota']) ? ' field-error' : '' ?>">
-                                            <option value="" disabled selected>Pilih kota / kabupaten</option>
-                                            <?php foreach ($kotaOptions as $kt): ?>
-                                                <option value="<?= htmlspecialchars($kt, ENT_QUOTES, 'UTF-8') ?>">
-                                                    <?= htmlspecialchars($kt, ENT_QUOTES, 'UTF-8') ?>
-                                                </option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <i class="ph ph-caret-down text-gray-400 text-xs absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
-                                    </div>
+                                    <input type="text" id="input-kota" name="kota" required
+                                        <?= isset($fieldErrors['kota']) ? 'aria-invalid="true" ' : '' ?>placeholder="Masukkan kota / kabupaten"
+                                        class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition<?= isset($fieldErrors['kota']) ? ' field-error' : '' ?>" />
                                     <p id="err-kota" class="<?= isset($fieldErrors['kota']) ? '' : 'hidden ' ?>mt-1 text-xs font-medium text-red-600"><?= htmlspecialchars($fieldErrors['kota'] ?? '', ENT_QUOTES, 'UTF-8') ?></p>
                                 </div>
                             </div>
@@ -536,40 +496,22 @@ if ($forcedState !== null) {
                             <!-- 4. Kecamatan & Kelurahan (2 Kolom) -->
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
-                                    <label for="select-kecamatan" class="block text-xs font-semibold text-gray-700 mb-1.5">
+                                    <label for="input-kecamatan" class="block text-xs font-semibold text-gray-700 mb-1.5">
                                         Kecamatan
                                     </label>
-                                    <div class="relative">
-                                        <select id="select-kecamatan" name="kecamatan" required
-                                            <?= isset($fieldErrors['kecamatan']) ? 'aria-invalid="true" ' : '' ?>class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 appearance-none focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow cursor-pointer transition<?= isset($fieldErrors['kecamatan']) ? ' field-error' : '' ?>">
-                                            <option value="" disabled selected>Pilih kecamatan</option>
-                                            <?php foreach ($kecamatanOptions as $kec): ?>
-                                                <option value="<?= htmlspecialchars($kec, ENT_QUOTES, 'UTF-8') ?>">
-                                                    <?= htmlspecialchars($kec, ENT_QUOTES, 'UTF-8') ?>
-                                                </option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <i class="ph ph-caret-down text-gray-400 text-xs absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
-                                    </div>
+                                    <input type="text" id="input-kecamatan" name="kecamatan" required
+                                        <?= isset($fieldErrors['kecamatan']) ? 'aria-invalid="true" ' : '' ?>placeholder="Masukkan kecamatan"
+                                        class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition<?= isset($fieldErrors['kecamatan']) ? ' field-error' : '' ?>" />
                                     <p id="err-kecamatan" class="<?= isset($fieldErrors['kecamatan']) ? '' : 'hidden ' ?>mt-1 text-xs font-medium text-red-600"><?= htmlspecialchars($fieldErrors['kecamatan'] ?? '', ENT_QUOTES, 'UTF-8') ?></p>
                                 </div>
 
                                 <div>
-                                    <label for="select-kelurahan" class="block text-xs font-semibold text-gray-700 mb-1.5">
+                                    <label for="input-kelurahan" class="block text-xs font-semibold text-gray-700 mb-1.5">
                                         Kelurahan
                                     </label>
-                                    <div class="relative">
-                                        <select id="select-kelurahan" name="kelurahan" required
-                                            <?= isset($fieldErrors['kelurahan']) ? 'aria-invalid="true" ' : '' ?>class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 appearance-none focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow cursor-pointer transition<?= isset($fieldErrors['kelurahan']) ? ' field-error' : '' ?>">
-                                            <option value="" disabled selected>Pilih kelurahan</option>
-                                            <?php foreach ($kelurahanOptions as $kel): ?>
-                                                <option value="<?= htmlspecialchars($kel, ENT_QUOTES, 'UTF-8') ?>">
-                                                    <?= htmlspecialchars($kel, ENT_QUOTES, 'UTF-8') ?>
-                                                </option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <i class="ph ph-caret-down text-gray-400 text-xs absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
-                                    </div>
+                                    <input type="text" id="input-kelurahan" name="kelurahan" required
+                                        <?= isset($fieldErrors['kelurahan']) ? 'aria-invalid="true" ' : '' ?>placeholder="Masukkan kelurahan"
+                                        class="w-full bg-white border border-gray-300 rounded-[2px] px-3.5 py-2.5 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition<?= isset($fieldErrors['kelurahan']) ? ' field-error' : '' ?>" />
                                     <p id="err-kelurahan" class="<?= isset($fieldErrors['kelurahan']) ? '' : 'hidden ' ?>mt-1 text-xs font-medium text-red-600"><?= htmlspecialchars($fieldErrors['kelurahan'] ?? '', ENT_QUOTES, 'UTF-8') ?></p>
                                 </div>
                             </div>
@@ -664,10 +606,10 @@ if ($forcedState !== null) {
 
             // Elemen Input Form
             const inputNama = document.getElementById('input-nama-penerima');
-            const selectProv = document.getElementById('select-provinsi');
-            const selectKota = document.getElementById('select-kota');
-            const selectKec = document.getElementById('select-kecamatan');
-            const selectKel = document.getElementById('select-kelurahan');
+            const inputProv = document.getElementById('input-provinsi');
+            const inputKota = document.getElementById('input-kota');
+            const inputKec = document.getElementById('input-kecamatan');
+            const inputKel = document.getElementById('input-kelurahan');
             const inputKodePos = document.getElementById('input-kode-pos');
             const inputAlamat = document.getElementById('input-alamat-lengkap');
             const inputDetail = document.getElementById('input-detail-tambahan');
@@ -711,10 +653,10 @@ if ($forcedState !== null) {
 
             function clearAllErrors() {
                 setFieldError(inputNama, errMap.namaPenerima, '');
-                setFieldError(selectProv, errMap.provinsi, '');
-                setFieldError(selectKota, errMap.kota, '');
-                setFieldError(selectKec, errMap.kecamatan, '');
-                setFieldError(selectKel, errMap.kelurahan, '');
+                setFieldError(inputProv, errMap.provinsi, '');
+                setFieldError(inputKota, errMap.kota, '');
+                setFieldError(inputKec, errMap.kecamatan, '');
+                setFieldError(inputKel, errMap.kelurahan, '');
                 setFieldError(inputKodePos, errMap.kodePos, '');
                 setFieldError(inputAlamat, errMap.alamatLengkap, '');
             }
@@ -762,19 +704,15 @@ if ($forcedState !== null) {
                     const src = usePosted && postedValues ? postedValues : null;
                     if (src) {
                         inputNama.value = src.nama_penerima || '';
-                        selectProv.value = src.provinsi || '';
-                        selectKota.value = src.kota || '';
-                        selectKec.value = src.kecamatan || '';
-                        selectKel.value = src.kelurahan || '';
+                        inputProv.value = src.provinsi || '';
+                        inputKota.value = src.kota || '';
+                        inputKec.value = src.kecamatan || '';
+                        inputKel.value = src.kelurahan || '';
                         inputKodePos.value = src.kode_pos || '';
                         inputAlamat.value = src.alamat_lengkap || '';
                         inputDetail.value = src.detail_tambahan || '';
                     } else {
                         formAlamat.reset();
-                        selectProv.value = '';
-                        selectKota.value = '';
-                        selectKec.value = '';
-                        selectKel.value = '';
                     }
 
                     sectionForm.classList.remove('hidden');
@@ -800,10 +738,10 @@ if ($forcedState !== null) {
                     if (src) {
                         if (formAddressId) formAddressId.value = src.id || (currentAddress ? currentAddress.id : 0);
                         inputNama.value = src.nama_penerima || '';
-                        selectProv.value = src.provinsi || '';
-                        selectKota.value = src.kota || '';
-                        selectKec.value = src.kecamatan || '';
-                        selectKel.value = src.kelurahan || '';
+                        inputProv.value = src.provinsi || '';
+                        inputKota.value = src.kota || '';
+                        inputKec.value = src.kecamatan || '';
+                        inputKel.value = src.kelurahan || '';
                         inputKodePos.value = src.kode_pos || '';
                         inputAlamat.value = src.alamat_lengkap || '';
                         inputDetail.value = src.detail_tambahan || '';
@@ -829,10 +767,10 @@ if ($forcedState !== null) {
             // Hapus error inline saat user mulai memperbaiki input
             [
                 { el: inputNama, err: errMap.namaPenerima, evt: 'input' },
-                { el: selectProv, err: errMap.provinsi, evt: 'change' },
-                { el: selectKota, err: errMap.kota, evt: 'change' },
-                { el: selectKec, err: errMap.kecamatan, evt: 'change' },
-                { el: selectKel, err: errMap.kelurahan, evt: 'change' },
+                { el: inputProv, err: errMap.provinsi, evt: 'input' },
+                { el: inputKota, err: errMap.kota, evt: 'input' },
+                { el: inputKec, err: errMap.kecamatan, evt: 'input' },
+                { el: inputKel, err: errMap.kelurahan, evt: 'input' },
                 { el: inputKodePos, err: errMap.kodePos, evt: 'input' },
                 { el: inputAlamat, err: errMap.alamatLengkap, evt: 'input' },
             ].forEach(function(item) {
@@ -865,24 +803,24 @@ if ($forcedState !== null) {
                         registerInvalid(inputNama);
                     }
 
-                    if (!selectProv.value) {
-                        setFieldError(selectProv, errMap.provinsi, 'Provinsi wajib dipilih.');
-                        registerInvalid(selectProv);
+                    if (!inputProv.value.trim()) {
+                        setFieldError(inputProv, errMap.provinsi, 'Provinsi wajib diisi.');
+                        registerInvalid(inputProv);
                     }
 
-                    if (!selectKota.value) {
-                        setFieldError(selectKota, errMap.kota, 'Kota / Kabupaten wajib dipilih.');
-                        registerInvalid(selectKota);
+                    if (!inputKota.value.trim()) {
+                        setFieldError(inputKota, errMap.kota, 'Kota / Kabupaten wajib diisi.');
+                        registerInvalid(inputKota);
                     }
 
-                    if (!selectKec.value) {
-                        setFieldError(selectKec, errMap.kecamatan, 'Kecamatan wajib dipilih.');
-                        registerInvalid(selectKec);
+                    if (!inputKec.value.trim()) {
+                        setFieldError(inputKec, errMap.kecamatan, 'Kecamatan wajib diisi.');
+                        registerInvalid(inputKec);
                     }
 
-                    if (!selectKel.value) {
-                        setFieldError(selectKel, errMap.kelurahan, 'Kelurahan wajib dipilih.');
-                        registerInvalid(selectKel);
+                    if (!inputKel.value.trim()) {
+                        setFieldError(inputKel, errMap.kelurahan, 'Kelurahan wajib diisi.');
+                        registerInvalid(inputKel);
                     }
 
                     const kodePosVal = inputKodePos.value.trim();

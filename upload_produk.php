@@ -52,11 +52,53 @@ if (empty($_SESSION['csrf_upload_produk'])) {
 }
 $csrfToken = $_SESSION['csrf_upload_produk'];
 
-// Ambil daftar kategori dinamis dari tabel kategori
+// Daftar kategori terkurasi (otomatis dimasukkan ke tabel `kategori` saat pertama kali dipakai seller)
+const CURATED_CATEGORIES = [
+    'GPU',
+    'CPU',
+    'RAM',
+    'Motherboard',
+    'Storage',
+    'Power Supply',
+    'PC Case',
+    'CPU Cooler',
+    'Laptop',
+    'Phone',
+    'Tablet',
+    'Monitor',
+    'Keyboard',
+    'Mouse',
+    'Headphones',
+    'Aksesoris',
+    'Elektronik Lainnya',
+];
+
+// Ambil daftar kategori dinamis dari tabel kategori lalu gabungkan dengan daftar terkurasi tanpa duplikat
 $categories = $db->query("SELECT id, nama_kategori FROM kategori ORDER BY id ASC")->fetchAll();
 $validKategoriIds = [];
+$existingKategoriByLower = [];
+$dropdownCategories = [];
 foreach ($categories as $cat) {
-    $validKategoriIds[(int)$cat['id']] = (string)$cat['nama_kategori'];
+    $cId = (int)$cat['id'];
+    $cName = trim((string)$cat['nama_kategori']);
+    $validKategoriIds[$cId] = $cName;
+    $existingKategoriByLower[strtolower($cName)] = $cId;
+    $dropdownCategories[] = [
+        'value' => (string)$cId,
+        'name'  => $cName,
+    ];
+}
+
+$curatedKategoriByLower = [];
+foreach (CURATED_CATEGORIES as $curatedName) {
+    $lower = strtolower($curatedName);
+    $curatedKategoriByLower[$lower] = $curatedName;
+    if (!isset($existingKategoriByLower[$lower])) {
+        $dropdownCategories[] = [
+            'value' => 'new:' . $curatedName,
+            'name'  => $curatedName,
+        ];
+    }
 }
 
 const ALLOWED_KONDISI_UPLOAD = [
@@ -254,8 +296,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $serverErrors[] = 'Nama produk maksimal 255 karakter.';
         }
 
-        $kategoriId = ctype_digit($formValues['id_kategori']) ? (int)$formValues['id_kategori'] : 0;
-        if (!isset($validKategoriIds[$kategoriId])) {
+        $kategoriId = 0;
+        $newKategoriName = null;
+        $rawKategori = $formValues['id_kategori'];
+        if (ctype_digit($rawKategori) && isset($validKategoriIds[(int)$rawKategori])) {
+            $kategoriId = (int)$rawKategori;
+        } elseif (str_starts_with($rawKategori, 'new:')) {
+            $candidateLower = strtolower(trim(substr($rawKategori, 4)));
+            if (isset($existingKategoriByLower[$candidateLower])) {
+                $kategoriId = $existingKategoriByLower[$candidateLower];
+            } elseif (isset($curatedKategoriByLower[$candidateLower])) {
+                $newKategoriName = $curatedKategoriByLower[$candidateLower];
+            }
+        }
+
+        if ($kategoriId === 0 && $newKategoriName === null) {
             $fieldErrors['id_kategori'] = 'Pilih salah satu kategori produk yang tersedia.';
             $serverErrors[] = 'Kategori produk wajib dipilih.';
         }
@@ -443,6 +498,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     try {
                         $db->beginTransaction();
+
+                        // Lazy-insert kategori terkurasi jika belum ada di tabel `kategori`
+                        if ($kategoriId === 0 && $newKategoriName !== null) {
+                            $stmtFindCat = $db->prepare("SELECT id FROM kategori WHERE LOWER(nama_kategori) = LOWER(?) LIMIT 1");
+                            $stmtFindCat->execute([$newKategoriName]);
+                            $existingCatId = $stmtFindCat->fetchColumn();
+                            if ($existingCatId !== false) {
+                                $kategoriId = (int)$existingCatId;
+                            } else {
+                                $stmtNewCat = $db->prepare("INSERT INTO kategori (nama_kategori) VALUES (?)");
+                                $stmtNewCat->execute([$newKategoriName]);
+                                $kategoriId = (int)$db->lastInsertId();
+                            }
+                        }
 
                         if ($isEditMode) {
                             $stmtUpd = $db->prepare("
@@ -710,7 +779,7 @@ $initialSpecsJs = $formValues['spesifikasi'];
                 method="POST"
                 action="<?= htmlspecialchars($isEditMode ? ('upload_produk.php?id=' . $editId) : 'upload_produk.php', ENT_QUOTES, 'UTF-8') ?>"
                 enctype="multipart/form-data"
-                class="lg:col-span-8 space-y-6"
+                class="lg:col-span-8"
                 novalidate>
 
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
@@ -758,14 +827,14 @@ $initialSpecsJs = $formValues['spesifikasi'];
                                 <select id="id_kategori" name="id_kategori" required
                                     class="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-white border border-gray-300 rounded-md text-[#272727] focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/30 focus:outline-none transition<?= isset($fieldErrors['id_kategori']) ? ' field-error' : '' ?>">
                                     <option value="">Pilih kategori...</option>
-                                    <?php foreach ($categories as $cat): ?>
+                                    <?php foreach ($dropdownCategories as $cat): ?>
                                         <?php
-                                        $cId   = (int)$cat['id'];
-                                        $cName = (string)$cat['nama_kategori'];
+                                        $cVal  = (string)$cat['value'];
+                                        $cName = (string)$cat['name'];
                                         $cIcon = kategoriIcon($cName);
-                                        $selected = ((string)$cId === $formValues['id_kategori']) ? ' selected' : '';
+                                        $selected = ($cVal === $formValues['id_kategori']) ? ' selected' : '';
                                         ?>
-                                        <option value="<?= $cId ?>"
+                                        <option value="<?= htmlspecialchars($cVal, ENT_QUOTES, 'UTF-8') ?>"
                                             data-name="<?= htmlspecialchars($cName, ENT_QUOTES, 'UTF-8') ?>"
                                             data-icon="<?= htmlspecialchars($cIcon, ENT_QUOTES, 'UTF-8') ?>"<?= $selected ?>>
                                             <?= htmlspecialchars($cName, ENT_QUOTES, 'UTF-8') ?>
