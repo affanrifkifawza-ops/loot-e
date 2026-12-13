@@ -982,6 +982,31 @@ $barterMeta          = $checkoutCtx['barter_meta'];
 $uniqueProductsCount = count($checkoutItems);
 $totalQty            = (int)$checkoutCtx['total_qty'];
 $totalProduk         = (int)$checkoutCtx['total_produk'];
+$checkoutSource      = (string)($checkoutIntent['source'] ?? '');
+$backDetailProdukId  = !empty($checkoutItems[0]['produk_id']) ? (int)$checkoutItems[0]['produk_id'] : 0;
+if ($checkoutSource === 'cart') {
+    $backTargetUrl    = 'cart.php';
+    $backTargetLabel  = 'Kembali ke Keranjang';
+    $backModalTitle   = 'Kembali ke Keranjang?';
+    $backModalMessage = 'Data pengiriman atau metode pembayaran yang dipilih di halaman checkout ini belum disimpan. Yakin ingin kembali ke keranjang?';
+} elseif ($checkoutSource === 'nego') {
+    $negoBackId       = (int)($checkoutCtx['nego_id'] ?? ($checkoutIntent['nego_id'] ?? 0));
+    $backTargetUrl    = $negoBackId > 0 ? ('status_negosiasi.php?id=' . $negoBackId) : 'nego_buyer.php';
+    $backTargetLabel  = 'Kembali ke Status Negosiasi';
+    $backModalTitle   = 'Kembali ke Status Negosiasi?';
+    $backModalMessage = 'Data pengiriman atau metode pembayaran yang dipilih di halaman checkout ini belum disimpan. Yakin ingin kembali ke halaman status negosiasi?';
+} elseif ($checkoutSource === 'barter') {
+    $barterBackId     = (int)($checkoutCtx['barter_id'] ?? ($checkoutIntent['barter_id'] ?? 0));
+    $backTargetUrl    = $barterBackId > 0 ? ('status_barter.php?id=' . $barterBackId) : 'barter_buyer.php';
+    $backTargetLabel  = 'Kembali ke Status Barter';
+    $backModalTitle   = 'Kembali ke Status Barter?';
+    $backModalMessage = 'Data pengiriman atau metode pembayaran yang dipilih di halaman checkout ini belum disimpan. Yakin ingin kembali ke halaman status barter?';
+} else {
+    $backTargetUrl    = $backDetailProdukId > 0 ? ('detail_produk.php?id=' . $backDetailProdukId) : 'index.php';
+    $backTargetLabel  = 'Kembali ke Detail Produk';
+    $backModalTitle   = 'Kembali ke Detail Produk?';
+    $backModalMessage = 'Data pengiriman atau metode pembayaran yang dipilih di halaman checkout ini belum disimpan. Yakin ingin kembali ke halaman produk?';
+}
 
 $defaultShippingId      = $shippingMethods[0]['id'];
 $defaultPaymentId       = $paymentMethods[0]['id'];
@@ -1085,6 +1110,17 @@ if ($hasBuyerAddress) {
     <?php require_once 'components/navbar.php'; ?>
 
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8">
+
+        <!-- Tombol Kembali -->
+        <div class="mb-2.5">
+            <a href="<?= htmlspecialchars($backTargetUrl, ENT_QUOTES, 'UTF-8') ?>" id="btn-back-detail"
+                data-confirm-title="<?= htmlspecialchars($backModalTitle, ENT_QUOTES, 'UTF-8') ?>"
+                data-confirm-message="<?= htmlspecialchars($backModalMessage, ENT_QUOTES, 'UTF-8') ?>"
+                class="inline-flex items-center gap-2 min-h-[40px] px-3 -ml-3 text-xs sm:text-[13px] font-semibold text-gray-600 hover:text-[#272727] rounded-[2px] transition">
+                <i class="ph-bold ph-arrow-left text-sm" aria-hidden="true"></i>
+                <span><?= htmlspecialchars($backTargetLabel, ENT_QUOTES, 'UTF-8') ?></span>
+            </a>
+        </div>
 
         <!-- Header Halaman & Indikator Tahap (Seragam dengan konfirmasi_order.php) -->
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
@@ -1688,6 +1724,8 @@ if ($hasBuyerAddress) {
         </div>
     </dialog>
 
+    <?php require_once 'components/confirm_modal.php'; ?>
+
     <!-- Footer Utama -->
     <?php require_once 'components/footer.php'; ?>
 
@@ -2070,6 +2108,25 @@ if ($hasBuyerAddress) {
             syncShippingSelection();
             syncPaymentSelection();
             syncProviderSelection();
+
+            const backDetailBtn = document.getElementById('btn-back-detail');
+            if (backDetailBtn) {
+                backDetailBtn.addEventListener('click', function(e) {
+                    const targetHref = backDetailBtn.getAttribute('href') || 'index.php';
+                    if (typeof window.looteConfirm === 'function') {
+                        e.preventDefault();
+                        window.looteConfirm({
+                            title: backDetailBtn.getAttribute('data-confirm-title') || 'Kembali ke Halaman Sebelumnya?',
+                            message: backDetailBtn.getAttribute('data-confirm-message') || 'Data pengiriman atau metode pembayaran yang dipilih di halaman checkout ini belum disimpan. Yakin ingin kembali?',
+                            confirmText: 'Ya, Kembali',
+                            variant: 'warning',
+                            onConfirm: function() {
+                                window.location.href = targetHref;
+                            }
+                        });
+                    }
+                });
+            }
         })();
     </script>
 </body>
