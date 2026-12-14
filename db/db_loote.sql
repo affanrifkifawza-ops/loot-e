@@ -379,28 +379,6 @@ INSERT INTO `produk` (`id`, `id_penjual`, `id_kategori`, `nama_produk`, `foto`, 
 (30, 5, 8, 'Keychron K2 V2 Hot-Swappable Mechanical Keyboard Brown Switch', 'uploads/produk/prod_6b14a4b3b3a171.14000464.jpg', 1050000, 5, 'Bekas - Mulus', '{"ringkasan":"Mechanical keyboard 75% wireless Bluetooth & kabel Type-C, hot-swappable dengan Brown Switch.","spesifikasi":[{"label":"Layout","nilai":"75% Compact (84 Keys)"},{"label":"Switch","nilai":"Gateron Brown (Hot-Swappable)"},{"label":"Konektivitas","nilai":"Bluetooth 5.1 & USB-C"}],"riwayat":{"fisik":"Mulus, keycaps bersih","fungsi":"Semua tombol & RGB normal","lama_pakai":"9 bulan","servis":"Belum pernah servis","minus":"Tidak ada","kelengkapan":"Fullset Puller + Kabel + Box"}}', 1, 1, 'tersedia'),
 (31, 5, 8, 'Samsung 980 Pro 1TB NVMe M.2 PCIe 4.0 SSD', 'uploads/produk/prod_6b18d09f211213.88731203.webp', 1420000, 6, 'Baru', '{"ringkasan":"SSD NVMe PCIe 4.0 kecepatan baca hingga 7000 MB/s, cocok untuk PC gaming maupun PS5.","spesifikasi":[{"label":"Kapasitas","nilai":"1TB"},{"label":"Interface","nilai":"PCIe Gen 4.0 x4 NVMe M.2"},{"label":"Read Speed","nilai":"Up to 7,000 MB/s"}],"riwayat":{"fisik":"Baru segel","fungsi":"Normal 100%","lama_pakai":"Baru","servis":"Tidak pernah","minus":"Tidak ada","kelengkapan":"Fullset BNIB"}}', 1, 1, 'tersedia');
 
--- Foto galeri produk (untuk produk katalog PixelForge Tech Store)
-INSERT INTO `produk_foto` (`id_produk`, `path_foto`, `urutan`) VALUES
-(12, 'uploads/produk/prod_6b0d948c9fb187.31677166.jpg', 1),
-(13, 'uploads/produk/prod_6b0fbae752bb37.42801799.jpg', 1),
-(14, 'uploads/produk/prod_6b0fd09f1401f4.79986827.jpg', 1),
-(15, 'uploads/produk/prod_6b12b700f1f985.62390122.webp', 1),
-(16, 'uploads/produk/prod_6b12b8484e04c2.19445551.jpg', 1),
-(17, 'uploads/produk/prod_6b12bd0523dbc2.14853356.jpg', 1),
-(18, 'uploads/produk/prod_6b14a4b3b3a171.14000464.jpg', 1),
-(19, 'uploads/produk/prod_6b18d09f211213.88731203.webp', 1),
-(20, 'uploads/produk/prod_6b18d650009504.06600935.webp', 1),
-(21, 'uploads/produk/prod_6b1aefb4b3f4f9.74651890.jpg', 1),
-(22, 'uploads/produk/prod_6b1b784e1a8086.46796584.webp', 1),
-(23, 'uploads/produk/prod_6b1c0736bd6883.24136319.webp', 1),
-(24, 'uploads/produk/prod_6b0d948c9fb187.31677166.jpg', 1),
-(25, 'uploads/produk/prod_6b0fbae752bb37.42801799.jpg', 1),
-(26, 'uploads/produk/prod_6b0fd09f1401f4.79986827.jpg', 1),
-(27, 'uploads/produk/prod_6b12b700f1f985.62390122.webp', 1),
-(28, 'uploads/produk/prod_6b12b8484e04c2.19445551.jpg', 1),
-(29, 'uploads/produk/prod_6b12bd0523dbc2.14853356.jpg', 1),
-(30, 'uploads/produk/prod_6b14a4b3b3a171.14000464.jpg', 1),
-(31, 'uploads/produk/prod_6b18d09f211213.88731203.webp', 1);
 
 SET FOREIGN_KEY_CHECKS = 1;
 COMMIT;
