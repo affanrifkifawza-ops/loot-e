@@ -402,7 +402,7 @@ if ($forcedState !== null) {
                                         <?= htmlspecialchars(formatTeleponKeamanan($userNoHp), ENT_QUOTES, 'UTF-8') ?>
                                     <?php else: ?>
                                         Nomor HP belum diatur.
-                                        <a href="profile.php#no_hp" class="text-[#272727] font-semibold underline hover:text-amber-700 transition">Lengkapi di Profil</a>
+                                        <a href="edit_profile.php#no_hp" class="text-[#272727] font-semibold underline hover:text-amber-700 transition">Lengkapi di Profil</a>
                                     <?php endif; ?>
                                 </p>
                                 <?php if ($hasPhone): ?>

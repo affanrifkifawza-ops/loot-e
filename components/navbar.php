@@ -414,7 +414,7 @@ if ($_navUser && empty($_navNotifUpdates)) {
             <div id="navbar-profile-menu"
                 class="hidden absolute right-4 md:right-3 top-full mt-2 w-56 bg-white text-gray-800 rounded-xl shadow-xl border border-gray-100 p-1.5 z-50"
                 role="menu" aria-labelledby="navbar-profile-toggle">
-                <a href="profile.php" role="menuitem"
+                <a href="edit_profile.php" role="menuitem"
                     class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition text-left group">
                     <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0">
                         <?= $_navInitials ?>

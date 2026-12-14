@@ -1038,7 +1038,7 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                     Informasi Penjual
                 </h2>
 
-                <a href="profile_user.php?id=<?= (int)$produk['id_penjual'] ?>" class="flex items-center gap-3 group rounded-lg -m-1.5 p-1.5 hover:bg-gray-50 transition">
+                <a href="profile_publik.php?id=<?= (int)$produk['id_penjual'] ?>" class="flex items-center gap-3 group rounded-lg -m-1.5 p-1.5 hover:bg-gray-50 transition">
                     <div class="w-12 h-12 rounded-full bg-brand-dark text-brand-yellow flex items-center justify-center font-bold text-base shadow-xs shrink-0">
                         <?= htmlspecialchars($inisialPenjual) ?>
                     </div>

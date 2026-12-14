@@ -6,7 +6,7 @@ $_sidebarUser   = $accountSidebarUser ?? [
     'email'       => '',
     'is_verified' => 0,
 ];
-$_editProfileHref = $_sidebarActive === 'profil' ? '#informasi-profil' : 'profile.php#informasi-profil';
+$_editProfileHref = $_sidebarActive === 'profil' ? '#informasi-profil' : 'edit_profile.php#informasi-profil';
 $_isVerifiedUser  = isset($_sidebarUser['is_verified'])
     ? !empty($_sidebarUser['is_verified'])
     : (function_exists('isVerifiedSeller') && isVerifiedSeller());
@@ -24,7 +24,7 @@ $_tokoSubmenuIds = array_column($_tokoSubmenuItems, 'id');
 $_isTokoActive   = $_sidebarActive === 'toko' || in_array($_sidebarActive, $_tokoSubmenuIds, true);
 
 $_sidebarMenuItems = [
-    ['id' => 'profil',     'label' => 'Profil Saya',     'icon' => 'ph-user',              'href' => 'profile.php'],
+    ['id' => 'profil',     'label' => 'Profil Saya',     'icon' => 'ph-user',              'href' => 'edit_profile.php'],
     ['id' => 'pesanan',    'label' => 'Pesanan Saya',    'icon' => 'ph-package',           'href' => 'pesanan.php'],
     ['id' => 'negosiasi',  'label' => 'Negosiasi Saya',  'icon' => 'ph-chat-circle-text',  'href' => 'nego_buyer.php'],
     ['id' => 'barter',     'label' => 'Barter Saya',     'icon' => 'ph-arrows-left-right', 'href' => 'barter_buyer.php'],

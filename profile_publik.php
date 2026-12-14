@@ -1,5 +1,5 @@
 <?php
-// profile_user.php - Halaman Profil Publik User / Penjual (Storefront)
+// profile_publik.php - Halaman Profil Publik User / Penjual (Storefront)
 require_once "auth.php";
 require_once "config/helpers.php";
 

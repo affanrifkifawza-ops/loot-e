@@ -2,7 +2,7 @@
 require_once "auth.php";
 
 if (!isLoggedIn()) {
-    header("Location: login.php?redirect=profile.php");
+    header("Location: login.php?redirect=edit_profile.php");
     exit;
 }
 
@@ -91,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'message' => 'Perubahan profil berhasil disimpan.',
                 ];
 
-                header("Location: profile.php");
+                header("Location: edit_profile.php");
                 exit;
             }
         } catch (PDOException $e) {
@@ -234,7 +234,7 @@ $accountSidebarUser = [
                         Informasi Profil
                     </h2>
 
-                    <form id="profile-edit-form" action="profile.php" method="POST"
+                    <form id="profile-edit-form" action="edit_profile.php" method="POST"
                         class="pt-6 flex flex-col-reverse md:flex-row items-start gap-8 md:gap-0">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
 
