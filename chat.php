@@ -20,12 +20,13 @@ $db = getDbConnection();
 ensureChatSchema($db);
 chatTouchPresence($db, $userId);
 
-$chatNotice = null;
+$chatNotice      = null;
 $requestedConvId = (int)($_GET['id'] ?? 0);
 $reqSellerId     = (int)($_GET['seller_id'] ?? 0);
 $reqProductId    = (int)($_GET['product_id'] ?? 0);
+$reqFromStore    = (($_GET['from'] ?? '') === 'store') && $reqProductId <= 0;
 
-// Dukung buka langsung chat dari produk / profil penjual: chat.php?seller_id=X&product_id=Y atau chat.php?product_id=Y
+// Dukung buka langsung chat dari produk (detail_produk.php) atau profil toko (profile_publik.php)
 if ($reqSellerId > 0 || $reqProductId > 0) {
     if ($reqSellerId <= 0 && $reqProductId > 0) {
         $stmtProd = $db->prepare("SELECT id_penjual FROM produk WHERE id = ? LIMIT 1");
@@ -37,7 +38,7 @@ if ($reqSellerId > 0 || $reqProductId > 0) {
     }
 
     if ($reqSellerId > 0) {
-        $startRes = chatGetOrCreateConversation($db, $userId, $reqSellerId, $reqProductId > 0 ? $reqProductId : null);
+        $startRes = chatGetOrCreateConversation($db, $userId, $reqSellerId, $reqProductId > 0 ? $reqProductId : null, $reqFromStore);
         if ($startRes['ok']) {
             $requestedConvId = (int)$startRes['id'];
         } else {
@@ -76,11 +77,21 @@ if ($activeConv !== null) {
     $initialMessages = chatFetchMessages($db, (int)$activeConv['id'], $userId, 0);
 }
 
-$quickReplies = [
+$quickRepliesProduct = [
     'Apakah masih tersedia?',
     'Bagaimana kondisinya?',
     'Apakah ada garansi?',
 ];
+
+$quickRepliesStore = [
+    'Jam operasional toko kapan kak?',
+    'Bisa kirim hari ini?',
+    'Apakah terima nego / barter?',
+];
+
+$quickReplies = ($activeConv !== null && !empty($activeConv['product']))
+    ? $quickRepliesProduct
+    : $quickRepliesStore;
 
 $lastInitialMsgId = 0;
 if (!empty($initialMessages)) {
@@ -171,13 +182,13 @@ if (!empty($initialMessages)) {
             </div>
         <?php endif; ?>
 
-        <!-- Kontainer Utama Chat (2 Kolom Full Width) -->
+        <!-- Kontainer Utama Chat (2 Kolom Full Width, Scroll Internal ala WhatsApp) -->
         <section aria-label="Area Percakapan"
-            class="flex-1 w-full bg-white border border-gray-200 flex flex-col lg:flex-row lg:h-[calc(100vh-140px)] lg:min-h-[620px] overflow-hidden">
+            class="w-full bg-white border border-gray-200 flex flex-col lg:flex-row h-[calc(100vh-150px)] min-h-[540px] overflow-hidden">
 
             <!-- Sidebar Kiri: Daftar Percakapan -->
             <aside id="chat-sidebar"
-                class="w-full lg:w-[340px] xl:w-[360px] shrink-0 border-b lg:border-b-0 lg:border-r border-gray-200 flex flex-col bg-white">
+                class="w-full lg:w-[340px] xl:w-[360px] shrink-0 max-h-[240px] lg:max-h-none lg:h-full min-h-0 border-b lg:border-b-0 lg:border-r border-gray-200 flex flex-col bg-white overflow-hidden">
                 <!-- Judul Sidebar -->
                 <div class="px-5 pt-5 pb-3 flex items-center justify-between">
                     <h2 class="text-[15px] font-bold text-[#272727]">Percakapan</h2>
@@ -212,7 +223,7 @@ if (!empty($initialMessages)) {
                 </div>
 
                 <!-- Daftar Item Percakapan -->
-                <div id="chat-conversation-list" class="flex-1 overflow-y-auto chat-scroll divide-y divide-gray-100"
+                <div id="chat-conversation-list" class="flex-1 min-h-0 overflow-y-auto chat-scroll divide-y divide-gray-100"
                     role="listbox" aria-label="Daftar percakapan">
                     <?php foreach ($conversations as $conv): ?>
                         <?php $isActive = $activeConv !== null && (int)$conv['id'] === (int)$activeConv['id']; ?>
@@ -270,7 +281,7 @@ if (!empty($initialMessages)) {
             </aside>
 
             <!-- Panel Kanan: Ruang Percakapan Aktif -->
-            <div id="chat-room" class="flex-1 flex flex-col min-w-0 bg-white">
+            <div id="chat-room" class="flex-1 flex flex-col min-w-0 min-h-0 h-full bg-white overflow-hidden">
                 <!-- Empty State Saat Belum Ada Percakapan Dipilih -->
                 <div id="chat-room-empty" class="<?= $activeConv === null ? 'flex' : 'hidden' ?> flex-1 flex-col items-center justify-center px-6 py-16 text-center">
                     <div class="w-14 h-14 rounded-full bg-[#F4F5F7] flex items-center justify-center mb-3">
@@ -340,7 +351,7 @@ if (!empty($initialMessages)) {
                     <!-- Banner Produk yang Dibicarakan -->
                     <div id="chat-product-banner"
                         class="px-5 sm:px-6 pt-3.5 shrink-0 <?= !empty($activeConv['product']) ? '' : 'hidden' ?>">
-                        <div class="bg-[#FEFCE8] rounded-md px-4 py-3 flex items-center justify-between gap-4">
+                        <div class="bg-[#FEFCE8] px-4 py-3 flex items-center justify-between gap-4">
                             <div class="flex items-center gap-3.5 min-w-0">
                                 <div
                                     class="w-16 h-12 rounded-md border border-gray-300 bg-white p-1 flex items-center justify-center overflow-hidden shrink-0">
@@ -349,7 +360,7 @@ if (!empty($initialMessages)) {
                                         alt="<?= htmlspecialchars($activeConv['product']['name'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                         class="w-full h-full object-contain <?= !empty($activeConv['product']['image']) ? '' : 'hidden' ?>" />
                                     <i id="chat-product-fallback"
-                                        class="ph ph-package text-xl text-gray-400 <?= empty($activeConv['product']['image']) ? '' : 'hidden' ?>"
+                                        class="ph <?= htmlspecialchars($activeConv['product']['icon'] ?? 'ph-package', ENT_QUOTES, 'UTF-8') ?> text-xl text-gray-500 <?= empty($activeConv['product']['image']) ? '' : 'hidden' ?>"
                                         aria-hidden="true"></i>
                                 </div>
                                 <div class="min-w-0">
@@ -375,7 +386,7 @@ if (!empty($initialMessages)) {
                     </div>
 
                     <!-- Area Pesan Scrollable -->
-                    <div id="chat-messages-area" class="flex-1 overflow-y-auto chat-scroll px-5 sm:px-6 py-4 flex flex-col">
+                    <div id="chat-messages-area" class="flex-1 min-h-0 overflow-y-auto chat-scroll px-5 sm:px-6 py-4 flex flex-col">
                         <!-- Daftar Gelembung Pesan (termasuk pemisah tanggal per hari) -->
                         <div id="chat-messages-list" class="space-y-4">
                             <?php
@@ -440,7 +451,26 @@ if (!empty($initialMessages)) {
                                             </div>
                                         </div>
                                     <?php else: ?>
-                                        <!-- Pesan Masuk (Kiri - Putih) -->
+                                        <?php
+                                        $incomingRawText  = (string)$msg['text'];
+                                        $incomingBotType  = null;
+                                        $incomingShowText = $incomingRawText;
+                                        if (!empty($msg['is_bot'])) {
+                                            if (str_starts_with($incomingRawText, '[Tanya Produk] ')) {
+                                                $incomingBotType  = 'product';
+                                                $incomingShowText = substr($incomingRawText, strlen('[Tanya Produk] '));
+                                            } elseif (str_starts_with($incomingRawText, '[Chat Toko] ')) {
+                                                $incomingBotType  = 'store';
+                                                $incomingShowText = substr($incomingRawText, strlen('[Chat Toko] '));
+                                            }
+                                        }
+                                        $incomingBubbleCls = $incomingBotType === 'product'
+                                            ? 'bg-[#FFFDF5] border border-[#F5E6B3] text-[#272727]'
+                                            : ($incomingBotType === 'store'
+                                                ? 'bg-[#F8F9FA] border border-gray-200 text-[#272727]'
+                                                : 'bg-white border border-gray-200 text-[#272727]');
+                                        ?>
+                                        <!-- Pesan Masuk (Kiri) -->
                                         <div class="flex items-start gap-2.5" data-msg-id="<?= (int)$msg['id'] ?>">
                                             <div class="w-7 h-7 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 select-none overflow-hidden"
                                                 style="background-color: <?= htmlspecialchars($activeConv['avatar_bg'], ENT_QUOTES, 'UTF-8') ?>;">
@@ -452,7 +482,18 @@ if (!empty($initialMessages)) {
                                                     <?= htmlspecialchars($activeConv['initials'], ENT_QUOTES, 'UTF-8') ?>
                                                 <?php endif; ?>
                                             </div>
-                                            <div class="bg-white border border-gray-200 text-[#272727] rounded-xl rounded-tl-sm px-4 py-2.5 max-w-[82%] sm:max-w-[68%]">
+                                            <div class="<?= $incomingBubbleCls ?> rounded-xl rounded-tl-sm px-4 py-2.5 max-w-[82%] sm:max-w-[68%]">
+                                                <?php if ($incomingBotType === 'product'): ?>
+                                                    <div class="inline-flex items-center gap-1 bg-[#FEF3C7] text-[#92400E] text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5">
+                                                        <i class="ph ph-package text-xs" aria-hidden="true"></i>
+                                                        <span>Tanya Produk</span>
+                                                    </div>
+                                                <?php elseif ($incomingBotType === 'store'): ?>
+                                                    <div class="inline-flex items-center gap-1 bg-gray-200/80 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5">
+                                                        <i class="ph ph-storefront text-xs" aria-hidden="true"></i>
+                                                        <span>Chat Toko</span>
+                                                    </div>
+                                                <?php endif; ?>
                                                 <?php if (!empty($msg['attachment_path'])): ?>
                                                     <?php if ($msg['attachment_type'] === 'gambar'): ?>
                                                         <a href="<?= htmlspecialchars($msg['attachment_path'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="block mb-2">
@@ -468,8 +509,8 @@ if (!empty($initialMessages)) {
                                                         </a>
                                                     <?php endif; ?>
                                                 <?php endif; ?>
-                                                <?php if ($msg['text'] !== ''): ?>
-                                                    <p class="text-[13px] leading-relaxed whitespace-pre-wrap break-words"><?= htmlspecialchars($msg['text'], ENT_QUOTES, 'UTF-8') ?></p>
+                                                <?php if ($incomingShowText !== ''): ?>
+                                                    <p class="text-[13px] leading-relaxed whitespace-pre-wrap break-words"><?= htmlspecialchars($incomingShowText, ENT_QUOTES, 'UTF-8') ?></p>
                                                 <?php endif; ?>
                                                 <div class="mt-1.5 flex items-center gap-1.5">
                                                     <span class="text-[10px] text-gray-400 font-medium">
@@ -502,7 +543,7 @@ if (!empty($initialMessages)) {
                         </div>
 
                         <!-- Chip Balasan Cepat -->
-                        <div class="px-5 sm:px-6 pb-3 flex flex-wrap items-center gap-2">
+                        <div id="chat-quick-replies" class="px-5 sm:px-6 pb-3 flex flex-wrap items-center gap-2">
                             <?php foreach ($quickReplies as $replyText): ?>
                                 <button type="button"
                                     class="chat-quick-reply rounded-full border border-gray-400/80 bg-white px-3.5 py-1 text-xs font-medium text-[#272727] hover:bg-gray-50 hover:border-gray-500 transition cursor-pointer">
@@ -562,6 +603,8 @@ if (!empty($initialMessages)) {
         (function() {
             const CSRF_TOKEN = <?= json_encode($csrfToken, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
             const POLL_INTERVAL_MS = 2500;
+            const QUICK_REPLIES_PRODUCT = <?= json_encode($quickRepliesProduct, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+            const QUICK_REPLIES_STORE = <?= json_encode($quickRepliesStore, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 
             let conversations = <?= json_encode($conversations, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
             let activeId = <?= $activeConv !== null ? (int)$activeConv['id'] : 'null' ?>;
@@ -603,7 +646,7 @@ if (!empty($initialMessages)) {
             const sendForm = document.getElementById('chat-send-form');
             const sendBtn = document.getElementById('chat-send-btn');
             const messageInput = document.getElementById('chat-message-input');
-            const quickReplyBtns = document.querySelectorAll('.chat-quick-reply');
+            const quickRepliesEl = document.getElementById('chat-quick-replies');
 
             const attachFileBtn = document.getElementById('chat-attach-file-btn');
             const attachImageBtn = document.getElementById('chat-attach-image-btn');
@@ -667,9 +710,23 @@ if (!empty($initialMessages)) {
             }
 
             function buildMessageHtml(msg, conv) {
-                const textHtml = msg.text
-                    ? '<p class="text-[13px] leading-relaxed whitespace-pre-wrap break-words">' + escapeHtml(msg.text) + '</p>'
-                    : '';
+                const rawText = String(msg.text || '');
+                let botType = null;
+                let cleanText = rawText;
+
+                if (msg.is_bot) {
+                    if (rawText.startsWith('[Tanya Produk] ')) {
+                        botType = 'product';
+                        cleanText = rawText.slice('[Tanya Produk] '.length);
+                    } else if (rawText.startsWith('[Chat Toko] ')) {
+                        botType = 'store';
+                        cleanText = rawText.slice('[Chat Toko] '.length);
+                    }
+                }
+
+                const textHtml = cleanText ?
+                    '<p class="text-[13px] leading-relaxed whitespace-pre-wrap break-words">' + escapeHtml(cleanText) + '</p>' :
+                    '';
 
                 if (msg.sender === 'buyer') {
                     const readIconCls = msg.read ? 'ph-checks' : 'ph-check';
@@ -690,13 +747,26 @@ if (!empty($initialMessages)) {
                     );
                 }
 
+                const bubbleCls = botType === 'product' ?
+                    'bg-[#FFFDF5] border border-[#F5E6B3] text-[#272727]' :
+                    (botType === 'store' ?
+                        'bg-[#F8F9FA] border border-gray-200 text-[#272727]' :
+                        'bg-white border border-gray-200 text-[#272727]');
+
+                const botHeaderBadge = botType === 'product' ?
+                    '<div class="inline-flex items-center gap-1 bg-[#FEF3C7] text-[#92400E] text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5"><i class="ph ph-package text-xs" aria-hidden="true"></i><span>Tanya Produk</span></div>' :
+                    (botType === 'store' ?
+                        '<div class="inline-flex items-center gap-1 bg-gray-200/80 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5"><i class="ph ph-storefront text-xs" aria-hidden="true"></i><span>Chat Toko</span></div>' :
+                        '');
+
                 const botBadge = msg.is_bot ? '<span class="text-[10px] text-gray-400 font-semibold">· Asisten Toko</span>' : '';
                 return (
                     '<div class="flex items-start gap-2.5" data-msg-id="' + Number(msg.id) + '">' +
                     '<div class="w-7 h-7 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 select-none overflow-hidden" style="background-color:' + escapeHtml(conv.avatar_bg) + ';">' +
                     renderAvatarInner(conv) +
                     '</div>' +
-                    '<div class="bg-white border border-gray-200 text-[#272727] rounded-xl rounded-tl-sm px-4 py-2.5 max-w-[82%] sm:max-w-[68%]">' +
+                    '<div class="' + bubbleCls + ' rounded-xl rounded-tl-sm px-4 py-2.5 max-w-[82%] sm:max-w-[68%]">' +
+                    botHeaderBadge +
                     buildAttachmentHtml(msg, false) +
                     textHtml +
                     '<div class="mt-1.5 flex items-center gap-1.5">' +
@@ -762,12 +832,26 @@ if (!empty($initialMessages)) {
                         productImg.classList.remove('hidden');
                         productFallback.classList.add('hidden');
                     } else {
+                        const safeIcon = /^ph-[a-z0-9-]+$/i.test(String(conv.product.icon || '')) ? conv.product.icon : 'ph-package';
+                        productFallback.className = 'ph ' + safeIcon + ' text-xl text-gray-500';
                         productImg.classList.add('hidden');
                         productFallback.classList.remove('hidden');
                     }
+                    renderQuickReplies(true);
                 } else {
                     productBanner.classList.add('hidden');
+                    renderQuickReplies(false);
                 }
+            }
+
+            function renderQuickReplies(hasProduct) {
+                if (!quickRepliesEl) return;
+                const list = hasProduct ? QUICK_REPLIES_PRODUCT : QUICK_REPLIES_STORE;
+                quickRepliesEl.innerHTML = list.map(function(text) {
+                    return '<button type="button" class="chat-quick-reply rounded-full border border-gray-400/80 bg-white px-3.5 py-1 text-xs font-medium text-[#272727] hover:bg-gray-50 hover:border-gray-500 transition cursor-pointer">' +
+                        escapeHtml(text) +
+                        '</button>';
+                }).join('');
             }
 
             function renderConversationList() {
@@ -793,9 +877,9 @@ if (!empty($initialMessages)) {
                     const unreadCount = Number(conv.unread) || 0;
                     const rowCls = isActive ? 'bg-[#FEFBF0]' : 'bg-white hover:bg-gray-50';
                     const barCls = isActive ? '' : 'hidden';
-                    const badgeHtml = unreadCount > 0
-                        ? '<span class="chat-unread-badge min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFC914] text-[#272727] text-[10px] font-extrabold flex items-center justify-center shrink-0">' + (unreadCount > 99 ? '99+' : unreadCount) + '</span>'
-                        : '';
+                    const badgeHtml = unreadCount > 0 ?
+                        '<span class="chat-unread-badge min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFC914] text-[#272727] text-[10px] font-extrabold flex items-center justify-center shrink-0">' + (unreadCount > 99 ? '99+' : unreadCount) + '</span>' :
+                        '';
 
                     return (
                         '<button type="button" role="option" aria-selected="' + (isActive ? 'true' : 'false') + '" data-conv-id="' + Number(conv.id) + '" ' +
@@ -892,7 +976,9 @@ if (!empty($initialMessages)) {
                 const afterParam = fullReload ? 0 : lastMsgId;
                 const url = 'chat_api.php?action=messages&id_percakapan=' + encodeURIComponent(convId) + '&after_id=' + encodeURIComponent(afterParam);
 
-                const res = await fetch(url, { credentials: 'same-origin' });
+                const res = await fetch(url, {
+                    credentials: 'same-origin'
+                });
                 if (!res.ok) return;
                 const data = await res.json();
                 if (!data || !data.ok) return;
@@ -923,7 +1009,9 @@ if (!empty($initialMessages)) {
                 if (isPolling || document.hidden) return;
                 isPolling = true;
                 try {
-                    const listRes = await fetch('chat_api.php?action=list', { credentials: 'same-origin' });
+                    const listRes = await fetch('chat_api.php?action=list', {
+                        credentials: 'same-origin'
+                    });
                     if (listRes.ok) {
                         const listData = await listRes.json();
                         if (listData && listData.ok && Array.isArray(listData.conversations)) {
@@ -1024,14 +1112,82 @@ if (!empty($initialMessages)) {
                 });
             }
 
-            // Event: Quick Replies
-            quickReplyBtns.forEach(function(btn) {
-                btn.addEventListener('click', function() {
-                    if (!messageInput) return;
-                    messageInput.value = btn.textContent.trim();
-                    messageInput.focus();
+            async function sendChatMessage(rawText, isQuickReply) {
+                if (isSending || !activeId) return;
+
+                const text = String(rawText || '').trim();
+                const fileToSend = isQuickReply ? null : selectedFile;
+                if (!text && !fileToSend) return;
+
+                isSending = true;
+                if (sendBtn) sendBtn.disabled = true;
+
+                try {
+                    const formData = new FormData();
+                    formData.append('action', 'send');
+                    formData.append('csrf_token', CSRF_TOKEN);
+                    formData.append('id_percakapan', String(activeId));
+                    formData.append('isi_pesan', text);
+                    formData.append('is_quick_reply', isQuickReply ? '1' : '0');
+                    if (fileToSend) {
+                        formData.append('lampiran', fileToSend);
+                    }
+
+                    const res = await fetch('chat_api.php', {
+                        method: 'POST',
+                        body: formData,
+                        credentials: 'same-origin'
+                    });
+                    const data = await res.json();
+
+                    if (!res.ok || !data || !data.ok) {
+                        showToast((data && data.error) ? data.error : 'Gagal mengirim pesan.');
+                        return;
+                    }
+
+                    const conv = getConvById(activeId);
+                    if (conv) {
+                        conv.last_message = data.preview || text;
+                        conv.last_time = data.last_time || '';
+                        conversations = [conv].concat(conversations.filter(function(c) {
+                            return Number(c.id) !== Number(activeId);
+                        }));
+                    }
+
+                    if (!isQuickReply && messageInput) {
+                        messageInput.value = '';
+                        clearAttachment();
+                    }
+
+                    appendNewMessages([data.message], conv);
+                    scrollToBottom(true);
+                    renderConversationList();
+
+                    if (data.bot_reply && conv) {
+                        const sentConvId = activeId;
+                        setTimeout(function() {
+                            if (Number(activeId) !== Number(sentConvId)) return;
+                            appendNewMessages([data.bot_reply], conv);
+                            scrollToBottom(true);
+                        }, 350);
+                    }
+                } catch (err) {
+                    showToast('Koneksi bermasalah. Gagal mengirim pesan.');
+                } finally {
+                    isSending = false;
+                    if (sendBtn) sendBtn.disabled = false;
+                    if (messageInput) messageInput.focus();
+                }
+            }
+
+            // Event: Quick Replies -> langsung kirim & dijawab otomatis oleh chatbot tanpa menunggu penjual online
+            if (quickRepliesEl) {
+                quickRepliesEl.addEventListener('click', function(e) {
+                    const btn = e.target.closest('.chat-quick-reply');
+                    if (!btn) return;
+                    sendChatMessage(btn.textContent.trim(), true);
                 });
-            });
+            }
 
             // Event: Lampiran file & gambar
             if (attachFileBtn && fileInput) {
@@ -1054,71 +1210,11 @@ if (!empty($initialMessages)) {
                 attachmentClear.addEventListener('click', clearAttachment);
             }
 
-            // Event: Kirim Pesan ke Backend
+            // Event: Kirim Pesan Manual ke Backend
             if (sendForm && messageInput) {
-                sendForm.addEventListener('submit', async function(e) {
+                sendForm.addEventListener('submit', function(e) {
                     e.preventDefault();
-                    if (isSending || !activeId) return;
-
-                    const text = messageInput.value.trim();
-                    if (!text && !selectedFile) return;
-
-                    isSending = true;
-                    if (sendBtn) sendBtn.disabled = true;
-
-                    try {
-                        const formData = new FormData();
-                        formData.append('action', 'send');
-                        formData.append('csrf_token', CSRF_TOKEN);
-                        formData.append('id_percakapan', String(activeId));
-                        formData.append('isi_pesan', text);
-                        if (selectedFile) {
-                            formData.append('lampiran', selectedFile);
-                        }
-
-                        const res = await fetch('chat_api.php', {
-                            method: 'POST',
-                            body: formData,
-                            credentials: 'same-origin'
-                        });
-                        const data = await res.json();
-
-                        if (!res.ok || !data || !data.ok) {
-                            showToast((data && data.error) ? data.error : 'Gagal mengirim pesan.');
-                            return;
-                        }
-
-                        const conv = getConvById(activeId);
-                        if (conv) {
-                            conv.last_message = data.preview || text;
-                            conv.last_time = data.last_time || '';
-                            // Pindahkan percakapan aktif ke urutan teratas
-                            conversations = [conv].concat(conversations.filter(function(c) {
-                                return Number(c.id) !== Number(activeId);
-                            }));
-                        }
-
-                        messageInput.value = '';
-                        clearAttachment();
-                        appendNewMessages([data.message], conv);
-                        scrollToBottom(true);
-                        renderConversationList();
-
-                        if (data.bot_reply && conv) {
-                            const sentConvId = activeId;
-                            setTimeout(function() {
-                                if (Number(activeId) !== Number(sentConvId)) return;
-                                appendNewMessages([data.bot_reply], conv);
-                                scrollToBottom(true);
-                            }, 450);
-                        }
-                    } catch (err) {
-                        showToast('Koneksi bermasalah. Gagal mengirim pesan.');
-                    } finally {
-                        isSending = false;
-                        if (sendBtn) sendBtn.disabled = false;
-                        messageInput.focus();
-                    }
+                    sendChatMessage(messageInput.value, false);
                 });
             }
 

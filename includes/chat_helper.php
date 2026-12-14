@@ -218,7 +218,7 @@ function chatTouchPresence(PDO $db, int $userId): void
  * Cari atau buat percakapan antara user login dan lawan bicara (dengan opsi konteks produk).
  * Menerapkan BR-01: tidak boleh membuat percakapan dengan diri sendiri.
  */
-function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUserId, ?int $productId = null): array
+function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUserId, ?int $productId = null, bool $fromStore = false): array
 {
     if ($otherUserId <= 0 || $otherUserId === $currentUserId) {
         return ['ok' => false, 'error' => 'Tidak dapat memulai percakapan dengan akun sendiri.'];
@@ -232,12 +232,12 @@ function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUser
         return ['ok' => false, 'error' => 'Pengguna tujuan tidak ditemukan.'];
     }
 
-    // Validasi produk jika diberikan
+    // Validasi produk jika diberikan (pastikan benar milik penjual tujuan)
     $validProductId = null;
     $prodRow        = null;
-    if ($productId !== null && $productId > 0) {
-        $stmtProd = $db->prepare("SELECT id, id_penjual, nama_produk, harga FROM produk WHERE id = ? LIMIT 1");
-        $stmtProd->execute([$productId]);
+    if (!$fromStore && $productId !== null && $productId > 0) {
+        $stmtProd = $db->prepare("SELECT id, id_penjual, nama_produk, harga FROM produk WHERE id = ? AND id_penjual = ? LIMIT 1");
+        $stmtProd->execute([$productId, $otherUserId]);
         $prodRow = $stmtProd->fetch() ?: null;
         if ($prodRow) {
             $validProductId = (int)$prodRow['id'];
@@ -256,17 +256,34 @@ function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUser
     $existing = $stmtFind->fetch();
 
     if ($existing) {
-        $convId = (int)$existing['id'];
-        if ($validProductId !== null && (int)($existing['id_produk'] ?? 0) !== $validProductId) {
-            $stmtUpd = $db->prepare("UPDATE percakapan SET id_produk = ? WHERE id = ?");
-            $stmtUpd->execute([$validProductId, $convId]);
-        }
+        $convId          = (int)$existing['id'];
+        $existingProdId  = (int)($existing['id_produk'] ?? 0);
+        $convSellerId    = (int)$existing['id_penjual'];
 
-        // Jika percakapan lama masih kosong (0 pesan), kirim sapaan chatbot awal
         $stmtCount = $db->prepare("SELECT COUNT(*) FROM pesan WHERE id_percakapan = ?");
         $stmtCount->execute([$convId]);
-        if ((int)$stmtCount->fetchColumn() === 0) {
-            chatInsertBotGreeting($db, $convId, (int)$existing['id_penjual'], (string)$otherUser['nama'], $prodRow);
+        $msgCount = (int)$stmtCount->fetchColumn();
+
+        if ($fromStore) {
+            // Dari profile_publik.php (Chat Umum Toko): lepaskan konteks produk lama agar banner produk tidak tampil
+            if ($existingProdId !== 0) {
+                $stmtClr = $db->prepare("UPDATE percakapan SET id_produk = NULL WHERE id = ?");
+                $stmtClr->execute([$convId]);
+                chatInsertBotGreeting($db, $convId, $convSellerId, (string)$otherUser['nama'], null);
+            } elseif ($msgCount === 0) {
+                chatInsertBotGreeting($db, $convId, $convSellerId, (string)$otherUser['nama'], null);
+            }
+        } elseif ($validProductId !== null) {
+            // Dari detail_produk.php (Tanya Produk): pasang/perbarui konteks produk dan kirim sapaan konteks produk
+            if ($existingProdId !== $validProductId) {
+                $stmtUpd = $db->prepare("UPDATE percakapan SET id_produk = ? WHERE id = ?");
+                $stmtUpd->execute([$validProductId, $convId]);
+                chatInsertBotGreeting($db, $convId, $convSellerId, (string)$otherUser['nama'], $prodRow);
+            } elseif ($msgCount === 0) {
+                chatInsertBotGreeting($db, $convId, $convSellerId, (string)$otherUser['nama'], $prodRow);
+            }
+        } elseif ($msgCount === 0) {
+            chatInsertBotGreeting($db, $convId, $convSellerId, (string)$otherUser['nama'], null);
         }
 
         return ['ok' => true, 'id' => $convId];
@@ -279,26 +296,27 @@ function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUser
     $stmtInsert->execute([$currentUserId, $otherUserId, $validProductId]);
     $newConvId = (int)$db->lastInsertId();
 
-    // Kirim sapaan otomatis dari Asisten Toko (ala Shopee) sebelum buyer chat duluan
+    // Kirim sapaan otomatis dari Asisten Toko (berbeda antara mode Produk vs mode Toko)
     chatInsertBotGreeting($db, $newConvId, $otherUserId, (string)$otherUser['nama'], $prodRow);
 
     return ['ok' => true, 'id' => $newConvId];
 }
 
 /**
- * Sisipkan pesan sapaan otomatis dari Asisten Toko saat percakapan baru dibuka.
+ * Sisipkan pesan sapaan otomatis dari Asisten Toko saat percakapan dibuka.
+ * - Mode Produk (dari detail_produk.php): fokus menanyakan ketersediaan, kondisi, dan garansi produk spesifik.
+ * - Mode Toko (dari profile_publik.php): fokus layanan toko, katalog, jam operasional, dan pengiriman.
  */
 function chatInsertBotGreeting(PDO $db, int $convId, int $sellerId, string $storeName, ?array $product = null): void
 {
     if ($product !== null && !empty($product['nama_produk'])) {
         $hargaFmt = 'Rp' . number_format((int)($product['harga'] ?? 0), 0, ',', '.');
-        $greeting = "Halo Kak! Selamat datang di {$storeName}.\n"
-            . "Terima kasih sudah tertarik dengan {$product['nama_produk']} ({$hargaFmt}).\n"
-            . "Ada yang ingin ditanyakan mengenai ketersediaan stok, kondisi barang, atau garansi? "
+        $greeting = "[Tanya Produk] Halo Kak! Terima kasih sudah tertarik dengan {$product['nama_produk']} ({$hargaFmt}) di {$storeName}.\n"
+            . "Ada yang ingin ditanyakan mengenai ketersediaan stok, kondisi fisik/fungsi, kelengkapan, atau garansi produk ini? "
             . "Silakan pilih pertanyaan cepat di bawah atau tulis pesan langsung ya.";
     } else {
-        $greeting = "Halo Kak! Selamat datang di {$storeName}.\n"
-            . "Terima kasih sudah menghubungi kami. Ada produk atau pesanan yang ingin ditanyakan? "
+        $greeting = "[Chat Toko] Halo Kak! Selamat datang di toko {$storeName}.\n"
+            . "Ada yang bisa kami bantu seputar katalog produk, jam operasional, pengiriman, atau opsi nego/barter di toko kami? "
             . "Silakan pilih pertanyaan cepat di bawah atau tulis pesan langsung, penjual akan segera membalas.";
     }
 
@@ -308,7 +326,8 @@ function chatInsertBotGreeting(PDO $db, int $convId, int $sellerId, string $stor
     ");
     $stmtIns->execute([$convId, $sellerId, $greeting]);
 
-    $preview = mb_substr(str_replace("\n", ' ', $greeting), 0, 480);
+    $cleanPreview = preg_replace('/^\[(Tanya Produk|Chat Toko)\]\s*/', '', $greeting) ?? $greeting;
+    $preview = mb_substr(str_replace("\n", ' ', $cleanPreview), 0, 480);
     $stmtUpd = $db->prepare("
         UPDATE percakapan
         SET last_message = ?, last_message_at = NOW()
@@ -318,41 +337,58 @@ function chatInsertBotGreeting(PDO $db, int $convId, int $sellerId, string $stor
 }
 
 /**
- * Balasan otomatis Asisten Toko untuk pertanyaan umum/quick reply buyer
- * selama penjual asli belum ikut membalas secara manual di percakapan ini.
+ * Balasan otomatis Asisten Toko untuk pertanyaan cepat (quick reply) maupun pertanyaan umum buyer.
+ * Jika $forceBot = true (dipicu klik opsi quick reply), chatbot SELALU langsung menjawab tanpa menunggu penjual online.
  */
-function chatTryInsertBotAutoReply(PDO $db, int $convId, int $senderId, string $buyerMessage): ?array
+function chatTryInsertBotAutoReply(PDO $db, int $convId, int $senderId, string $buyerMessage, bool $forceBot = false): ?array
 {
     $stmtConv = $db->prepare("
-        SELECT c.id, c.id_pembeli, c.id_penjual, c.id_produk, u.nama AS nama_penjual
+        SELECT c.id, c.id_pembeli, c.id_penjual, c.id_produk
         FROM percakapan c
-        INNER JOIN pengguna u ON u.id = c.id_penjual
         WHERE c.id = ?
         LIMIT 1
     ");
     $stmtConv->execute([$convId]);
     $conv = $stmtConv->fetch();
-    if (!$conv || (int)$conv['id_pembeli'] !== $senderId) {
+    if (!$conv) {
         return null;
     }
 
-    $sellerId = (int)$conv['id_penjual'];
-
-    // Jika penjual asli sudah pernah membalas manual (is_bot = 0), biarkan penjual melanjutkan
-    $stmtHuman = $db->prepare("
-        SELECT COUNT(*)
-        FROM pesan
-        WHERE id_percakapan = ? AND id_pengirim = ? AND is_bot = 0
-    ");
-    $stmtHuman->execute([$convId, $sellerId]);
-    if ((int)$stmtHuman->fetchColumn() > 0) {
+    $idPembeli = (int)$conv['id_pembeli'];
+    $idPenjual = (int)$conv['id_penjual'];
+    if ($senderId !== $idPembeli && $senderId !== $idPenjual) {
         return null;
+    }
+
+    // Lawan bicara yang diwakili Asisten Toko
+    $botOwnerId = ($senderId === $idPembeli) ? $idPenjual : $idPembeli;
+
+    // Jika bukan klik quick reply (pesan ketikan bebas):
+    // hanya auto-reply untuk pembeli dan berhenti bila penjual asli sudah membalas manual (is_bot = 0)
+    if (!$forceBot) {
+        if ($senderId !== $idPembeli) {
+            return null;
+        }
+        $stmtHuman = $db->prepare("
+            SELECT COUNT(*)
+            FROM pesan
+            WHERE id_percakapan = ? AND id_pengirim = ? AND is_bot = 0
+        ");
+        $stmtHuman->execute([$convId, $botOwnerId]);
+        if ((int)$stmtHuman->fetchColumn() > 0) {
+            return null;
+        }
     }
 
     $lower = mb_strtolower(trim($buyerMessage));
     if ($lower === '') {
         return null;
     }
+
+    $stmtOwner = $db->prepare("SELECT id, nama, alamat FROM pengguna WHERE id = ? LIMIT 1");
+    $stmtOwner->execute([$botOwnerId]);
+    $ownerRow  = $stmtOwner->fetch() ?: ['nama' => 'Penjual', 'alamat' => null];
+    $storeName = (string)$ownerRow['nama'];
 
     // Ambil info produk jika percakapan memiliki konteks produk
     $prod = null;
@@ -371,36 +407,87 @@ function chatTryInsertBotAutoReply(PDO $db, int $convId, int $senderId, string $
 
     if (preg_match('/tersedia|ready|ada stok|masih ada/u', $lower)) {
         if ($prod) {
-            $stok = (int)$prod['stok'];
+            $stok     = (int)$prod['stok'];
+            $hargaFmt = 'Rp' . number_format((int)$prod['harga'], 0, ',', '.');
             if (($prod['status_produk'] ?? '') === 'tersedia' && $stok > 0) {
-                $opsi = [];
+                $opsi = ['Beli Langsung'];
                 if ((int)$prod['bisa_nego'] === 1) {
                     $opsi[] = 'Nego';
                 }
                 if ((int)$prod['bisa_barter'] === 1) {
                     $opsi[] = 'Barter';
                 }
-                $opsiTxt = !empty($opsi) ? ' (mendukung ' . implode(' & ', $opsi) . ')' : '';
-                $replyText = "Halo Kak, untuk {$prod['nama_produk']} saat ini masih tersedia dengan sisa stok {$stok} unit{$opsiTxt}. Silakan langsung dipesan atau tanyakan detail lainnya ya.";
+                $opsiTxt = implode(', ', $opsi);
+                $replyText = "Halo Kak! {$prod['nama_produk']} ({$hargaFmt}) saat ini MASIH TERSEDIA dengan sisa stok {$stok} unit.\n"
+                    . "Metode transaksi tersedia: {$opsiTxt}. Kakak bisa langsung checkout atau ajukan penawaran dari halaman produk ya.";
             } else {
-                $replyText = "Mohon maaf Kak, untuk {$prod['nama_produk']} saat ini stoknya sedang habis atau tidak tersedia.";
+                $replyText = "Mohon maaf Kak, stok {$prod['nama_produk']} saat ini sedang HABIS atau tidak tersedia.";
             }
         } else {
-            $replyText = "Halo Kak, silakan sebutkan nama produk yang sedang dicari agar kami bisa bantu cek ketersediaan stoknya ya.";
+            $replyText = "Halo Kak! Silakan sebutkan nama produk yang sedang dicari di {$storeName} agar kami bisa bantu cek ketersediaan stoknya ya.";
         }
     } elseif (preg_match('/kondisi|mulus|minus|kelengkapan|fungsi/u', $lower)) {
         if ($prod) {
-            $ringkasan = '';
-            $parsed    = function_exists('parseDeskripsiProduk') ? parseDeskripsiProduk((string)($prod['deskripsi'] ?? '')) : null;
-            if (is_array($parsed) && !empty($parsed['ringkasan'])) {
-                $ringkasan = ' ' . trim((string)$parsed['ringkasan']);
+            $parsed = function_exists('parseDeskripsiProduk') ? parseDeskripsiProduk((string)($prod['deskripsi'] ?? '')) : null;
+            $lines  = ["Kondisi {$prod['nama_produk']}: {$prod['kondisi']}."];
+            if (is_array($parsed)) {
+                $riwayat = is_array($parsed['riwayat'] ?? null) ? $parsed['riwayat'] : [];
+                if (!empty($riwayat['fisik'])) {
+                    $lines[] = "• Fisik: " . trim((string)$riwayat['fisik']);
+                }
+                if (!empty($riwayat['fungsi'])) {
+                    $lines[] = "• Fungsi: " . trim((string)$riwayat['fungsi']);
+                }
+                if (!empty($riwayat['minus'])) {
+                    $lines[] = "• Minus: " . trim((string)$riwayat['minus']);
+                }
+                if (!empty($riwayat['kelengkapan'])) {
+                    $lines[] = "• Kelengkapan: " . trim((string)$riwayat['kelengkapan']);
+                }
+                if (count($lines) === 1 && !empty($parsed['ringkasan'])) {
+                    $lines[] = trim((string)$parsed['ringkasan']);
+                }
             }
-            $replyText = "Kondisi {$prod['nama_produk']}: {$prod['kondisi']}.{$ringkasan} Jika Kakak butuh foto atau info pengecekan tambahan, penjual akan segera membantu.";
+            $replyText = implode("\n", $lines);
         } else {
-            $replyText = "Untuk informasi detail kondisi barang (fisik, fungsi, dan kelengkapan), silakan sebutkan produk yang dimaksud dan penjual akan segera mengonfirmasi ya Kak.";
+            $replyText = "Untuk detail kondisi barang (fisik, fungsi, minus, dan kelengkapan), semua informasi sudah tercatat transparan di halaman detail produk masing-masing ya Kak.";
         }
     } elseif (preg_match('/garansi|retur|komplain|asuransi/u', $lower)) {
-        $replyText = "Semua transaksi di Loot-E dilindungi Rekening Bersama (Escrow) dan proteksi retur berbasis video unboxing. Untuk detail garansi toko atau garansi resmi produk ini, penjual akan segera mengonfirmasi ya Kak.";
+        $garansiSpec = '';
+        if ($prod && function_exists('parseDeskripsiProduk')) {
+            $parsed = parseDeskripsiProduk((string)($prod['deskripsi'] ?? ''));
+            if (is_array($parsed) && is_array($parsed['spesifikasi'] ?? null)) {
+                foreach ($parsed['spesifikasi'] as $sp) {
+                    if (stripos((string)($sp['label'] ?? ''), 'garansi') !== false && !empty($sp['nilai'])) {
+                        $garansiSpec = "Info garansi produk: " . trim((string)$sp['nilai']) . ".\n";
+                        break;
+                    }
+                }
+            }
+        }
+        $replyText = $garansiSpec
+            . "Selain itu, seluruh transaksi di Loot-E dilindungi Rekening Bersama (Escrow) serta proteksi pengajuan retur berbasis video unboxing jika barang tidak sesuai deskripsi ya Kak.";
+    } elseif (preg_match('/operasional|jam buka|buka jam/u', $lower)) {
+        $replyText = "Halo Kak! Toko {$storeName} melayani pemesanan 24 jam melalui Loot-E. Untuk respons chat penjual dan proses pengiriman umumnya aktif setiap hari pukul 09.00–21.00 WIB.";
+    } elseif (preg_match('/kirim hari ini|pengiriman|ekspedisi/u', $lower)) {
+        $replyText = "Pesanan yang terverifikasi sebelum pukul 16.00 WIB umumnya diproses kirim di hari yang sama oleh {$storeName} ya Kak. Nomor resi pengiriman akan otomatis tampil di halaman Pesanan Saya.";
+    } elseif (preg_match('/nego|barter|tukar tambah/u', $lower)) {
+        $stmtStat = $db->prepare("
+            SELECT
+                SUM(CASE WHEN bisa_nego = 1 THEN 1 ELSE 0 END) AS total_nego,
+                SUM(CASE WHEN bisa_barter = 1 THEN 1 ELSE 0 END) AS total_barter
+            FROM produk
+            WHERE id_penjual = ? AND status_produk = 'tersedia' AND stok > 0
+        ");
+        $stmtStat->execute([$botOwnerId]);
+        $st          = $stmtStat->fetch() ?: [];
+        $totalNego   = (int)($st['total_nego'] ?? 0);
+        $totalBarter = (int)($st['total_barter'] ?? 0);
+
+        $replyText = "Saat ini di {$storeName} tersedia {$totalNego} produk yang bisa Nego dan {$totalBarter} produk yang bisa Barter.\n"
+            . "Kakak bisa langsung klik tombol Ajukan Harga atau Ajukan Barter di halaman detail produk yang diinginkan ya.";
+    } elseif ($forceBot) {
+        $replyText = "Terima kasih atas pertanyaannya Kak! Pesan sudah kami teruskan ke {$storeName}, penjual akan segera membalas saat online.";
     }
 
     if ($replyText === null) {
@@ -411,7 +498,7 @@ function chatTryInsertBotAutoReply(PDO $db, int $convId, int $senderId, string $
         INSERT INTO pesan (id_percakapan, id_pengirim, isi_pesan, is_bot, dibaca_at)
         VALUES (?, ?, ?, 1, NOW())
     ");
-    $stmtIns->execute([$convId, $sellerId, $replyText]);
+    $stmtIns->execute([$convId, $botOwnerId, $replyText]);
     $botMsgId = (int)$db->lastInsertId();
 
     $preview = mb_substr(str_replace("\n", ' ', $replyText), 0, 480);
@@ -476,6 +563,7 @@ function chatFetchConversations(PDO $db, int $userId): array
             p.nama_produk,
             p.harga AS harga_produk,
             p.foto AS foto_produk,
+            k.nama_kategori AS kategori_produk,
             (
                 SELECT COUNT(*)
                 FROM pesan m
@@ -487,6 +575,7 @@ function chatFetchConversations(PDO $db, int $userId): array
         INNER JOIN pengguna u_buy ON u_buy.id = c.id_pembeli
         INNER JOIN pengguna u_sell ON u_sell.id = c.id_penjual
         LEFT JOIN produk p ON p.id = c.id_produk
+        LEFT JOIN kategori k ON k.id = p.id_kategori
         WHERE c.id_pembeli = :uid7 OR c.id_penjual = :uid8
         ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC
     ");
@@ -513,11 +602,15 @@ function chatFetchConversations(PDO $db, int $userId): array
 
         $product = null;
         if (!empty($row['id_produk']) && !empty($row['nama_produk'])) {
+            $katIcon = function_exists('kategoriIcon')
+                ? kategoriIcon((string)($row['kategori_produk'] ?? ''))
+                : 'ph-package';
             $product = [
                 'id'    => (int)$row['id_produk'],
                 'name'  => (string)$row['nama_produk'],
                 'price' => 'Rp' . number_format((int)$row['harga_produk'], 0, ',', '.'),
                 'image' => !empty($row['foto_produk']) ? (string)$row['foto_produk'] : '',
+                'icon'  => $katIcon,
                 'url'   => 'detail_produk.php?id=' . (int)$row['id_produk'],
             ];
         }

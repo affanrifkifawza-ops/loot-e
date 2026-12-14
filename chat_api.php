@@ -201,10 +201,12 @@ if ($method === 'POST') {
             $stmtFetch->execute([$msgId]);
             $row = $stmtFetch->fetch();
 
-            // Balasan otomatis Asisten Toko (ala Shopee) untuk pertanyaan cepat/umum sebelum penjual asli membalas
-            $botReply = null;
+            // Balasan otomatis Asisten Toko (ala Shopee):
+            // jika berasal dari klik opsi quick reply, chatbot SELALU langsung menjawab tanpa menunggu penjual online
+            $isQuickReply = (($_POST['is_quick_reply'] ?? '0') === '1');
+            $botReply     = null;
             if ($isiText !== '') {
-                $botReply = chatTryInsertBotAutoReply($db, $convId, $userId, $isiText);
+                $botReply = chatTryInsertBotAutoReply($db, $convId, $userId, $isiText, $isQuickReply);
             }
 
             chatJsonResponse([

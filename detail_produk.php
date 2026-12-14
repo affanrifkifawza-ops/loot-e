@@ -589,6 +589,7 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
                 opacity: 0;
                 transform: translateY(8px) scale(0.98);
             }
+
             to {
                 opacity: 1;
                 transform: translateY(0) scale(1);
@@ -639,9 +640,17 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
         }
 
         @keyframes negoTickSettle {
-            0% { transform: scale(1); }
-            45% { transform: scale(1.03); }
-            100% { transform: scale(1); }
+            0% {
+                transform: scale(1);
+            }
+
+            45% {
+                transform: scale(1.03);
+            }
+
+            100% {
+                transform: scale(1);
+            }
         }
 
         .nego-tick-settle {
@@ -649,9 +658,20 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
         }
 
         @keyframes negoBarPulse {
-            0% { transform: translateY(-50%) scaleY(0.75); opacity: 0.7; }
-            50% { transform: translateY(-50%) scaleY(1.18); opacity: 1; }
-            100% { transform: translateY(-50%) scaleY(1); opacity: 1; }
+            0% {
+                transform: translateY(-50%) scaleY(0.75);
+                opacity: 0.7;
+            }
+
+            50% {
+                transform: translateY(-50%) scaleY(1.18);
+                opacity: 1;
+            }
+
+            100% {
+                transform: translateY(-50%) scaleY(1);
+                opacity: 1;
+            }
         }
 
         .nego-bar-hit {
@@ -659,13 +679,11 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
         }
 
         .nego-gauge-blocked {
-            background-image: repeating-linear-gradient(
-                -45deg,
-                rgba(225, 29, 72, 0.2),
-                rgba(225, 29, 72, 0.2) 4px,
-                rgba(225, 29, 72, 0.06) 4px,
-                rgba(225, 29, 72, 0.06) 8px
-            );
+            background-image: repeating-linear-gradient(-45deg,
+                    rgba(225, 29, 72, 0.2),
+                    rgba(225, 29, 72, 0.2) 4px,
+                    rgba(225, 29, 72, 0.06) 4px,
+                    rgba(225, 29, 72, 0.06) 8px);
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -1111,6 +1129,15 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
                         </span>
                     </div>
                 </div>
+
+                <?php if (!$isOwnProduct && ($currentUser['peran'] ?? 'user') !== 'admin'): ?>
+                    <a href="chat.php?seller_id=<?= (int)$produk['id_penjual'] ?>&product_id=<?= (int)$idProduk ?>"
+                        id="btn-chat-penjual"
+                        class="w-full min-h-[42px] px-4 py-2.5 bg-[#272727] hover:bg-black text-white font-bold text-xs uppercase tracking-wide flex items-center justify-center gap-2 transition cursor-pointer">
+                        <i class="ph ph-chat-circle-dots text-base text-brand-yellow" aria-hidden="true"></i>
+                        <span>Tanya Produk Ini</span>
+                    </a>
+                <?php endif; ?>
 
                 <div class="border-t border-gray-100 pt-3 text-[11px] text-gray-500 space-y-1.5">
                     <div class="flex items-center gap-2 text-gray-700 font-medium">
@@ -1864,19 +1891,19 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
 
             // Konfigurasi & Wheel Picker Negosiasi (Single Source of Truth dari PHP)
             const negoConfig = <?= json_encode([
-                'hargaAsli'        => (int)$negoRules['harga_asli'],
-                'step'             => (int)$negoRules['step'],
-                'baseMin'          => (int)$negoRules['base_min'],
-                'effectiveMin'     => (int)$negoRules['effective_min'],
-                'maxValid'         => (int)$negoRules['max_valid'],
-                'defaultOffer'     => (int)$negoRules['default_offer'],
-                'lastRejected'     => (int)$negoRules['last_rejected'],
-                'canOffer'         => (bool)$negoRules['can_offer'],
-                'canSubmitNow'     => (bool)$negoCanSubmitNow,
-                'remainingQuota'   => (int)$negoRemainingQuota,
-                'severeDiscountGt' => (int)$negoRules['severe_discount_gt'],
-                'options'          => $negoRules['options'],
-            ], JSON_UNESCAPED_UNICODE) ?>;
+                                    'hargaAsli'        => (int)$negoRules['harga_asli'],
+                                    'step'             => (int)$negoRules['step'],
+                                    'baseMin'          => (int)$negoRules['base_min'],
+                                    'effectiveMin'     => (int)$negoRules['effective_min'],
+                                    'maxValid'         => (int)$negoRules['max_valid'],
+                                    'defaultOffer'     => (int)$negoRules['default_offer'],
+                                    'lastRejected'     => (int)$negoRules['last_rejected'],
+                                    'canOffer'         => (bool)$negoRules['can_offer'],
+                                    'canSubmitNow'     => (bool)$negoCanSubmitNow,
+                                    'remainingQuota'   => (int)$negoRemainingQuota,
+                                    'severeDiscountGt' => (int)$negoRules['severe_discount_gt'],
+                                    'options'          => $negoRules['options'],
+                                ], JSON_UNESCAPED_UNICODE) ?>;
 
             // Logika Dialog Modal dan Wheel Picker Nego
             const modalNego = document.getElementById('modal-nego');
@@ -1958,6 +1985,7 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
                 }
                 const duration = 120;
                 const t0 = performance.now();
+
                 function stepFrame(now) {
                     const p = Math.min(1, (now - t0) / duration);
                     const eased = 1 - Math.pow(1 - p, 3);
@@ -2013,9 +2041,9 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
 
                 const span = Math.max(1, hargaAsli - negoConfig.baseMin);
                 const hasRejectedLock = negoConfig.lastRejected > 0 && negoConfig.effectiveMin > negoConfig.baseMin;
-                const lockedPct = hasRejectedLock
-                    ? Math.max(0, Math.min(95, ((negoConfig.effectiveMin - negoConfig.baseMin) / span) * 100))
-                    : 0;
+                const lockedPct = hasRejectedLock ?
+                    Math.max(0, Math.min(95, ((negoConfig.effectiveMin - negoConfig.baseMin) / span) * 100)) :
+                    0;
                 const currentPct = Math.max(lockedPct + 2, Math.min(100, ((amount - negoConfig.baseMin) / span) * 100));
 
                 if (gaugeLocked) {
@@ -2035,9 +2063,9 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
                     quickChipsWrap.querySelectorAll('button[data-amount]').forEach(function(chip) {
                         const isMatch = Number(chip.dataset.amount) === amount;
                         chip.className = 'min-h-[30px] px-2.5 py-1 rounded border text-xs font-semibold tabular-nums transition active:scale-95 cursor-pointer ' + (
-                            isMatch
-                                ? 'bg-[#272727] text-white border-[#272727]'
-                                : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400 hover:text-gray-900'
+                            isMatch ?
+                            'bg-[#272727] text-white border-[#272727]' :
+                            'bg-white text-gray-600 border-gray-200 hover:border-gray-400 hover:text-gray-900'
                         );
                     });
                 }
@@ -2046,7 +2074,10 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
             function scrollNegoToIndex(idx, smooth) {
                 if (!wheelDrum || negoOptions.length === 0) return;
                 const clamped = Math.max(0, Math.min(negoOptions.length - 1, idx));
-                wheelDrum.scrollTo({ top: clamped * negoRowHeight(), behavior: smooth ? 'smooth' : 'auto' });
+                wheelDrum.scrollTo({
+                    top: clamped * negoRowHeight(),
+                    behavior: smooth ? 'smooth' : 'auto'
+                });
             }
 
             function applyNegoDrum3D() {
@@ -2172,9 +2203,13 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
                         const settled = Math.max(0, Math.min(negoOptions.length - 1, Math.round(wheelDrum.scrollTop / negoRowHeight())));
                         scrollNegoToIndex(settled, true);
                     }, 90);
-                }, { passive: true });
+                }, {
+                    passive: true
+                });
 
-                wheelDrum.addEventListener('dragstart', function(e) { e.preventDefault(); });
+                wheelDrum.addEventListener('dragstart', function(e) {
+                    e.preventDefault();
+                });
 
                 wheelDrum.addEventListener('pointerdown', function(e) {
                     if (e.pointerType !== 'mouse' || e.button !== 0) return;
@@ -2345,9 +2380,9 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
 
                     const discountPct = Math.max(1, Math.round(((negoConfig.hargaAsli - nominal) / negoConfig.hargaAsli) * 100));
                     if (discountPct > negoConfig.severeDiscountGt && typeof window.looteConfirm === 'function') {
-                        const sisaInfo = negoConfig.remainingQuota < 3
-                            ? ' (sisa ' + negoConfig.remainingQuota + 'x kesempatan hari ini)'
-                            : '';
+                        const sisaInfo = negoConfig.remainingQuota < 3 ?
+                            ' (sisa ' + negoConfig.remainingQuota + 'x kesempatan hari ini)' :
+                            '';
                         window.looteConfirm({
                             variant: 'warning',
                             title: 'Tawaran Terlalu Sadis (-' + discountPct + '%)',
