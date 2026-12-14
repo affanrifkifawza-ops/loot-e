@@ -390,7 +390,7 @@ if ($forcedState !== null) {
                                     <?php if ($userNoHp !== ''): ?>
                                         <?= htmlspecialchars(formatTeleponDisplay($userNoHp), ENT_QUOTES, 'UTF-8') ?>
                                     <?php else: ?>
-                                        Nomor HP belum diatur. <a href="profile.php" class="text-[#272727] font-semibold underline hover:text-amber-600 transition">Lengkapi di Profil</a>
+                                        Nomor HP belum diatur. <a href="edit_profile.php" class="text-[#272727] font-semibold underline hover:text-amber-600 transition">Lengkapi di Profil</a>
                                     <?php endif; ?>
                                 </p>
                                 <div id="display-alamat-full" class="text-xs text-gray-600 leading-relaxed mt-2.5 space-y-0.5">

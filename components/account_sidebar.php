@@ -6,10 +6,14 @@ $_sidebarUser   = $accountSidebarUser ?? [
     'email'       => '',
     'is_verified' => 0,
 ];
-$_editProfileHref = $_sidebarActive === 'profil' ? '#informasi-profil' : 'profile.php#informasi-profil';
+$_isEditProfilePage = basename($_SERVER['PHP_SELF'] ?? '') === 'edit_profile.php';
+$_editProfileHref   = $_isEditProfilePage ? '#informasi-profil' : 'edit_profile.php#informasi-profil';
 $_isVerifiedUser  = isset($_sidebarUser['is_verified'])
     ? !empty($_sidebarUser['is_verified'])
     : (function_exists('isVerifiedSeller') && isVerifiedSeller());
+$_sidebarFotoProfil = function_exists('resolveFotoProfil')
+    ? resolveFotoProfil($_sidebarUser['foto_profil'] ?? ($_SESSION['foto_profil'] ?? null))
+    : null;
 
 $_tokoSubmenuItems = [
     ['id' => 'toko_dashboard',  'label' => 'Dashboard',        'href' => 'dashboard_seller.php'],
@@ -92,7 +96,13 @@ if (!$_isVerifiedUser) {
     <!-- Ringkasan Profil Pengguna -->
     <div class="px-5 pt-5 pb-4 flex items-center gap-3.5">
         <div class="w-12 h-12 rounded-full bg-[#373737] flex items-center justify-center shrink-0 overflow-hidden">
-            <i class="ph-fill ph-user text-[26px] text-[#CFCFCF]" aria-hidden="true"></i>
+            <?php if ($_sidebarFotoProfil !== null): ?>
+                <img src="<?= htmlspecialchars($_sidebarFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
+                    alt="Foto profil <?= htmlspecialchars((string)($_sidebarUser['nama'] ?? 'Pengguna'), ENT_QUOTES, 'UTF-8') ?>"
+                    class="w-full h-full object-cover" />
+            <?php else: ?>
+                <i class="ph-fill ph-user text-[26px] text-[#CFCFCF]" aria-hidden="true"></i>
+            <?php endif; ?>
         </div>
         <div class="min-w-0 flex-1">
             <p id="sidebar-profile-name" class="text-sm font-bold text-[#272727] leading-snug truncate">
@@ -102,7 +112,7 @@ if (!$_isVerifiedUser) {
                 <?= htmlspecialchars((string)($_sidebarUser['email'] ?? ''), ENT_QUOTES, 'UTF-8') ?>
             </p>
             <a href="<?= htmlspecialchars($_editProfileHref, ENT_QUOTES, 'UTF-8') ?>"
-                class="inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-[#272727] mt-1 transition">
+                class="inline-flex items-center gap-1 text-[11px] <?= $_isEditProfilePage ? 'text-[#C99700] font-semibold' : 'text-gray-500 hover:text-[#272727]' ?> mt-1 transition">
                 <i class="ph ph-pencil-simple text-xs" aria-hidden="true"></i>
                 <span>Edit Profile</span>
             </a>

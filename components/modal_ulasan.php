@@ -35,7 +35,7 @@
                 <h2 id="review-modal-title" class="text-lg sm:text-[21px] font-extrabold text-[#272727] tracking-tight leading-snug">
                     Beri Penilaian
                 </h2>
-                <p class="text-xs sm:text-[13px] text-[#6B7280] mt-1 leading-relaxed">
+                <p id="review-modal-subtitle" class="text-xs sm:text-[13px] text-[#6B7280] mt-1 leading-relaxed">
                     Bagikan pengalaman Anda setelah membeli produk ini.
                 </p>
             </div>
@@ -53,13 +53,18 @@
             <!-- Ringkasan Produk -->
             <div class="border border-gray-200 rounded-[2px] p-3.5 sm:p-4 bg-white">
                 <div id="review-product-switcher-wrap" class="hidden mb-3 pb-3 border-b border-gray-100">
-                    <label for="review-product-select" class="block text-[11px] font-semibold text-[#52525B] mb-1">
+                    <label id="review-product-select-label" for="review-product-select" class="block text-[11px] font-semibold text-[#52525B] mb-1">
                         Pilih Produk yang Dinilai
                     </label>
                     <select id="review-product-select"
                         class="w-full h-9 px-2.5 bg-white border border-gray-300 rounded-[2px] text-xs font-medium text-[#272727] cursor-pointer">
                     </select>
                 </div>
+
+                <p id="review-remaining-note" class="hidden mb-3 pb-2.5 border-b border-gray-100 text-[11px] font-medium text-[#52525B] flex items-center gap-1.5">
+                    <i class="ph-bold ph-info text-xs text-[#B45309] shrink-0" aria-hidden="true"></i>
+                    <span id="review-remaining-note-text"></span>
+                </p>
 
                 <div class="flex items-center gap-3.5">
                     <div id="review-product-thumb"
@@ -74,6 +79,10 @@
                             <i class="ph ph-storefront text-sm shrink-0" aria-hidden="true"></i>
                             <span id="review-store-name" class="truncate">-</span>
                         </p>
+                        <div id="review-tx-meta" class="mt-1.5 flex flex-wrap items-center gap-1.5 hidden">
+                            <span id="review-tx-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] text-[11px] font-bold"></span>
+                            <span id="review-item-qty" class="hidden text-[11px] font-semibold text-[#52525B] bg-gray-100 px-1.5 py-0.5 rounded-[2px] tabular-nums"></span>
+                        </div>
                         <p id="review-product-price" class="mt-1 text-sm font-bold text-[#272727] tabular-nums">
                             Rp0
                         </p>
@@ -185,11 +194,19 @@
         const cancelBtn = document.getElementById('btn-review-cancel');
         const orderIdInput = document.getElementById('review-order-id');
         const productIdInput = document.getElementById('review-product-id');
+        const subtitleEl = document.getElementById('review-modal-subtitle');
+        const ratingPromptEl = document.getElementById('review-rating-prompt');
         const switcherWrap = document.getElementById('review-product-switcher-wrap');
+        const productSelectLabel = document.getElementById('review-product-select-label');
         const productSelect = document.getElementById('review-product-select');
+        const remainingNoteEl = document.getElementById('review-remaining-note');
+        const remainingNoteTextEl = document.getElementById('review-remaining-note-text');
         const thumbEl = document.getElementById('review-product-thumb');
         const nameEl = document.getElementById('review-product-name');
         const storeEl = document.getElementById('review-store-name');
+        const txMetaEl = document.getElementById('review-tx-meta');
+        const txBadgeEl = document.getElementById('review-tx-badge');
+        const itemQtyEl = document.getElementById('review-item-qty');
         const priceEl = document.getElementById('review-product-price');
         const starButtons = Array.from(document.querySelectorAll('#review-star-group .review-star-btn'));
         const ratingLabelEl = document.getElementById('review-rating-label');
@@ -216,6 +233,7 @@
         const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
         let currentPayload = null;
+        let selectableItems = [];
         let currentRating = 0;
         let hoveredRating = 0;
         let uploadedPhotos = [];
@@ -228,10 +246,63 @@
 
         function renderProductSummary(item, storeName) {
             if (!item) return;
+            const tipeTransaksi = currentPayload && currentPayload.tipeTransaksi
+                ? String(currentPayload.tipeTransaksi)
+                : 'beli_langsung';
+            const isBarter = tipeTransaksi === 'hasil_barter';
+            const isNego = tipeTransaksi === 'hasil_nego';
+            const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+            const hargaUnit = Math.max(0, parseInt(item.harga, 10) || 0);
+            const hargaKatalog = Math.max(0, parseInt(item.harga_katalog, 10) || 0);
+
             if (productIdInput) productIdInput.value = String(item.id_produk || '');
             if (nameEl) nameEl.textContent = item.nama || 'Produk Loot-E';
             if (storeEl) storeEl.textContent = storeName || 'Penjual Loot-E';
-            if (priceEl) priceEl.textContent = formatRupiahClient(item.harga || 0);
+
+            if (txMetaEl && txBadgeEl && itemQtyEl) {
+                let showMeta = false;
+                if (isBarter) {
+                    txBadgeEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-[#FFFBEB] text-[#92400E] border border-amber-200/80';
+                    txBadgeEl.innerHTML = '<i class="ph-bold ph-arrows-left-right text-xs" aria-hidden="true"></i><span>Transaksi Barter</span>';
+                    txBadgeEl.classList.remove('hidden');
+                    showMeta = true;
+                } else if (isNego) {
+                    txBadgeEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80';
+                    txBadgeEl.innerHTML = '<i class="ph-bold ph-handshake text-xs" aria-hidden="true"></i><span>Hasil Nego</span>';
+                    txBadgeEl.classList.remove('hidden');
+                    showMeta = true;
+                } else {
+                    txBadgeEl.classList.add('hidden');
+                }
+
+                if (qty > 1) {
+                    itemQtyEl.textContent = qty + ' unit';
+                    itemQtyEl.classList.remove('hidden');
+                    showMeta = true;
+                } else {
+                    itemQtyEl.classList.add('hidden');
+                }
+
+                txMetaEl.classList.toggle('hidden', !showMeta);
+            }
+
+            if (priceEl) {
+                if (isBarter) {
+                    priceEl.className = 'mt-1 text-xs font-semibold text-[#52525B] tabular-nums leading-relaxed';
+                    if (hargaKatalog > 0 && hargaUnit > 0) {
+                        priceEl.textContent = 'Nilai produk ' + formatRupiahClient(hargaKatalog) + ' · Tambah dana ' + formatRupiahClient(hargaUnit);
+                    } else if (hargaKatalog > 0) {
+                        priceEl.textContent = 'Nilai produk ' + formatRupiahClient(hargaKatalog) + ' · Tukar barang';
+                    } else if (hargaUnit > 0) {
+                        priceEl.textContent = 'Tambah dana barter ' + formatRupiahClient(hargaUnit);
+                    } else {
+                        priceEl.textContent = 'Tukar barang tanpa tambahan dana';
+                    }
+                } else {
+                    priceEl.className = 'mt-1 text-sm font-bold text-[#272727] tabular-nums';
+                    priceEl.textContent = formatRupiahClient(hargaUnit);
+                }
+            }
 
             if (thumbEl) {
                 thumbEl.innerHTML = '';
@@ -420,9 +491,9 @@
 
         if (productSelect) {
             productSelect.addEventListener('change', function() {
-                if (!currentPayload || !Array.isArray(currentPayload.items)) return;
+                if (!currentPayload || !Array.isArray(selectableItems) || !selectableItems.length) return;
                 const idx = parseInt(productSelect.value, 10) || 0;
-                const selectedItem = currentPayload.items[idx] || currentPayload.items[0];
+                const selectedItem = selectableItems[idx] || selectableItems[0];
                 renderProductSummary(selectedItem, currentPayload.toko);
             });
         }
@@ -591,18 +662,56 @@
 
         window.openReviewModal = function(payload) {
             if (!payload || !Array.isArray(payload.items) || !payload.items.length) return;
+
+            const reviewedSet = new Set(
+                Array.isArray(payload.reviewedProductIds)
+                    ? payload.reviewedProductIds.map(function(id) { return Number(id); }).filter(function(id) { return id > 0; })
+                    : []
+            );
+
+            const seenProductIds = new Set();
+            const unreviewedItems = [];
+            let totalUniqueItems = 0;
+            payload.items.forEach(function(it) {
+                const pid = Number(it && it.id_produk ? it.id_produk : 0);
+                if (pid <= 0 || seenProductIds.has(pid)) return;
+                seenProductIds.add(pid);
+                totalUniqueItems++;
+                if (reviewedSet.has(pid)) return;
+                unreviewedItems.push(it);
+            });
+
+            if (!unreviewedItems.length) return;
+
             resetFormState();
             currentPayload = payload;
+            selectableItems = unreviewedItems;
+
+            const isBarter = String(payload.tipeTransaksi || '') === 'hasil_barter';
+            if (subtitleEl) {
+                subtitleEl.textContent = isBarter
+                    ? 'Bagikan penilaian Anda untuk barang yang diterima dari transaksi barter ini.'
+                    : 'Bagikan pengalaman Anda setelah membeli produk ini.';
+            }
+            if (ratingPromptEl) {
+                ratingPromptEl.textContent = isBarter
+                    ? 'Bagaimana kondisi & kesesuaian barang barter ini?'
+                    : 'Bagaimana pengalaman belanja Anda?';
+            }
 
             if (orderIdInput) orderIdInput.value = String(payload.orderId || '');
 
             if (switcherWrap && productSelect) {
-                if (payload.items.length > 1) {
+                if (selectableItems.length > 1) {
+                    if (productSelectLabel) {
+                        productSelectLabel.textContent = 'Pilih Produk yang Dinilai (' + selectableItems.length + ' produk belum diulas)';
+                    }
                     productSelect.innerHTML = '';
-                    payload.items.forEach(function(it, idx) {
+                    selectableItems.forEach(function(it, idx) {
                         const opt = document.createElement('option');
+                        const itemQty = Math.max(1, parseInt(it.qty, 10) || 1);
                         opt.value = String(idx);
-                        opt.textContent = it.nama || ('Produk ' + (idx + 1));
+                        opt.textContent = (it.nama || ('Produk ' + (idx + 1))) + (itemQty > 1 ? ' (' + itemQty + ' unit)' : '');
                         productSelect.appendChild(opt);
                     });
                     switcherWrap.classList.remove('hidden');
@@ -611,7 +720,17 @@
                 }
             }
 
-            renderProductSummary(payload.items[0], payload.toko);
+            if (remainingNoteEl && remainingNoteTextEl) {
+                if (totalUniqueItems > 1 && selectableItems.length === 1) {
+                    const doneCount = totalUniqueItems - 1;
+                    remainingNoteTextEl.textContent = 'Produk terakhir dari pesanan ini (' + doneCount + ' dari ' + totalUniqueItems + ' produk sudah diulas).';
+                    remainingNoteEl.classList.remove('hidden');
+                } else {
+                    remainingNoteEl.classList.add('hidden');
+                }
+            }
+
+            renderProductSummary(selectableItems[0], payload.toko);
 
             if (typeof modal.showModal === 'function' && !modal.open) {
                 modal.showModal();

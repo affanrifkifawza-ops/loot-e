@@ -1680,6 +1680,179 @@ function terimaKesepakatanBarterAtomik(PDO $db, int $barterId, int $actorUserId,
 }
 
 /**
+ * Migrasi idempoten kolom profil (`deskripsi_toko`, `foto_profil`) pada tabel `pengguna`
+ * agar database lokal tim tetap berjalan aman sebelum re-import `db_loote.sql`.
+ */
+function ensureProfileSchemaColumns(PDO $db): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+
+    try {
+        $cols = array_flip($db->query("SHOW COLUMNS FROM pengguna")->fetchAll(PDO::FETCH_COLUMN));
+        if (!isset($cols['deskripsi_toko'])) {
+            $db->exec("ALTER TABLE pengguna ADD COLUMN deskripsi_toko TEXT DEFAULT NULL COMMENT 'Bio / deskripsi singkat toko yang tampil di profil publik' AFTER alamat");
+        }
+        if (!isset($cols['foto_profil'])) {
+            $db->exec("ALTER TABLE pengguna ADD COLUMN foto_profil VARCHAR(255) DEFAULT NULL COMMENT 'Path relatif foto profil di uploads/profil/' AFTER deskripsi_toko");
+        }
+    } catch (PDOException $e) {
+        // Lewati bila user DB tidak memiliki izin DDL
+    }
+}
+
+/**
+ * Migrasi idempoten unique index tabel `ulasan` dari `uq_ulasan_pesanan (id_pesanan)`
+ * menjadi `uq_ulasan_pesanan_produk (id_pesanan, id_produk)` agar 1 pesanan multi-item
+ * (termasuk barter M-to-N) dapat diulas per produk unik.
+ */
+function ensureUlasanMultiItemSchema(PDO $db): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+
+    try {
+        $indexes = $db->query("SHOW INDEX FROM ulasan")->fetchAll();
+        $keyNames = [];
+        foreach ($indexes as $idx) {
+            $keyNames[(string)($idx['Key_name'] ?? '')] = true;
+        }
+
+        // Tambah index komposit terlebih dahulu agar FK `fk_ulasan_pesanan` tetap memiliki index pendukung
+        if (!isset($keyNames['uq_ulasan_pesanan_produk'])) {
+            $db->exec("ALTER TABLE ulasan ADD UNIQUE KEY `uq_ulasan_pesanan_produk` (`id_pesanan`, `id_produk`)");
+        }
+        if (isset($keyNames['uq_ulasan_pesanan'])) {
+            $db->exec("ALTER TABLE ulasan DROP INDEX `uq_ulasan_pesanan`");
+        }
+    } catch (PDOException $e) {
+        // Lewati bila user DB tidak memiliki izin DDL
+    }
+}
+
+/**
+ * Memvalidasi dan mengembalikan path relatif foto profil yang valid di `uploads/profil/`,
+ * atau null jika kosong / tidak ditemukan di disk.
+ */
+function resolveFotoProfil(?string $path): ?string
+{
+    $raw = str_replace('\\', '/', trim((string)$path));
+    if ($raw === '' || !str_starts_with($raw, 'uploads/profil/') || str_contains($raw, '..')) {
+        return null;
+    }
+
+    $filename = basename($raw);
+    if ($filename === '' || $filename === '.' || $filename === '..') {
+        return null;
+    }
+
+    $relPath = 'uploads/profil/' . $filename;
+    $absPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'profil' . DIRECTORY_SEPARATOR . $filename;
+
+    return is_file($absPath) ? $relPath : null;
+}
+
+/**
+ * Menghapus file foto profil lama dari `uploads/profil/` secara aman.
+ */
+function hapusFileFotoProfil(?string $path): void
+{
+    $resolved = resolveFotoProfil($path);
+    if ($resolved === null) {
+        return;
+    }
+
+    $filename = basename($resolved);
+    $absPath  = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'profil' . DIRECTORY_SEPARATOR . $filename;
+    if (is_file($absPath)) {
+        @unlink($absPath);
+    }
+}
+
+/**
+ * Memproses unggah foto profil pengguna dengan validasi ukuran (maks. 1 MB),
+ * MIME asli (finfo + getimagesize), dan pembersihan file lama.
+ *
+ * @return array{ok: bool, path: ?string, message: string}
+ */
+function prosesUploadFotoProfil(array $file, int $userId, ?string $oldPath = null): array
+{
+    $errCode = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+        return ['ok' => false, 'path' => null, 'message' => 'Ukuran foto profil maksimal 1 MB.'];
+    }
+    if ($errCode !== UPLOAD_ERR_OK) {
+        return ['ok' => false, 'path' => null, 'message' => 'Gagal mengunggah foto profil. Silakan coba lagi.'];
+    }
+
+    $maxBytes = 1048576; // 1 MB
+    $size = (int)($file['size'] ?? 0);
+    if ($size <= 0 || $size > $maxBytes) {
+        return ['ok' => false, 'path' => null, 'message' => 'Ukuran foto profil maksimal 1 MB.'];
+    }
+
+    $tmpName = (string)($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        return ['ok' => false, 'path' => null, 'message' => 'Berkas unggahan tidak valid.'];
+    }
+
+    $mime = '';
+    if (function_exists('finfo_open')) {
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        if ($finfo !== false) {
+            $detected = finfo_file($finfo, $tmpName);
+            finfo_close($finfo);
+            if (is_string($detected)) {
+                $mime = $detected;
+            }
+        }
+    }
+
+    $imgInfo = @getimagesize($tmpName);
+    if ($imgInfo === false) {
+        return ['ok' => false, 'path' => null, 'message' => 'File yang dipilih bukan gambar yang valid.'];
+    }
+    if ($mime === '' && !empty($imgInfo['mime'])) {
+        $mime = (string)$imgInfo['mime'];
+    }
+
+    $allowedMap = [
+        'image/jpeg' => 'jpg',
+        'image/png'  => 'png',
+    ];
+    if (!isset($allowedMap[$mime])) {
+        return ['ok' => false, 'path' => null, 'message' => 'Format foto harus .JPG, .JPEG, atau .PNG.'];
+    }
+
+    $uploadDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'profil';
+    if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+        return ['ok' => false, 'path' => null, 'message' => 'Direktori penyimpanan foto profil tidak dapat dibuat.'];
+    }
+
+    $ext      = $allowedMap[$mime];
+    $randHex  = bin2hex(random_bytes(4));
+    $filename = sprintf('avatar_%d_%d_%s.%s', $userId, time(), $randHex, $ext);
+    $destAbs  = $uploadDir . DIRECTORY_SEPARATOR . $filename;
+    $destRel  = 'uploads/profil/' . $filename;
+
+    if (!@move_uploaded_file($tmpName, $destAbs)) {
+        return ['ok' => false, 'path' => null, 'message' => 'Gagal menyimpan file foto profil ke server.'];
+    }
+
+    if ($oldPath !== null && $oldPath !== $destRel) {
+        hapusFileFotoProfil($oldPath);
+    }
+
+    return ['ok' => true, 'path' => $destRel, 'message' => ''];
+}
+
+/**
  * Format tanggal notifikasi (contoh: 14 Okt 2025, 10:15 WIB).
  */
 function formatTanggalNotif(?string $datetime): string
@@ -1692,9 +1865,18 @@ function formatTanggalNotif(?string $datetime): string
         return (string)$datetime;
     }
     static $bulan = [
-        1  => 'Jan', 2  => 'Feb', 3  => 'Mar', 4  => 'Apr',
-        5  => 'Mei', 6  => 'Jun', 7  => 'Jul', 8  => 'Agu',
-        9  => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        1  => 'Jan',
+        2  => 'Feb',
+        3  => 'Mar',
+        4  => 'Apr',
+        5  => 'Mei',
+        6  => 'Jun',
+        7  => 'Jul',
+        8  => 'Agu',
+        9  => 'Sep',
+        10 => 'Okt',
+        11 => 'Nov',
+        12 => 'Des',
     ];
     return date('j', $ts) . ' ' . $bulan[(int)date('n', $ts)] . ' ' . date('Y, H:i', $ts) . ' WIB';
 }

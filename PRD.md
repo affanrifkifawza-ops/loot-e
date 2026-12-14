@@ -98,7 +98,7 @@ Loot-E menerapkan konsep **Single User Role** untuk pengguna umum. Tidak ada pem
 ### 4.7 Pengiriman, Ulasan & Notifikasi
 
 - **Shipping:** Penjual menginput nama kurir dan nomor resi pengiriman (`nomor_resi`) setelah pembayaran terkonfirmasi (`dibayar`).
-- **Review & Rating:** Pembeli hanya dapat memberikan rating (1–5) dan ulasan teks setelah status pesanan mencapai `selesai` (1 pesanan = 1 ulasan).
+- **Review & Rating:** Pembeli hanya dapat memberikan rating (1–5) dan ulasan teks setelah status pesanan mencapai `selesai` (1 produk per pesanan = 1 ulasan).
 - **Notifikasi & Status Tracking:** Pengguna dapat memantau perubahan status pesanan serta status dan sisa waktu negosiasi/barter melalui halaman riwayat transaksi dan indikator notifikasi.
 
 ### 4.8 Admin Panel
@@ -115,4 +115,4 @@ Loot-E menerapkan konsep **Single User Role** untuk pengguna umum. Tidak ada pem
 2. **BR-02 (Stock-Based Reservation & Auto-Habis):** Pengurangan `stok` terjadi secara atomik saat transaksi masuk ke tahap `pesanan` (`menunggu_pembayaran`), baik dari *Buy Now* maupun saat tawaran Nego/Barter disepakati (`diterima`). Jika sisa `stok > 0`, `status_produk` tetap `tersedia` agar pembeli lain tetap dapat membeli sisa unit; jika `stok == 0`, `status_produk` otomatis berubah menjadi `habis`. Untuk transaksi barter yang disepakati, stok **kedua produk** (`id_produk_diincar` dan `id_produk_ditawarkan`) dikurangi secara bersamaan dalam satu transaksi DB. Pembatalan pesanan sebelum dibayar (`dibatalkan`) mengembalikan stok dan mengubah `habis` kembali ke `tersedia`.
 3. **BR-03 (Auto-Fail Competing Offers on Insufficient Stock):** Setiap kali stok berkurang (akibat *Buy Now* maupun kesepakatan Nego/Barter lain) atau penjual menonaktifkan produk, seluruh sesi `negosiasi` dan `barter` lain yang masih aktif (`pending`, `counter_offer`) dengan kuantitas melebihi sisa stok (termasuk seluruh sesi aktif saat `stok == 0` atau `status_produk == 'nonaktif'`) harus otomatis berubah statusnya menjadi `gagal`, dengan pesan UI yang membedakan kasus produk habis terjual, sisa stok tidak mencukupi, atau produk dinonaktifkan.
 4. **BR-04 (Verified Seller Only):** Akses ke halaman pembuatan listing produk wajib dilindungi pengecekan `is_verified == 1` di sisi _backend_ PHP, bukan hanya menyembunyikan tombol di _frontend_.
-5. **BR-05 (Review Integrity):** Form ulasan hanya dapat diakses jika `status_pesanan == 'selesai'` dan pesanan tersebut belum pernah diulas sebelumnya.
+5. **BR-05 (Review Integrity):** Form ulasan hanya dapat diakses jika `status_pesanan == 'selesai'` dan produk tersebut pada pesanan itu belum pernah diulas sebelumnya (1 produk per pesanan = 1 ulasan).

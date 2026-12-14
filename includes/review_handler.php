@@ -30,6 +30,68 @@ if (!function_exists('decodeReviewPhotos')) {
     }
 }
 
+if (!function_exists('summarizeOrderReviews')) {
+    /**
+     * Menghitung ringkasan progres ulasan per produk pada suatu pesanan.
+     *
+     * @param array<int, array<string, mixed>> $items
+     * @param array<int, array{id_produk:int, rating:int}> $reviewsByProduct
+     * @return array<string, mixed>
+     */
+    function summarizeOrderReviews(array $items, array $reviewsByProduct): array
+    {
+        $uniqueProductIds = [];
+        foreach ($items as $it) {
+            $pid = (int)($it['id_produk'] ?? 0);
+            if ($pid > 0 && !in_array($pid, $uniqueProductIds, true)) {
+                $uniqueProductIds[] = $pid;
+            }
+        }
+
+        $totalItems = count($uniqueProductIds);
+        $reviewedCount = 0;
+        $ratingSum = 0;
+        $firstRating = 0;
+
+        foreach ($uniqueProductIds as $pid) {
+            if (isset($reviewsByProduct[$pid])) {
+                $r = (int)($reviewsByProduct[$pid]['rating'] ?? 0);
+                $reviewedCount++;
+                $ratingSum += $r;
+                if ($firstRating === 0) {
+                    $firstRating = $r;
+                }
+            }
+        }
+
+        $remainingCount = max(0, $totalItems - $reviewedCount);
+        $allReviewed = $totalItems > 0 && $reviewedCount >= $totalItems;
+        $avgRating = $reviewedCount > 0 ? round($ratingSum / $reviewedCount, 1) : 0.0;
+        $avgText = $reviewedCount > 0
+            ? (fmod($avgRating, 1.0) === 0.0 ? (string)(int)$avgRating : number_format($avgRating, 1, '.', ''))
+            : '0';
+
+        if ($totalItems > 1) {
+            $badgeLabel = 'Sudah Diulas (' . $reviewedCount . '/' . $totalItems . ' · ' . $avgText . '/5)';
+            $buttonLabel = 'Beri Ulasan (' . $reviewedCount . '/' . $totalItems . ')';
+        } else {
+            $badgeLabel = 'Sudah Diulas (' . $firstRating . '/5)';
+            $buttonLabel = 'Beri Ulasan';
+        }
+
+        return [
+            'total_items'     => $totalItems,
+            'reviewed_count'  => $reviewedCount,
+            'remaining_count' => $remainingCount,
+            'all_reviewed'    => $allReviewed,
+            'avg_rating'      => $avgRating,
+            'badge_label'     => $badgeLabel,
+            'button_label'    => $buttonLabel,
+            'reviews'         => $reviewsByProduct,
+        ];
+    }
+}
+
 if (!function_exists('sendReviewJsonResponse')) {
     function sendReviewJsonResponse(int $statusCode, array $payload): void
     {
@@ -117,18 +179,22 @@ if (!function_exists('handleSubmitReviewRequest')) {
             ]);
         }
 
-        // Cek apakah pesanan sudah pernah diulas (uq_ulasan_pesanan)
+        if (function_exists('ensureUlasanMultiItemSchema')) {
+            ensureUlasanMultiItemSchema($db);
+        }
+
+        // Cek apakah produk ini pada pesanan tersebut sudah pernah diulas (uq_ulasan_pesanan_produk)
         $stmtExisting = $db->prepare("
             SELECT id
             FROM ulasan
-            WHERE id_pesanan = ?
+            WHERE id_pesanan = ? AND id_produk = ?
             LIMIT 1
         ");
-        $stmtExisting->execute([$orderId]);
+        $stmtExisting->execute([$orderId, $productId]);
         if ($stmtExisting->fetch()) {
             sendReviewJsonResponse(409, [
                 'success' => false,
-                'message' => 'Pesanan ini sudah pernah Anda beri penilaian sebelumnya.',
+                'message' => 'Produk ini pada pesanan tersebut sudah pernah Anda beri penilaian sebelumnya.',
             ]);
         }
 

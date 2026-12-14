@@ -1038,13 +1038,13 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                     Informasi Penjual
                 </h2>
 
-                <div class="flex items-center gap-3">
+                <a href="profile_publik.php?id=<?= (int)$produk['id_penjual'] ?>" class="flex items-center gap-3 group rounded-lg -m-1.5 p-1.5 hover:bg-gray-50 transition">
                     <div class="w-12 h-12 rounded-full bg-brand-dark text-brand-yellow flex items-center justify-center font-bold text-base shadow-xs shrink-0">
                         <?= htmlspecialchars($inisialPenjual) ?>
                     </div>
-                    <div>
-                        <h3 class="font-bold text-sm text-gray-900 leading-tight"><?= htmlspecialchars($namaPenjual) ?></h3>
-                        <p class="text-xs text-gray-500 mt-0.5"><?= htmlspecialchars($alamatPenjual ?: 'Lokasi belum diisi') ?></p>
+                    <div class="min-w-0">
+                        <h3 class="font-bold text-sm text-gray-900 group-hover:text-black group-hover:underline leading-tight truncate"><?= htmlspecialchars($namaPenjual) ?></h3>
+                        <p class="text-xs text-gray-500 mt-0.5 truncate"><?= htmlspecialchars($alamatPenjual ?: 'Lokasi belum diisi') ?></p>
                         <?php if ($penjualVerified): ?>
                             <span class="inline-block mt-1 text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-medium">
                                 Verified Seller
@@ -1055,7 +1055,7 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                             </span>
                         <?php endif; ?>
                     </div>
-                </div>
+                </a>
 
                 <div class="grid grid-cols-2 gap-2 text-xs bg-gray-50 p-3">
                     <div>

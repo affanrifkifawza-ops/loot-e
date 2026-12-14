@@ -7,6 +7,9 @@ $_navUser        = $currentUser ?? null;
 $_navSearchValue = htmlspecialchars($navSearchQuery ?? '', ENT_QUOTES, 'UTF-8');
 $_navInitials    = $_navUser ? htmlspecialchars(strtoupper(substr($_navUser['nama'], 0, 2)), ENT_QUOTES, 'UTF-8') : '';
 $_navName        = $_navUser ? htmlspecialchars($_navUser['nama'], ENT_QUOTES, 'UTF-8') : '';
+$_navFotoProfil  = ($_navUser && function_exists('resolveFotoProfil'))
+    ? resolveFotoProfil($_navUser['foto_profil'] ?? ($_SESSION['foto_profil'] ?? null))
+    : null;
 $_navOverlayHero = !empty($navOverlayHero);
 
 // Data Pop-up Notifikasi (terpadu dari DB, selaras dengan notifikasi_page.php)
@@ -99,18 +102,45 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
     }
 
     @keyframes loote-bell-ring {
-        0%, 100% { transform: rotate(0deg); }
-        18% { transform: rotate(15deg); }
-        36% { transform: rotate(-13deg); }
-        54% { transform: rotate(9deg); }
-        72% { transform: rotate(-6deg); }
-        88% { transform: rotate(3deg); }
+
+        0%,
+        100% {
+            transform: rotate(0deg);
+        }
+
+        18% {
+            transform: rotate(15deg);
+        }
+
+        36% {
+            transform: rotate(-13deg);
+        }
+
+        54% {
+            transform: rotate(9deg);
+        }
+
+        72% {
+            transform: rotate(-6deg);
+        }
+
+        88% {
+            transform: rotate(3deg);
+        }
     }
 
     @keyframes loote-badge-pop {
-        0% { transform: scale(0.65); }
-        55% { transform: scale(1.22); }
-        100% { transform: scale(1); }
+        0% {
+            transform: scale(0.65);
+        }
+
+        55% {
+            transform: scale(1.22);
+        }
+
+        100% {
+            transform: scale(1);
+        }
     }
 
     .loote-bell-ringing {
@@ -123,23 +153,79 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
     }
 
     @media (prefers-reduced-motion: reduce) {
+
         .loote-floating-pill,
         .loote-nav-collapsible,
         .loote-scroll-progress {
             transition-duration: 0.01ms !important;
         }
+
         .loote-bell-ringing,
         .loote-badge-popping {
             animation: none !important;
         }
     }
-#loote-floating-nav [data-nav-tip]:focus-visible{outline:2px solid #facc15;outline-offset:-2px}
-    #loote-floating-nav [data-nav-tip]:is(:hover,[aria-current="page"]){color:#facc15}
-    #loote-nav-tip{position:fixed;z-index:65;top:0;left:0;padding:5px 9px;border-radius:4px;background:#373737;color:#fffdfb;font:600 12px/1.4 "Plus Jakarta Sans",sans-serif;white-space:nowrap;opacity:0;visibility:hidden;pointer-events:none;transform:translate(-50%,-3px);transition:opacity .16s ease,transform .16s ease,visibility 0s .16s}
-    #loote-nav-tip[aria-hidden=false]{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto;transition-delay:0s}
-    #loote-nav-tip::before{content:"";position:absolute;bottom:100%;left:0;right:0;height:8px}
-    #loote-nav-tip::after{content:"";position:absolute;bottom:100%;left:50%;border:4px solid transparent;border-bottom-color:#373737;margin-left:-4px}
-    @media(prefers-reduced-motion:reduce){#loote-nav-tip{transition:none;transform:translateX(-50%)}}
+
+    #loote-floating-nav [data-nav-tip]:focus-visible {
+        outline: 2px solid #facc15;
+        outline-offset: -2px
+    }
+
+    #loote-floating-nav [data-nav-tip]:is(:hover, [aria-current="page"]) {
+        color: #facc15
+    }
+
+    #loote-nav-tip {
+        position: fixed;
+        z-index: 65;
+        top: 0;
+        left: 0;
+        padding: 5px 9px;
+        border-radius: 4px;
+        background: #373737;
+        color: #fffdfb;
+        font: 600 12px/1.4 "Plus Jakarta Sans", sans-serif;
+        white-space: nowrap;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translate(-50%, -3px);
+        transition: opacity .16s ease, transform .16s ease, visibility 0s .16s
+    }
+
+    #loote-nav-tip[aria-hidden=false] {
+        opacity: 1;
+        visibility: visible;
+        transform: translate(-50%, 0);
+        pointer-events: auto;
+        transition-delay: 0s
+    }
+
+    #loote-nav-tip::before {
+        content: "";
+        position: absolute;
+        bottom: 100%;
+        left: 0;
+        right: 0;
+        height: 8px
+    }
+
+    #loote-nav-tip::after {
+        content: "";
+        position: absolute;
+        bottom: 100%;
+        left: 50%;
+        border: 4px solid transparent;
+        border-bottom-color: #373737;
+        margin-left: -4px
+    }
+
+    @media(prefers-reduced-motion:reduce) {
+        #loote-nav-tip {
+            transition: none;
+            transform: translateX(-50%)
+        }
+    }
 </style>
 
 <header class="sticky top-0 z-50 md:fixed md:top-3.5 md:left-0 md:right-0 md:flex md:justify-center md:px-4 md:pointer-events-none">
@@ -200,8 +286,14 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
                             <button type="button" id="navbar-profile-toggle" data-nav-tip="Profil Saya" aria-label="Profil Saya"
                                 class="flex items-center gap-1 text-gray-300 rounded-full p-0.5 md:px-1.5 md:py-1 hover:bg-white/10 transition focus:outline-none cursor-pointer"
                                 aria-expanded="false" aria-haspopup="true" aria-controls="navbar-profile-menu">
-                                <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shadow-sm shrink-0">
-                                    <?= $_navInitials ?>
+                                <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shadow-sm shrink-0 overflow-hidden">
+                                    <?php if ($_navFotoProfil !== null): ?>
+                                        <img src="<?= htmlspecialchars($_navFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
+                                            alt="Foto profil <?= $_navName ?>"
+                                            class="w-full h-full object-cover" />
+                                    <?php else: ?>
+                                        <?= $_navInitials ?>
+                                    <?php endif; ?>
                                 </div>
                                 <i id="navbar-profile-caret" class="ph ph-caret-down text-xs text-current transition-transform duration-150" aria-hidden="true"></i>
                             </button>
@@ -394,8 +486,14 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
                 role="menu" aria-labelledby="navbar-profile-toggle">
                 <a href="profile.php" role="menuitem"
                     class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition text-left group">
-                    <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0">
-                        <?= $_navInitials ?>
+                    <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0 overflow-hidden">
+                        <?php if ($_navFotoProfil !== null): ?>
+                            <img src="<?= htmlspecialchars($_navFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
+                                alt="Foto profil <?= $_navName ?>"
+                                class="w-full h-full object-cover" />
+                        <?php else: ?>
+                            <?= $_navInitials ?>
+                        <?php endif; ?>
                     </div>
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-semibold text-gray-900 truncate"><?= $_navName ?></p>
@@ -441,30 +539,30 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
 
 <script>
     (function() {
-        const nav            = document.getElementById('loote-floating-nav');
-        const progressBar    = document.getElementById('loote-scroll-progress-bar');
-        const reducedMotion  = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const nav = document.getElementById('loote-floating-nav');
+        const progressBar = document.getElementById('loote-scroll-progress-bar');
+        const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        const profileToggle  = document.getElementById('navbar-profile-toggle');
-        const profileMenu    = document.getElementById('navbar-profile-menu');
-        const profileCaret   = document.getElementById('navbar-profile-caret');
+        const profileToggle = document.getElementById('navbar-profile-toggle');
+        const profileMenu = document.getElementById('navbar-profile-menu');
+        const profileCaret = document.getElementById('navbar-profile-caret');
 
-        const notifToggle      = document.getElementById('navbar-notif-toggle');
-        const notifMenu        = document.getElementById('navbar-notif-menu');
-        const notifBellIcon    = document.getElementById('navbar-notif-bell-icon');
-        const notifBadge       = document.getElementById('navbar-notif-badge');
+        const notifToggle = document.getElementById('navbar-notif-toggle');
+        const notifMenu = document.getElementById('navbar-notif-menu');
+        const notifBellIcon = document.getElementById('navbar-notif-bell-icon');
+        const notifBadge = document.getElementById('navbar-notif-badge');
         const notifHeaderCount = document.getElementById('navbar-notif-header-count');
-        const notifLiveRegion  = document.getElementById('navbar-notif-live-region');
-        const notifList        = document.getElementById('navbar-notif-list');
-        const notifLoading     = document.getElementById('navbar-notif-loading');
-        const notifError       = document.getElementById('navbar-notif-error');
-        const notifRetryBtn    = document.getElementById('navbar-notif-retry');
-        const notifFooter      = document.getElementById('navbar-notif-footer');
+        const notifLiveRegion = document.getElementById('navbar-notif-live-region');
+        const notifList = document.getElementById('navbar-notif-list');
+        const notifLoading = document.getElementById('navbar-notif-loading');
+        const notifError = document.getElementById('navbar-notif-error');
+        const notifRetryBtn = document.getElementById('navbar-notif-retry');
+        const notifFooter = document.getElementById('navbar-notif-footer');
 
         function syncMenuOpenState() {
             if (!nav) return;
             const profileOpen = Boolean(profileMenu && !profileMenu.classList.contains('hidden'));
-            const notifOpen   = Boolean(notifMenu && !notifMenu.classList.contains('hidden'));
+            const notifOpen = Boolean(notifMenu && !notifMenu.classList.contains('hidden'));
             nav.classList.toggle('is-menu-open', profileOpen || notifOpen);
         }
 
@@ -508,6 +606,7 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
         };
 
         const seenStorageKey = notifState.userId > 0 ? ('loote_notif_seen_ts_' + notifState.userId) : '';
+
         function readLastSeenTs() {
             if (!seenStorageKey) return notifState.latestTs;
             try {
@@ -522,6 +621,7 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
                 return notifState.latestTs;
             }
         }
+
         function writeLastSeenTs(ts) {
             if (!seenStorageKey) return;
             try {
@@ -534,7 +634,9 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
             try {
                 const parsed = JSON.parse(notifMenu.dataset.initialIds);
                 if (Array.isArray(parsed)) {
-                    parsed.forEach(function(id) { notifState.knownIds.add(String(id)); });
+                    parsed.forEach(function(id) {
+                        notifState.knownIds.add(String(id));
+                    });
                 }
             } catch (e) {}
         }
@@ -594,13 +696,13 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
             if (!Array.isArray(items) || items.length === 0) {
                 notifList.innerHTML =
                     '<div class="bg-white px-5 py-10 text-center">' +
-                        '<div class="w-12 h-12 rounded-full bg-[#F4F4F4] flex items-center justify-center mx-auto mb-3">' +
-                            '<i class="ph ph-bell-slash text-xl text-[#374151]" aria-hidden="true"></i>' +
-                        '</div>' +
-                        '<h3 class="text-sm font-bold text-[#272727]">Belum Ada Notifikasi</h3>' +
-                        '<p class="text-xs text-gray-500 mt-1 max-w-[260px] mx-auto leading-relaxed">' +
-                            'Pembaruan negosiasi, barter, transaksi, dan pengiriman kamu akan tampil di sini.' +
-                        '</p>' +
+                    '<div class="w-12 h-12 rounded-full bg-[#F4F4F4] flex items-center justify-center mx-auto mb-3">' +
+                    '<i class="ph ph-bell-slash text-xl text-[#374151]" aria-hidden="true"></i>' +
+                    '</div>' +
+                    '<h3 class="text-sm font-bold text-[#272727]">Belum Ada Notifikasi</h3>' +
+                    '<p class="text-xs text-gray-500 mt-1 max-w-[260px] mx-auto leading-relaxed">' +
+                    'Pembaruan negosiasi, barter, transaksi, dan pengiriman kamu akan tampil di sini.' +
+                    '</p>' +
                     '</div>';
                 if (notifFooter) notifFooter.classList.add('hidden');
                 return;
@@ -608,59 +710,59 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
 
             const html = items.map(function(item) {
                 const isUnread = Boolean(item.is_unread);
-                const isFresh  = notifState.sessionNewIds.has(String(item.id));
-                const cardBg   = (isUnread || isFresh) ? 'bg-[#FEF9E7]' : 'bg-white';
-                const badgeCls = item.badge_variant === 'amber'
-                    ? 'bg-[#FEF3C7] text-[#B45309]'
-                    : 'bg-[#F3F4F6] text-[#4B5563]';
-                const thumbHtml = item.foto
-                    ? '<img src="' + escapeHtml(item.foto) + '" alt="' + escapeHtml(item.title) + '" width="48" height="48" class="w-full h-full object-cover" />'
-                    : '<i class="ph ' + safeIconClass(item.thumb_icon) + ' text-xl text-[#374151]" aria-hidden="true"></i>';
-                const dotHtml = (isUnread || isFresh)
-                    ? '<span class="w-2 h-2 rounded-full bg-[#FFC914] shrink-0 mt-2" aria-label="Belum dibaca"></span>'
-                    : '';
-                const freshTag = isFresh
-                    ? '<span class="bg-[#FFC914] text-[#272727] text-[10px] font-extrabold px-1.5 py-0.5 rounded-[3px] leading-tight">Baru</span>'
-                    : '';
-                const metaHtml = item.meta_highlight
-                    ? '<p class="text-xs text-gray-600 mt-1 flex items-center gap-1 flex-wrap leading-relaxed">' +
-                        (item.meta_icon ? '<i class="ph ' + safeIconClass(item.meta_icon) + ' text-xs text-gray-500 shrink-0" aria-hidden="true"></i>' : '') +
-                        '<span>' + escapeHtml(item.meta_prefix) + '</span>' +
-                        '<strong class="font-bold text-[#272727]">' + escapeHtml(item.meta_highlight) + '</strong>' +
-                      '</p>'
-                    : '';
-                const descHtml = item.desc
-                    ? '<p class="text-xs text-gray-600 mt-1 leading-relaxed">' + escapeHtml(item.desc) + '</p>'
-                    : '';
+                const isFresh = notifState.sessionNewIds.has(String(item.id));
+                const cardBg = (isUnread || isFresh) ? 'bg-[#FEF9E7]' : 'bg-white';
+                const badgeCls = item.badge_variant === 'amber' ?
+                    'bg-[#FEF3C7] text-[#B45309]' :
+                    'bg-[#F3F4F6] text-[#4B5563]';
+                const thumbHtml = item.foto ?
+                    '<img src="' + escapeHtml(item.foto) + '" alt="' + escapeHtml(item.title) + '" width="48" height="48" class="w-full h-full object-cover" />' :
+                    '<i class="ph ' + safeIconClass(item.thumb_icon) + ' text-xl text-[#374151]" aria-hidden="true"></i>';
+                const dotHtml = (isUnread || isFresh) ?
+                    '<span class="w-2 h-2 rounded-full bg-[#FFC914] shrink-0 mt-2" aria-label="Belum dibaca"></span>' :
+                    '';
+                const freshTag = isFresh ?
+                    '<span class="bg-[#FFC914] text-[#272727] text-[10px] font-extrabold px-1.5 py-0.5 rounded-[3px] leading-tight">Baru</span>' :
+                    '';
+                const metaHtml = item.meta_highlight ?
+                    '<p class="text-xs text-gray-600 mt-1 flex items-center gap-1 flex-wrap leading-relaxed">' +
+                    (item.meta_icon ? '<i class="ph ' + safeIconClass(item.meta_icon) + ' text-xs text-gray-500 shrink-0" aria-hidden="true"></i>' : '') +
+                    '<span>' + escapeHtml(item.meta_prefix) + '</span>' +
+                    '<strong class="font-bold text-[#272727]">' + escapeHtml(item.meta_highlight) + '</strong>' +
+                    '</p>' :
+                    '';
+                const descHtml = item.desc ?
+                    '<p class="text-xs text-gray-600 mt-1 leading-relaxed">' + escapeHtml(item.desc) + '</p>' :
+                    '';
 
                 return (
                     '<article class="' + cardBg + ' px-3.5 py-3 transition-colors" data-notif-id="' + escapeHtml(item.id) + '">' +
-                        '<div class="flex items-start gap-2.5 min-w-0">' +
-                            dotHtml +
-                            '<div class="w-12 h-12 bg-[#F4F4F4] border border-gray-200/70 shrink-0 overflow-hidden flex items-center justify-center">' +
-                                thumbHtml +
-                            '</div>' +
-                            '<div class="min-w-0 flex-1">' +
-                                '<div class="flex flex-wrap items-center gap-1.5">' +
-                                    '<span class="' + badgeCls + ' text-[11px] font-semibold px-2 py-0.5 rounded-[3px] leading-tight">' + escapeHtml(item.badge_label) + '</span>' +
-                                    freshTag +
-                                    '<span class="text-[11px] text-gray-500 font-medium">' + escapeHtml(item.subtitle) + '</span>' +
-                                '</div>' +
-                                '<h3 class="text-[13px] font-bold text-[#272727] mt-1 leading-snug">' + escapeHtml(item.title) + '</h3>' +
-                                metaHtml +
-                                descHtml +
-                                '<div class="mt-2 pt-2 border-t border-black/5 flex items-center justify-between gap-2">' +
-                                    '<p class="text-[11px] text-gray-500 flex items-center gap-1 min-w-0 truncate">' +
-                                        '<i class="ph ph-clock text-xs text-gray-500 shrink-0" aria-hidden="true"></i>' +
-                                        '<span class="truncate">' + escapeHtml(item.time) + '</span>' +
-                                    '</p>' +
-                                    '<a href="' + escapeHtml(item.detail_href || 'notifikasi_page.php') + '" class="inline-flex items-center gap-1 text-xs font-bold text-[#272727] hover:text-[#B45309] transition whitespace-nowrap shrink-0 py-0.5">' +
-                                        '<span>Lihat Detail</span>' +
-                                        '<i class="ph ph-caret-right text-xs" aria-hidden="true"></i>' +
-                                    '</a>' +
-                                '</div>' +
-                            '</div>' +
-                        '</div>' +
+                    '<div class="flex items-start gap-2.5 min-w-0">' +
+                    dotHtml +
+                    '<div class="w-12 h-12 bg-[#F4F4F4] border border-gray-200/70 shrink-0 overflow-hidden flex items-center justify-center">' +
+                    thumbHtml +
+                    '</div>' +
+                    '<div class="min-w-0 flex-1">' +
+                    '<div class="flex flex-wrap items-center gap-1.5">' +
+                    '<span class="' + badgeCls + ' text-[11px] font-semibold px-2 py-0.5 rounded-[3px] leading-tight">' + escapeHtml(item.badge_label) + '</span>' +
+                    freshTag +
+                    '<span class="text-[11px] text-gray-500 font-medium">' + escapeHtml(item.subtitle) + '</span>' +
+                    '</div>' +
+                    '<h3 class="text-[13px] font-bold text-[#272727] mt-1 leading-snug">' + escapeHtml(item.title) + '</h3>' +
+                    metaHtml +
+                    descHtml +
+                    '<div class="mt-2 pt-2 border-t border-black/5 flex items-center justify-between gap-2">' +
+                    '<p class="text-[11px] text-gray-500 flex items-center gap-1 min-w-0 truncate">' +
+                    '<i class="ph ph-clock text-xs text-gray-500 shrink-0" aria-hidden="true"></i>' +
+                    '<span class="truncate">' + escapeHtml(item.time) + '</span>' +
+                    '</p>' +
+                    '<a href="' + escapeHtml(item.detail_href || 'notifikasi_page.php') + '" class="inline-flex items-center gap-1 text-xs font-bold text-[#272727] hover:text-[#B45309] transition whitespace-nowrap shrink-0 py-0.5">' +
+                    '<span>Lihat Detail</span>' +
+                    '<i class="ph ph-caret-right text-xs" aria-hidden="true"></i>' +
+                    '</a>' +
+                    '</div>' +
+                    '</div>' +
+                    '</div>' +
                     '</article>'
                 );
             }).join('');
@@ -678,10 +780,12 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
             }
 
             fetch('notifikasi_page.php?format=json&limit=8', {
-                method: 'GET',
-                credentials: 'same-origin',
-                headers: { 'Accept': 'application/json' }
-            })
+                    method: 'GET',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Accept': 'application/json'
+                    }
+                })
                 .then(function(res) {
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     return res.json();
@@ -767,7 +871,10 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
             writeLastSeenTs(lastSeenTs);
             setBadgeCount(notifState.unreadCount, false);
             syncMenuOpenState();
-            fetchLatestNotifications({ showLoading: false, showError: false });
+            fetchLatestNotifications({
+                showLoading: false,
+                showError: false
+            });
         }
 
         if (notifToggle && notifMenu) {
@@ -791,20 +898,29 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
 
             if (notifRetryBtn) {
                 notifRetryBtn.addEventListener('click', function() {
-                    fetchLatestNotifications({ showLoading: true, showError: true });
+                    fetchLatestNotifications({
+                        showLoading: true,
+                        showError: true
+                    });
                 });
             }
 
             // Polling ringan setiap 20 detik agar lencana & daftar notifikasi tetap aktif
             setInterval(function() {
                 if (!document.hidden) {
-                    fetchLatestNotifications({ showLoading: false, showError: false });
+                    fetchLatestNotifications({
+                        showLoading: false,
+                        showError: false
+                    });
                 }
             }, 20000);
 
             document.addEventListener('visibilitychange', function() {
                 if (!document.hidden) {
-                    fetchLatestNotifications({ showLoading: false, showError: false });
+                    fetchLatestNotifications({
+                        showLoading: false,
+                        showError: false
+                    });
                 }
             });
         }
@@ -830,6 +946,7 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
 
         // State compact floating pill (desktop) + scroll progress hairline
         let scrollTicking = false;
+
         function syncNavOnScroll() {
             scrollTicking = false;
             const y = window.scrollY || window.pageYOffset || 0;
@@ -850,8 +967,12 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
             }
         }
 
-        window.addEventListener('scroll', requestNavSync, { passive: true });
-        window.addEventListener('resize', requestNavSync, { passive: true });
+        window.addEventListener('scroll', requestNavSync, {
+            passive: true
+        });
+        window.addEventListener('resize', requestNavSync, {
+            passive: true
+        });
         syncNavOnScroll();
     })();
 </script>

@@ -27,7 +27,8 @@ function getCurrentUser() {
         'nama'        => $_SESSION['nama'] ?? 'Pengguna',
         'email'       => $_SESSION['email'] ?? '',
         'peran'       => $_SESSION['peran'] ?? 'user',
-        'is_verified' => (int)($_SESSION['is_verified'] ?? 0)
+        'is_verified' => (int)($_SESSION['is_verified'] ?? 0),
+        'foto_profil' => resolveFotoProfil($_SESSION['foto_profil'] ?? null)
     ];
 }
 
