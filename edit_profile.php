@@ -10,7 +10,7 @@ $db = getDbConnection();
 $userId = (int)$_SESSION['user_id'];
 
 $stmtUser = $db->prepare("
-    SELECT id, nama, email, peran, no_hp, alamat, is_verified
+    SELECT id, nama, email, peran, no_hp, alamat, foto_profil, is_verified
     FROM pengguna
     WHERE id = ?
     LIMIT 1
@@ -28,6 +28,9 @@ $_SESSION['nama']        = $userRow['nama'];
 $_SESSION['email']       = $userRow['email'];
 $_SESSION['peran']       = $userRow['peran'];
 $_SESSION['is_verified'] = (int)$userRow['is_verified'];
+$_SESSION['foto_profil'] = $userRow['foto_profil'] ?? null;
+
+$fotoProfilUrl = resolveFotoProfil($userRow['foto_profil'] ?? null);
 
 // CSRF token untuk form edit profil
 if (empty($_SESSION['csrf_profile'])) {
@@ -77,22 +80,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($stmtCekEmail->fetch()) {
                 $flash = ['type' => 'error', 'message' => 'Email tersebut sudah digunakan oleh akun lain.'];
             } else {
-                $stmtUpdate = $db->prepare("
-                    UPDATE pengguna
-                    SET nama = ?, email = ?, no_hp = ?
-                    WHERE id = ?
-                ");
-                $stmtUpdate->execute([$namaBaru, $emailRaw, $noHpRaw !== '' ? $noHpRaw : null, $userId]);
+                $nextFotoPath    = $userRow['foto_profil'] ?? null;
+                $hapusFoto       = ($_POST['hapus_foto'] ?? '') === '1';
+                $hasUploadedFile = isset($_FILES['foto_profil'])
+                    && (int)($_FILES['foto_profil']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
 
-                $_SESSION['nama']  = $namaBaru;
-                $_SESSION['email'] = $emailRaw;
-                $_SESSION['profile_flash'] = [
-                    'type'    => 'success',
-                    'message' => 'Perubahan profil berhasil disimpan.',
-                ];
+                $uploadError = '';
+                if ($hasUploadedFile) {
+                    $uploadRes = prosesUploadFotoProfil($_FILES['foto_profil'], $userId, $nextFotoPath);
+                    if (!$uploadRes['ok']) {
+                        $uploadError = $uploadRes['message'];
+                    } else {
+                        $nextFotoPath = $uploadRes['path'];
+                    }
+                } elseif ($hapusFoto && $nextFotoPath !== null) {
+                    hapusFileFotoProfil($nextFotoPath);
+                    $nextFotoPath = null;
+                }
 
-                header("Location: edit_profile.php");
-                exit;
+                if ($uploadError !== '') {
+                    $flash = ['type' => 'error', 'message' => $uploadError];
+                } else {
+                    $stmtUpdate = $db->prepare("
+                        UPDATE pengguna
+                        SET nama = ?, email = ?, no_hp = ?, foto_profil = ?
+                        WHERE id = ?
+                    ");
+                    $stmtUpdate->execute([
+                        $namaBaru,
+                        $emailRaw,
+                        $noHpRaw !== '' ? $noHpRaw : null,
+                        $nextFotoPath,
+                        $userId,
+                    ]);
+
+                    $_SESSION['nama']        = $namaBaru;
+                    $_SESSION['email']       = $emailRaw;
+                    $_SESSION['foto_profil'] = $nextFotoPath;
+                    $_SESSION['profile_flash'] = [
+                        'type'    => 'success',
+                        'message' => 'Perubahan informasi pribadi berhasil disimpan.',
+                    ];
+
+                    header("Location: edit_profile.php");
+                    exit;
+                }
             }
         } catch (PDOException $e) {
             $flash = ['type' => 'error', 'message' => 'Gagal menyimpan perubahan profil. Silakan coba lagi.'];
@@ -112,10 +144,12 @@ if ($displayUsername === '') {
     $displayUsername = 'user' . $userId;
 }
 
-$accountActiveMenu = 'profil';
+$accountActiveMenu = '';
 $accountSidebarUser = [
-    'nama'  => (string)$userRow['nama'],
-    'email' => (string)$userRow['email'],
+    'nama'        => (string)$userRow['nama'],
+    'email'       => (string)$userRow['email'],
+    'is_verified' => $isVerified ? 1 : 0,
+    'foto_profil' => $fotoProfilUrl,
 ];
 ?>
 <!DOCTYPE html>
@@ -124,7 +158,7 @@ $accountSidebarUser = [
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Profile Saya | Loot-E</title>
+    <title>Informasi Pribadi | Loot-E</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -195,10 +229,10 @@ $accountSidebarUser = [
                 <!-- Judul Halaman -->
                 <header>
                     <h1 class="text-2xl sm:text-[26px] font-extrabold text-[#272727] tracking-tight leading-tight">
-                        Profile Saya
+                        Informasi Pribadi
                     </h1>
                     <p class="text-xs sm:text-[13px] text-gray-500 mt-1">
-                        Kelola informasi akun dan pengaturanmu.
+                        Kelola data pribadi dan kontak akunmu.
                     </p>
                 </header>
 
@@ -231,12 +265,13 @@ $accountSidebarUser = [
                 <div id="informasi-profil"
                     class="mt-5 bg-white border border-gray-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-6 sm:p-7">
                     <h2 class="text-sm sm:text-[15px] font-bold text-[#272727] pb-3.5 border-b border-gray-200">
-                        Informasi Profil
+                        Informasi Pribadi
                     </h2>
 
-                    <form id="profile-edit-form" action="edit_profile.php" method="POST"
+                    <form id="profile-edit-form" action="edit_profile.php" method="POST" enctype="multipart/form-data"
                         class="pt-6 flex flex-col-reverse md:flex-row items-start gap-8 md:gap-0">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
+                        <input type="hidden" name="hapus_foto" id="input-hapus-foto" value="0" />
 
                         <!-- Kolom Kiri: Input Form -->
                         <div class="w-full md:flex-1 md:pr-8 lg:pr-10 space-y-4">
@@ -301,18 +336,35 @@ $accountSidebarUser = [
 
                         <!-- Kolom Kanan: Foto Profil -->
                         <div class="w-full md:w-[230px] lg:w-[250px] shrink-0 md:border-l md:border-gray-200 md:pl-8 lg:pl-10 flex flex-col items-center justify-center pt-1 pb-2">
-                            <div class="w-[108px] h-[108px] rounded-full bg-[#373737] flex items-center justify-center overflow-hidden">
-                                <i class="ph-fill ph-user text-[56px] text-[#CFCFCF]" aria-hidden="true"></i>
+                            <div class="w-[108px] h-[108px] rounded-full bg-[#373737] flex items-center justify-center overflow-hidden border border-gray-200">
+                                <img id="profile-avatar-img"
+                                    src="<?= $fotoProfilUrl ? htmlspecialchars($fotoProfilUrl, ENT_QUOTES, 'UTF-8') : '' ?>"
+                                    alt="Foto profil <?= htmlspecialchars((string)$userRow['nama'], ENT_QUOTES, 'UTF-8') ?>"
+                                    class="w-full h-full object-cover <?= $fotoProfilUrl ? '' : 'hidden' ?>" />
+                                <i id="profile-avatar-fallback"
+                                    class="ph-fill ph-user text-[56px] text-[#CFCFCF] <?= $fotoProfilUrl ? 'hidden' : '' ?>"
+                                    aria-hidden="true"></i>
                             </div>
 
-                            <button type="button" id="btn-ubah-foto"
-                                data-demo-toast="Fitur Ubah Foto belum tersedia saat ini (mode demo)."
-                                class="mt-4 inline-flex items-center justify-center gap-1.5 bg-[#F4F5F7] hover:bg-gray-200/80 border border-gray-300/90 text-[#272727] text-xs font-medium px-3.5 py-1.5 rounded-[2px] transition cursor-pointer">
-                                <i class="ph ph-camera text-sm text-[#272727]" aria-hidden="true"></i>
-                                <span>Ubah Foto</span>
-                            </button>
+                            <input type="file" id="foto_profil" name="foto_profil"
+                                accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                                class="hidden" />
 
-                            <p class="mt-3 text-center text-[11px] text-gray-400 leading-relaxed">
+                            <div class="mt-4 flex items-center gap-2">
+                                <button type="button" id="btn-ubah-foto"
+                                    class="inline-flex items-center justify-center gap-1.5 bg-[#F4F5F7] hover:bg-gray-200/80 border border-gray-300/90 text-[#272727] text-xs font-medium px-3.5 py-1.5 rounded-[2px] transition cursor-pointer">
+                                    <i class="ph ph-camera text-sm text-[#272727]" aria-hidden="true"></i>
+                                    <span>Ubah Foto</span>
+                                </button>
+                                <button type="button" id="btn-hapus-foto"
+                                    class="<?= $fotoProfilUrl ? 'inline-flex' : 'hidden' ?> items-center justify-center gap-1 bg-white hover:bg-red-50 border border-red-200 text-red-600 text-xs font-medium px-2.5 py-1.5 rounded-[2px] transition cursor-pointer"
+                                    title="Hapus foto profil">
+                                    <i class="ph ph-trash text-sm" aria-hidden="true"></i>
+                                    <span>Hapus</span>
+                                </button>
+                            </div>
+
+                            <p id="foto-status-hint" class="mt-2.5 text-center text-[11px] text-gray-400 leading-relaxed">
                                 Ukuran maks. 1 MB<br />
                                 Format: .JPG, .JPEG, .PNG
                             </p>
@@ -334,7 +386,7 @@ $accountSidebarUser = [
     <?php require_once 'components/footer.php'; ?>
 
     <script>
-        (function () {
+        (function() {
             const toast = document.getElementById('profile-toast');
             const initialFlash = <?= json_encode($flash, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
@@ -346,17 +398,80 @@ $accountSidebarUser = [
                 toast.classList.remove('hidden', 'border-brand-yellow', 'border-red-500');
                 toast.classList.add(type === 'error' ? 'border-red-500' : 'border-brand-yellow');
                 if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(function () {
+                toastTimer = setTimeout(function() {
                     toast.classList.add('hidden');
                 }, 3500);
             }
 
-            document.querySelectorAll('[data-demo-toast]').forEach(function (el) {
-                el.addEventListener('click', function () {
+            document.querySelectorAll('[data-demo-toast]').forEach(function(el) {
+                el.addEventListener('click', function() {
                     const msg = el.getAttribute('data-demo-toast');
                     if (msg) showToast(msg, 'info');
                 });
             });
+
+            // Unggah, live preview & hapus foto profil
+            const fileInput = document.getElementById('foto_profil');
+            const btnUbahFoto = document.getElementById('btn-ubah-foto');
+            const btnHapusFoto = document.getElementById('btn-hapus-foto');
+            const inputHapusFoto = document.getElementById('input-hapus-foto');
+            const avatarImg = document.getElementById('profile-avatar-img');
+            const avatarFallback = document.getElementById('profile-avatar-fallback');
+            const maxBytes = 1048576; // 1 MB
+            const allowedTypes = ['image/jpeg', 'image/png'];
+
+            if (btnUbahFoto && fileInput) {
+                btnUbahFoto.addEventListener('click', function() {
+                    fileInput.click();
+                });
+
+                fileInput.addEventListener('change', function() {
+                    const file = fileInput.files && fileInput.files[0];
+                    if (!file) return;
+
+                    if (allowedTypes.indexOf(file.type) === -1) {
+                        showToast('Format foto harus .JPG, .JPEG, atau .PNG.', 'error');
+                        fileInput.value = '';
+                        return;
+                    }
+                    if (file.size > maxBytes) {
+                        showToast('Ukuran foto profil maksimal 1 MB.', 'error');
+                        fileInput.value = '';
+                        return;
+                    }
+
+                    const reader = new FileReader();
+                    reader.onload = function(ev) {
+                        if (avatarImg) {
+                            avatarImg.src = String(ev.target && ev.target.result ? ev.target.result : '');
+                            avatarImg.classList.remove('hidden');
+                        }
+                        if (avatarFallback) avatarFallback.classList.add('hidden');
+                        if (inputHapusFoto) inputHapusFoto.value = '0';
+                        if (btnHapusFoto) {
+                            btnHapusFoto.classList.remove('hidden');
+                            btnHapusFoto.classList.add('inline-flex');
+                        }
+                        showToast('Pratinjau foto siap. Klik Simpan Perubahan untuk menyimpan.', 'success');
+                    };
+                    reader.readAsDataURL(file);
+                });
+            }
+
+            if (btnHapusFoto) {
+                btnHapusFoto.addEventListener('click', function() {
+                    if (fileInput) fileInput.value = '';
+                    if (inputHapusFoto) inputHapusFoto.value = '1';
+                    if (avatarImg) {
+                        avatarImg.src = '';
+                        avatarImg.classList.add('hidden');
+                    }
+                    if (avatarFallback) avatarFallback.classList.remove('hidden');
+                    btnHapusFoto.classList.add('hidden');
+                    btnHapusFoto.classList.remove('inline-flex');
+                    showToast('Foto ditandai untuk dihapus. Klik Simpan Perubahan untuk menerapkan.', 'info');
+                });
+            }
 
             if (initialFlash && initialFlash.message) {
                 showToast(initialFlash.message, initialFlash.type || 'success');

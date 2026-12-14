@@ -28,7 +28,7 @@ $ratingCounts = [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0];
 
 if ($sellerId > 0) {
     $stmtSeller = $db->prepare("
-        SELECT id, nama, alamat, is_verified, created_at
+        SELECT id, nama, alamat, deskripsi_toko, foto_profil, is_verified, created_at
         FROM pengguna
         WHERE id = ?
         LIMIT 1
@@ -223,6 +223,8 @@ foreach ([5, 4, 3, 2, 1] as $starKey) {
 
 // Helper tampilan header toko
 $sellerNama       = $seller ? (string)$seller['nama'] : 'Penjual Tidak Ditemukan';
+$sellerDeskripsi  = $seller ? trim((string)($seller['deskripsi_toko'] ?? '')) : '';
+$sellerFotoProfil = $seller ? resolveFotoProfil($seller['foto_profil'] ?? null) : null;
 $sellerVerified   = $seller && (int)$seller['is_verified'] === 1;
 $sellerKota       = $seller ? formatAlamatRingkas($seller['alamat'] ?? '', true) : '';
 $sellerLokasi     = $sellerKota !== '' ? $sellerKota : 'Lokasi belum diisi';
@@ -370,6 +372,16 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
 
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8">
 
+        <!-- Navigasi Balik -->
+        <div class="mb-4">
+            <a href="<?= $isOwnStore ? 'profile.php' : 'index.php' ?>"
+                onclick="if (window.history.length > 1) { event.preventDefault(); window.history.back(); }"
+                class="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#272727] transition">
+                <i class="ph ph-arrow-left text-sm" aria-hidden="true"></i>
+                <span>Kembali</span>
+            </a>
+        </div>
+
         <?php if (!$seller): ?>
             <!-- State Penjual Tidak Ditemukan -->
             <section class="bg-white border border-gray-200/80 rounded-xl p-10 sm:p-14 text-center max-w-xl mx-auto my-8 shadow-2xs">
@@ -399,26 +411,32 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
                 <div class="p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5">
                     <!-- Kiri: Avatar + Info Utama -->
                     <div class="flex items-start sm:items-center gap-4 sm:gap-5 min-w-0">
-                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#272727] text-brand-yellow flex items-center justify-center font-extrabold text-xl sm:text-2xl tracking-tight shrink-0 shadow-xs">
-                            <?= htmlspecialchars($sellerInisial, ENT_QUOTES, 'UTF-8') ?>
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#272727] text-brand-yellow flex items-center justify-center font-extrabold text-xl sm:text-2xl tracking-tight shrink-0 shadow-xs overflow-hidden">
+                            <?php if ($sellerFotoProfil !== null): ?>
+                                <img src="<?= htmlspecialchars($sellerFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
+                                    alt="Foto profil <?= htmlspecialchars($sellerNama, ENT_QUOTES, 'UTF-8') ?>"
+                                    class="w-full h-full object-cover" />
+                            <?php else: ?>
+                                <?= htmlspecialchars($sellerInisial, ENT_QUOTES, 'UTF-8') ?>
+                            <?php endif; ?>
                         </div>
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
                                 <h1 class="text-xl sm:text-2xl font-extrabold text-[#272727] tracking-tight leading-tight truncate">
                                     <?= htmlspecialchars($sellerNama, ENT_QUOTES, 'UTF-8') ?>
                                 </h1>
-                                <?php if ($sellerVerified): ?>
-                                    <span class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0">
-                                        <i class="ph-fill ph-check-circle text-sm text-emerald-600" aria-hidden="true"></i>
-                                        Verified Seller
-                                    </span>
-                                <?php endif; ?>
                             </div>
 
                             <p class="mt-1 text-xs sm:text-sm text-gray-500 flex items-center gap-1.5">
                                 <i class="ph ph-map-pin text-gray-400 text-sm shrink-0" aria-hidden="true"></i>
                                 <span class="truncate"><?= htmlspecialchars($sellerLokasi, ENT_QUOTES, 'UTF-8') ?></span>
                             </p>
+
+                            <?php if ($sellerDeskripsi !== ''): ?>
+                                <p class="mt-2 text-xs sm:text-[13px] text-gray-600 leading-relaxed whitespace-pre-line max-w-2xl">
+                                    <?= htmlspecialchars($sellerDeskripsi, ENT_QUOTES, 'UTF-8') ?>
+                                </p>
+                            <?php endif; ?>
 
                             <!-- Ringkasan Metrik Baris Bawah Nama -->
                             <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-[13px] text-gray-600">
@@ -448,10 +466,15 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
                     </div>
 
                     <!-- Kanan: Tombol Aksi -->
-                    <div class="flex items-center gap-2.5 shrink-0 w-full md:w-auto">
+                    <div class="flex flex-wrap items-center gap-2.5 shrink-0 w-full md:w-auto">
                         <?php if ($isOwnStore): ?>
+                            <a href="profile.php"
+                                class="flex-1 md:flex-none inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 text-[#272727] font-bold text-xs sm:text-sm px-4 py-2.5 transition">
+                                <i class="ph-bold ph-pencil-simple text-base" aria-hidden="true"></i>
+                                Edit Profil
+                            </a>
                             <a href="katalog.php"
-                                class="w-full md:w-auto inline-flex items-center justify-center gap-2 bg-[#272727] hover:bg-black text-white font-semibold text-xs sm:text-sm px-5 py-2.5 transition">
+                                class="flex-1 md:flex-none inline-flex items-center justify-center gap-2 bg-[#272727] hover:bg-black text-white font-semibold text-xs sm:text-sm px-5 py-2.5 transition">
                                 <i class="ph ph-sliders-horizontal text-base" aria-hidden="true"></i>
                                 Kelola Katalog
                             </a>
@@ -517,7 +540,7 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
                 <div class="grid grid-cols-1 lg:grid-cols-[250px_1fr] items-start gap-5 sm:gap-6">
                     <!-- Sidebar Filter (Desktop selalu tampil, Mobile collapsible) -->
                     <aside id="filter-sidebar"
-                        class="hidden lg:block bg-white border border-gray-200/80 p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)] lg:sticky lg:top-24">
+                        class="hidden lg:block bg-white border border-gray-200/80 p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
                         <!-- Filter Kategori Produk -->
                         <div>
                             <div class="flex items-center justify-between mb-3">

@@ -216,6 +216,7 @@
         const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
         let currentPayload = null;
+        let selectableItems = [];
         let currentRating = 0;
         let hoveredRating = 0;
         let uploadedPhotos = [];
@@ -420,9 +421,9 @@
 
         if (productSelect) {
             productSelect.addEventListener('change', function() {
-                if (!currentPayload || !Array.isArray(currentPayload.items)) return;
+                if (!currentPayload || !Array.isArray(selectableItems) || !selectableItems.length) return;
                 const idx = parseInt(productSelect.value, 10) || 0;
-                const selectedItem = currentPayload.items[idx] || currentPayload.items[0];
+                const selectedItem = selectableItems[idx] || selectableItems[0];
                 renderProductSummary(selectedItem, currentPayload.toko);
             });
         }
@@ -591,15 +592,34 @@
 
         window.openReviewModal = function(payload) {
             if (!payload || !Array.isArray(payload.items) || !payload.items.length) return;
+
+            const reviewedSet = new Set(
+                Array.isArray(payload.reviewedProductIds)
+                    ? payload.reviewedProductIds.map(function(id) { return Number(id); }).filter(function(id) { return id > 0; })
+                    : []
+            );
+
+            const seenProductIds = new Set();
+            const unreviewedItems = [];
+            payload.items.forEach(function(it) {
+                const pid = Number(it && it.id_produk ? it.id_produk : 0);
+                if (pid <= 0 || seenProductIds.has(pid) || reviewedSet.has(pid)) return;
+                seenProductIds.add(pid);
+                unreviewedItems.push(it);
+            });
+
+            if (!unreviewedItems.length) return;
+
             resetFormState();
             currentPayload = payload;
+            selectableItems = unreviewedItems;
 
             if (orderIdInput) orderIdInput.value = String(payload.orderId || '');
 
             if (switcherWrap && productSelect) {
-                if (payload.items.length > 1) {
+                if (selectableItems.length > 1) {
                     productSelect.innerHTML = '';
-                    payload.items.forEach(function(it, idx) {
+                    selectableItems.forEach(function(it, idx) {
                         const opt = document.createElement('option');
                         opt.value = String(idx);
                         opt.textContent = it.nama || ('Produk ' + (idx + 1));
@@ -611,7 +631,7 @@
                 }
             }
 
-            renderProductSummary(payload.items[0], payload.toko);
+            renderProductSummary(selectableItems[0], payload.toko);
 
             if (typeof modal.showModal === 'function' && !modal.open) {
                 modal.showModal();

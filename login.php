@@ -3,7 +3,7 @@
 require_once "auth.php";
 
 $redirect = $_GET["redirect"] ?? $_POST["redirect"] ?? "index.php";
-$allowedRedirects = ["pc-checker.php", "index.php", "categories.php", "search.php", "detail_produk.php", "cart.php", "notifikasi_page.php", "edit_profile.php", "profile_publik.php", "pesanan.php", "nego_buyer.php", "barter_buyer.php", "status_negosiasi.php", "dashboard_seller.php", "katalog.php", "pengajuan_nego.php", "upload_produk.php", "verifikasi_akun.php", "alamat_user.php", "keamanan_akun.php"];
+$allowedRedirects = ["pc-checker.php", "index.php", "categories.php", "search.php", "detail_produk.php", "cart.php", "notifikasi_page.php", "profile.php", "edit_profile.php", "profile_publik.php", "pesanan.php", "nego_buyer.php", "barter_buyer.php", "status_negosiasi.php", "dashboard_seller.php", "katalog.php", "pengajuan_nego.php", "upload_produk.php", "verifikasi_akun.php", "alamat_user.php", "keamanan_akun.php"];
 $redirectBase = parse_url($redirect, PHP_URL_PATH);
 if (!in_array($redirectBase, $allowedRedirects, true)) {
   $redirect = "index.php";
@@ -41,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   if (empty($fieldErrors)) {
     try {
       $db   = getDbConnection();
-      $stmt = $db->prepare("SELECT id, nama, email, password, peran, is_verified FROM pengguna WHERE email = ?");
+      $stmt = $db->prepare("SELECT id, nama, email, password, peran, is_verified, foto_profil FROM pengguna WHERE email = ?");
       $stmt->execute([$email]);
       $user = $stmt->fetch();
 
@@ -55,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['email']       = $user['email'];
         $_SESSION['peran']       = $user['peran'];
         $_SESSION['is_verified'] = (int)$user['is_verified'];
+        $_SESSION['foto_profil'] = $user['foto_profil'] ?? null;
 
         // shortcut: fallback ke $redirect sampai admin/index.php dibuat
         if ($user['peran'] === 'admin' && file_exists(__DIR__ . '/admin/index.php')) {

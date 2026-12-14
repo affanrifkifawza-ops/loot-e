@@ -673,7 +673,8 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
         'seller_primary'         => $sellerPrimary,
         'barter_waiting_partner' => !empty($barterLockInfo['locked']),
         'return_request'         => null,
-        'review'                 => null,
+        'reviews'                => (object)[],
+        'review_summary'         => summarizeOrderReviews($items, []),
     ];
 
     try {
@@ -681,16 +682,18 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
             SELECT id_produk, rating
             FROM ulasan
             WHERE id_pesanan = ?
-            LIMIT 1
         ");
         $stmtRev->execute([$oid]);
-        $revRow = $stmtRev->fetch();
-        if ($revRow) {
-            $orderPayloadResult['review'] = [
-                'id_produk' => (int)$revRow['id_produk'],
+        $reviewsByProduct = [];
+        foreach ($stmtRev->fetchAll() as $revRow) {
+            $revPid = (int)$revRow['id_produk'];
+            $reviewsByProduct[$revPid] = [
+                'id_produk' => $revPid,
                 'rating'    => (int)$revRow['rating'],
             ];
         }
+        $orderPayloadResult['reviews'] = (object)$reviewsByProduct;
+        $orderPayloadResult['review_summary'] = summarizeOrderReviews($items, $reviewsByProduct);
     } catch (Throwable $e) {
         // Abaikan jika tabel ulasan belum siap
     }
@@ -2049,16 +2052,17 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                                 <span>Lacak Pengiriman</span>
                             </a>
                         <?php elseif ($orderDetail['status_key'] === 'selesai'): ?>
-                            <?php if (!empty($orderDetail['review'])): ?>
+                            <?php $detailRevSummary = $orderDetail['review_summary']; ?>
+                            <?php if (!empty($detailRevSummary['all_reviewed'])): ?>
                                 <div class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-4 py-2.5 rounded-[2px]">
                                     <i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i>
-                                    <span>Sudah Diulas (<?= (int)$orderDetail['review']['rating'] ?>/5)</span>
+                                    <span><?= htmlspecialchars((string)$detailRevSummary['badge_label'], ENT_QUOTES, 'UTF-8') ?></span>
                                 </div>
                             <?php else: ?>
                                 <button type="button" data-action-review
                                     class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
                                     <i class="ph-bold ph-star text-sm" aria-hidden="true"></i>
-                                    <span>Beri Ulasan</span>
+                                    <span><?= htmlspecialchars((string)$detailRevSummary['button_label'], ENT_QUOTES, 'UTF-8') ?></span>
                                 </button>
                             <?php endif; ?>
                             <form method="POST" action="detail_pesanan.php?id=<?= (int)$orderDetail['id'] ?>">
@@ -2764,17 +2768,46 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                         linkTrack.innerHTML = '<i class="ph-bold ph-truck text-sm" aria-hidden="true"></i><span>Lacak Pengiriman</span>';
                         el.statusActions.appendChild(linkTrack);
                     } else if (detail.status_key === 'selesai') {
-                        if (detail.review && detail.review.rating) {
+                        const reviewsMap = (detail.reviews && !Array.isArray(detail.reviews)) ? detail.reviews : {};
+                        const uniqueIds = [];
+                        (detail.items || []).forEach(function(it) {
+                            const id = Number(it && it.id_produk ? it.id_produk : 0);
+                            if (id > 0 && uniqueIds.indexOf(id) === -1) uniqueIds.push(id);
+                        });
+                        const totalItems = uniqueIds.length;
+                        let reviewedCount = 0;
+                        let ratingSum = 0;
+                        let firstRating = 0;
+                        uniqueIds.forEach(function(id) {
+                            const entry = reviewsMap[String(id)];
+                            if (entry) {
+                                const r = Number(entry.rating) || 0;
+                                reviewedCount++;
+                                ratingSum += r;
+                                if (firstRating === 0) firstRating = r;
+                            }
+                        });
+                        const allReviewed = totalItems > 0 && reviewedCount >= totalItems;
+
+                        if (allReviewed) {
+                            const avg = reviewedCount > 0 ? Math.round((ratingSum / reviewedCount) * 10) / 10 : 0;
+                            const avgText = Number.isInteger(avg) ? String(avg) : avg.toFixed(1);
+                            const badgeText = totalItems > 1
+                                ? ('Sudah Diulas (' + reviewedCount + '/' + totalItems + ' · ' + avgText + '/5)')
+                                : ('Sudah Diulas (' + firstRating + '/5)');
                             const reviewDone = document.createElement('div');
                             reviewDone.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-4 py-2.5 rounded-[2px]';
-                            reviewDone.innerHTML = '<i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i><span>Sudah Diulas (' + Number(detail.review.rating) + '/5)</span>';
+                            reviewDone.innerHTML = '<i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i><span>' + badgeText + '</span>';
                             el.statusActions.appendChild(reviewDone);
                         } else {
+                            const btnText = totalItems > 1
+                                ? ('Beri Ulasan (' + reviewedCount + '/' + totalItems + ')')
+                                : 'Beri Ulasan';
                             const btnReview = document.createElement('button');
                             btnReview.type = 'button';
                             btnReview.setAttribute('data-action-review', '');
                             btnReview.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
-                            btnReview.innerHTML = '<i class="ph-bold ph-star text-sm" aria-hidden="true"></i><span>Beri Ulasan</span>';
+                            btnReview.innerHTML = '<i class="ph-bold ph-star text-sm" aria-hidden="true"></i><span>' + btnText + '</span>';
                             el.statusActions.appendChild(btnReview);
                         }
                     } else if (detail.status_key !== 'dibatalkan') {
@@ -2860,20 +2893,47 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                 }
                 if (e.target.closest('[data-action-review]')) {
                     if (currentDetail && Array.isArray(currentDetail.items) && currentDetail.items.length && typeof window.openReviewModal === 'function') {
+                        if (!currentDetail.reviews || Array.isArray(currentDetail.reviews)) {
+                            currentDetail.reviews = {};
+                        }
+                        const reviewedProductIds = Object.keys(currentDetail.reviews).map(function(k) {
+                            return Number(k);
+                        }).filter(function(id) {
+                            return id > 0;
+                        });
                         window.openReviewModal({
                             orderId: currentDetail.id,
                             orderCode: currentDetail.order_code || '',
                             toko: currentDetail.seller_primary || 'Penjual Loot-E',
                             items: currentDetail.items,
+                            reviewedProductIds: reviewedProductIds,
                             submitUrl: 'detail_pesanan.php?id=' + encodeURIComponent(String(currentDetail.id)),
                             csrfToken: csrfToken,
                             onSuccess: function(res) {
-                                currentDetail.review = {
-                                    id_produk: Number(res.productId) || 0,
-                                    rating: Number(res.rating) || 0
-                                };
+                                const pid = Number(res.productId) || 0;
+                                const ratingVal = Number(res.rating) || 0;
+                                if (pid > 0) {
+                                    currentDetail.reviews[String(pid)] = {
+                                        id_produk: pid,
+                                        rating: ratingVal
+                                    };
+                                }
                                 renderDetailState(currentDetail);
-                                showToast(res.serverMessage || 'Terima kasih! Penilaian Anda berhasil disimpan.', 'success');
+
+                                const uniqueIds = [];
+                                (currentDetail.items || []).forEach(function(it) {
+                                    const id = Number(it && it.id_produk ? it.id_produk : 0);
+                                    if (id > 0 && uniqueIds.indexOf(id) === -1) uniqueIds.push(id);
+                                });
+                                const reviewedCount = uniqueIds.filter(function(id) {
+                                    return Boolean(currentDetail.reviews[String(id)]);
+                                }).length;
+                                const remainingCount = Math.max(0, uniqueIds.length - reviewedCount);
+                                if (remainingCount > 0) {
+                                    showToast('Penilaian disimpan (' + reviewedCount + '/' + uniqueIds.length + '). Masih ada ' + remainingCount + ' produk lagi yang belum diulas.', 'success');
+                                } else {
+                                    showToast(res.serverMessage || 'Terima kasih! Penilaian Anda berhasil disimpan.', 'success');
+                                }
                             }
                         });
                     }

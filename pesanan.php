@@ -531,8 +531,10 @@ try {
             ");
             $stmtReviews->execute($orderIds);
             foreach ($stmtReviews->fetchAll() as $revRow) {
-                $reviewByOrder[(int)$revRow['id_pesanan']] = [
-                    'id_produk' => (int)$revRow['id_produk'],
+                $revOid = (int)$revRow['id_pesanan'];
+                $revPid = (int)$revRow['id_produk'];
+                $reviewByOrder[$revOid][$revPid] = [
+                    'id_produk' => $revPid,
                     'rating'    => (int)$revRow['rating'],
                 ];
             }
@@ -624,7 +626,7 @@ try {
                 'is_arrived'    => $isArrived,
                 'has_return'    => $returnData !== null,
                 'return_data'   => $returnData,
-                'review'        => $reviewByOrder[$oid] ?? null,
+                'review_summary' => summarizeOrderReviews($formattedItems, $reviewByOrder[$oid] ?? []),
                 'status_key'    => $statusTabKey,
                 'status_label'  => $statusLabelDisplay,
                 'status_icon'   => $statusIconDisplay,
@@ -1129,11 +1131,12 @@ $hasAnyOrders = !empty($orders);
                                                 <span>Lacak Pengiriman</span>
                                             </a>
                                         <?php elseif ($order['db_status'] === 'selesai'): ?>
-                                            <?php if (!empty($order['review'])): ?>
+                                            <?php $revSummary = $order['review_summary']; ?>
+                                            <?php if (!empty($revSummary['all_reviewed'])): ?>
                                                 <span data-review-badge
                                                     class="inline-flex items-center justify-center gap-1.5 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-3.5 py-2 rounded-[2px]">
                                                     <i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i>
-                                                    <span>Sudah Diulas (<?= (int)$order['review']['rating'] ?>/5)</span>
+                                                    <span><?= htmlspecialchars((string)$revSummary['badge_label'], ENT_QUOTES, 'UTF-8') ?></span>
                                                 </span>
                                             <?php else: ?>
                                                 <button type="button"
@@ -1141,7 +1144,7 @@ $hasAnyOrders = !empty($orders);
                                                     data-order-id="<?= (int)$order['id'] ?>"
                                                     class="inline-flex items-center justify-center gap-1.5 bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
                                                     <i class="ph-bold ph-star text-sm" aria-hidden="true"></i>
-                                                    <span>Beri Ulasan</span>
+                                                    <span data-review-btn-label><?= htmlspecialchars((string)$revSummary['button_label'], ENT_QUOTES, 'UTF-8') ?></span>
                                                 </button>
                                             <?php endif; ?>
                                             <form method="POST" action="pesanan.php" class="inline-block">
@@ -1527,6 +1530,7 @@ $hasAnyOrders = !empty($orders);
                                                         'harga' => (int)$it['harga'],
                                                     ];
                                                 }, $o['items']),
+                                                'reviews' => (object)($o['review_summary']['reviews'] ?? []),
                                             ];
                                             return $acc;
                                         }, []),
@@ -1597,22 +1601,73 @@ $hasAnyOrders = !empty($orders);
                     const orderId = String(reviewTrigger.getAttribute('data-order-id') || '');
                     const payload = orderReviewMap[orderId];
                     if (payload && typeof window.openReviewModal === 'function') {
+                        if (!payload.reviews || Array.isArray(payload.reviews)) {
+                            payload.reviews = {};
+                        }
+                        const reviewedProductIds = Object.keys(payload.reviews).map(function(k) {
+                            return Number(k);
+                        }).filter(function(id) {
+                            return id > 0;
+                        });
                         window.openReviewModal({
                             orderId: payload.orderId,
                             orderCode: payload.orderCode,
                             toko: payload.toko,
                             items: payload.items,
+                            reviewedProductIds: reviewedProductIds,
                             submitUrl: 'pesanan.php',
                             csrfToken: csrfToken,
                             onSuccess: function(res) {
-                                const badge = document.createElement('span');
-                                badge.setAttribute('data-review-badge', '');
-                                badge.className = 'inline-flex items-center justify-center gap-1.5 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-3.5 py-2 rounded-[2px]';
-                                badge.innerHTML = '<i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i><span>Sudah Diulas (' + Number(res.rating) + '/5)</span>';
-                                if (reviewTrigger.parentNode) {
-                                    reviewTrigger.parentNode.replaceChild(badge, reviewTrigger);
+                                const pid = Number(res.productId) || 0;
+                                const ratingVal = Number(res.rating) || 0;
+                                if (pid > 0) {
+                                    payload.reviews[String(pid)] = {
+                                        id_produk: pid,
+                                        rating: ratingVal
+                                    };
                                 }
-                                showToast(res.serverMessage || 'Terima kasih! Penilaian Anda berhasil disimpan.', 'success');
+
+                                const uniqueIds = [];
+                                (payload.items || []).forEach(function(it) {
+                                    const id = Number(it && it.id_produk ? it.id_produk : 0);
+                                    if (id > 0 && uniqueIds.indexOf(id) === -1) uniqueIds.push(id);
+                                });
+                                const totalItems = uniqueIds.length;
+                                let reviewedCount = 0;
+                                let ratingSum = 0;
+                                let firstRating = 0;
+                                uniqueIds.forEach(function(id) {
+                                    const entry = payload.reviews[String(id)];
+                                    if (entry) {
+                                        const r = Number(entry.rating) || 0;
+                                        reviewedCount++;
+                                        ratingSum += r;
+                                        if (firstRating === 0) firstRating = r;
+                                    }
+                                });
+
+                                const remainingCount = Math.max(0, totalItems - reviewedCount);
+                                if (totalItems > 0 && remainingCount === 0) {
+                                    const avg = reviewedCount > 0 ? Math.round((ratingSum / reviewedCount) * 10) / 10 : 0;
+                                    const avgText = Number.isInteger(avg) ? String(avg) : avg.toFixed(1);
+                                    const badgeText = totalItems > 1
+                                        ? ('Sudah Diulas (' + reviewedCount + '/' + totalItems + ' · ' + avgText + '/5)')
+                                        : ('Sudah Diulas (' + firstRating + '/5)');
+                                    const badge = document.createElement('span');
+                                    badge.setAttribute('data-review-badge', '');
+                                    badge.className = 'inline-flex items-center justify-center gap-1.5 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-3.5 py-2 rounded-[2px]';
+                                    badge.innerHTML = '<i class="ph-fill ph-star text-[#FFC914] text-sm" aria-hidden="true"></i><span>' + badgeText + '</span>';
+                                    if (reviewTrigger.parentNode) {
+                                        reviewTrigger.parentNode.replaceChild(badge, reviewTrigger);
+                                    }
+                                    showToast(res.serverMessage || 'Terima kasih! Penilaian Anda berhasil disimpan.', 'success');
+                                } else {
+                                    const labelEl = reviewTrigger.querySelector('[data-review-btn-label]') || reviewTrigger.querySelector('span');
+                                    if (labelEl && totalItems > 1) {
+                                        labelEl.textContent = 'Beri Ulasan (' + reviewedCount + '/' + totalItems + ')';
+                                    }
+                                    showToast('Penilaian disimpan (' + reviewedCount + '/' + totalItems + '). Masih ada ' + remainingCount + ' produk lagi yang belum diulas.', 'success');
+                                }
                             }
                         });
                     }

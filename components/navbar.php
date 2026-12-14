@@ -7,6 +7,9 @@ $_navUser        = $currentUser ?? null;
 $_navSearchValue = htmlspecialchars($navSearchQuery ?? '', ENT_QUOTES, 'UTF-8');
 $_navInitials    = $_navUser ? htmlspecialchars(strtoupper(substr($_navUser['nama'], 0, 2)), ENT_QUOTES, 'UTF-8') : '';
 $_navName        = $_navUser ? htmlspecialchars($_navUser['nama'], ENT_QUOTES, 'UTF-8') : '';
+$_navFotoProfil  = ($_navUser && function_exists('resolveFotoProfil'))
+    ? resolveFotoProfil($_navUser['foto_profil'] ?? ($_SESSION['foto_profil'] ?? null))
+    : null;
 $_navOverlayHero = !empty($navOverlayHero);
 
 // Data Pop-up Notifikasi (PDO dengan fallback mockup jika data kosong)
@@ -196,19 +199,74 @@ if ($_navUser && empty($_navNotifUpdates)) {
     }
 
     @media (prefers-reduced-motion: reduce) {
+
         .loote-floating-pill,
         .loote-nav-collapsible,
         .loote-scroll-progress {
             transition-duration: 0.01ms !important;
         }
     }
-#loote-floating-nav [data-nav-tip]:focus-visible{outline:2px solid #facc15;outline-offset:-2px}
-    #loote-floating-nav [data-nav-tip]:is(:hover,[aria-current="page"]){color:#facc15}
-    #loote-nav-tip{position:fixed;z-index:65;top:0;left:0;padding:5px 9px;border-radius:4px;background:#373737;color:#fffdfb;font:600 12px/1.4 "Plus Jakarta Sans",sans-serif;white-space:nowrap;opacity:0;visibility:hidden;pointer-events:none;transform:translate(-50%,-3px);transition:opacity .16s ease,transform .16s ease,visibility 0s .16s}
-    #loote-nav-tip[aria-hidden=false]{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto;transition-delay:0s}
-    #loote-nav-tip::before{content:"";position:absolute;bottom:100%;left:0;right:0;height:8px}
-    #loote-nav-tip::after{content:"";position:absolute;bottom:100%;left:50%;border:4px solid transparent;border-bottom-color:#373737;margin-left:-4px}
-    @media(prefers-reduced-motion:reduce){#loote-nav-tip{transition:none;transform:translateX(-50%)}}
+
+    #loote-floating-nav [data-nav-tip]:focus-visible {
+        outline: 2px solid #facc15;
+        outline-offset: -2px
+    }
+
+    #loote-floating-nav [data-nav-tip]:is(:hover, [aria-current="page"]) {
+        color: #facc15
+    }
+
+    #loote-nav-tip {
+        position: fixed;
+        z-index: 65;
+        top: 0;
+        left: 0;
+        padding: 5px 9px;
+        border-radius: 4px;
+        background: #373737;
+        color: #fffdfb;
+        font: 600 12px/1.4 "Plus Jakarta Sans", sans-serif;
+        white-space: nowrap;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translate(-50%, -3px);
+        transition: opacity .16s ease, transform .16s ease, visibility 0s .16s
+    }
+
+    #loote-nav-tip[aria-hidden=false] {
+        opacity: 1;
+        visibility: visible;
+        transform: translate(-50%, 0);
+        pointer-events: auto;
+        transition-delay: 0s
+    }
+
+    #loote-nav-tip::before {
+        content: "";
+        position: absolute;
+        bottom: 100%;
+        left: 0;
+        right: 0;
+        height: 8px
+    }
+
+    #loote-nav-tip::after {
+        content: "";
+        position: absolute;
+        bottom: 100%;
+        left: 50%;
+        border: 4px solid transparent;
+        border-bottom-color: #373737;
+        margin-left: -4px
+    }
+
+    @media(prefers-reduced-motion:reduce) {
+        #loote-nav-tip {
+            transition: none;
+            transform: translateX(-50%)
+        }
+    }
 </style>
 
 <header class="sticky top-0 z-50 md:fixed md:top-3.5 md:left-0 md:right-0 md:flex md:justify-center md:px-4 md:pointer-events-none">
@@ -264,8 +322,14 @@ if ($_navUser && empty($_navNotifUpdates)) {
                             <button type="button" id="navbar-profile-toggle" data-nav-tip="Profil Saya" aria-label="Profil Saya"
                                 class="flex items-center gap-1 text-gray-300 rounded-full p-0.5 md:px-1.5 md:py-1 hover:bg-white/10 transition focus:outline-none cursor-pointer"
                                 aria-expanded="false" aria-haspopup="true" aria-controls="navbar-profile-menu">
-                                <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shadow-sm shrink-0">
-                                    <?= $_navInitials ?>
+                                <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shadow-sm shrink-0 overflow-hidden">
+                                    <?php if ($_navFotoProfil !== null): ?>
+                                        <img src="<?= htmlspecialchars($_navFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
+                                            alt="Foto profil <?= $_navName ?>"
+                                            class="w-full h-full object-cover" />
+                                    <?php else: ?>
+                                        <?= $_navInitials ?>
+                                    <?php endif; ?>
                                 </div>
                                 <i id="navbar-profile-caret" class="ph ph-caret-down text-xs text-current transition-transform duration-150" aria-hidden="true"></i>
                             </button>
@@ -414,10 +478,16 @@ if ($_navUser && empty($_navNotifUpdates)) {
             <div id="navbar-profile-menu"
                 class="hidden absolute right-4 md:right-3 top-full mt-2 w-56 bg-white text-gray-800 rounded-xl shadow-xl border border-gray-100 p-1.5 z-50"
                 role="menu" aria-labelledby="navbar-profile-toggle">
-                <a href="edit_profile.php" role="menuitem"
+                <a href="profile.php" role="menuitem"
                     class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition text-left group">
-                    <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0">
-                        <?= $_navInitials ?>
+                    <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0 overflow-hidden">
+                        <?php if ($_navFotoProfil !== null): ?>
+                            <img src="<?= htmlspecialchars($_navFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
+                                alt="Foto profil <?= $_navName ?>"
+                                class="w-full h-full object-cover" />
+                        <?php else: ?>
+                            <?= $_navInitials ?>
+                        <?php endif; ?>
                     </div>
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-semibold text-gray-900 truncate"><?= $_navName ?></p>
@@ -463,26 +533,26 @@ if ($_navUser && empty($_navNotifUpdates)) {
 
 <script>
     (function() {
-        const nav            = document.getElementById('loote-floating-nav');
-        const progressBar    = document.getElementById('loote-scroll-progress-bar');
-        const reducedMotion  = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const nav = document.getElementById('loote-floating-nav');
+        const progressBar = document.getElementById('loote-scroll-progress-bar');
+        const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        const profileToggle  = document.getElementById('navbar-profile-toggle');
-        const profileMenu    = document.getElementById('navbar-profile-menu');
-        const profileCaret   = document.getElementById('navbar-profile-caret');
+        const profileToggle = document.getElementById('navbar-profile-toggle');
+        const profileMenu = document.getElementById('navbar-profile-menu');
+        const profileCaret = document.getElementById('navbar-profile-caret');
 
-        const notifToggle    = document.getElementById('navbar-notif-toggle');
-        const notifMenu      = document.getElementById('navbar-notif-menu');
-        const tabStatusBtn   = document.getElementById('notif-popup-tab-status');
-        const tabUpdateBtn   = document.getElementById('notif-popup-tab-update');
-        const updateBadge    = document.getElementById('notif-popup-update-badge');
-        const panelStatus    = document.getElementById('notif-popup-panel-status');
-        const panelUpdate    = document.getElementById('notif-popup-panel-update');
+        const notifToggle = document.getElementById('navbar-notif-toggle');
+        const notifMenu = document.getElementById('navbar-notif-menu');
+        const tabStatusBtn = document.getElementById('notif-popup-tab-status');
+        const tabUpdateBtn = document.getElementById('notif-popup-tab-update');
+        const updateBadge = document.getElementById('notif-popup-update-badge');
+        const panelStatus = document.getElementById('notif-popup-panel-status');
+        const panelUpdate = document.getElementById('notif-popup-panel-update');
 
         function syncMenuOpenState() {
             if (!nav) return;
             const profileOpen = Boolean(profileMenu && !profileMenu.classList.contains('hidden'));
-            const notifOpen   = Boolean(notifMenu && !notifMenu.classList.contains('hidden'));
+            const notifOpen = Boolean(notifMenu && !notifMenu.classList.contains('hidden'));
             nav.classList.toggle('is-menu-open', profileOpen || notifOpen);
         }
 
@@ -596,6 +666,7 @@ if ($_navUser && empty($_navNotifUpdates)) {
 
         // State compact floating pill (desktop) + scroll progress hairline
         let scrollTicking = false;
+
         function syncNavOnScroll() {
             scrollTicking = false;
             const y = window.scrollY || window.pageYOffset || 0;
@@ -616,8 +687,12 @@ if ($_navUser && empty($_navNotifUpdates)) {
             }
         }
 
-        window.addEventListener('scroll', requestNavSync, { passive: true });
-        window.addEventListener('resize', requestNavSync, { passive: true });
+        window.addEventListener('scroll', requestNavSync, {
+            passive: true
+        });
+        window.addEventListener('resize', requestNavSync, {
+            passive: true
+        });
         syncNavOnScroll();
     })();
 </script>
