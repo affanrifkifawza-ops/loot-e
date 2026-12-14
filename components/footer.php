@@ -8,7 +8,8 @@ $_footerUserId  = is_array($_footerUser) ? (int)($_footerUser['id'] ?? 0) : (int
 $_footerIsAdmin = (is_array($_footerUser) && (($_footerUser['peran'] ?? 'user') === 'admin'))
     || (($_SESSION['peran'] ?? 'user') === 'admin');
 $_fActive       = $navActivePage ?? '';
-$_fOnLand       = $_fActive === 'landing';
+$_fScriptName   = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+$_fOnLand       = ($_fActive === 'landing') || ($_fScriptName === 'landingpage.php');
 $_fHome         = $_footerUser ? ($_fActive === 'home' ? '#' : 'index.php') : ($_fOnLand ? '#' : 'landingpage.php');
 $_fProd         = $_fOnLand ? '#products' : 'landingpage.php#products';
 $_fAbout        = $_fOnLand ? '#why-loote' : 'landingpage.php#why-loote';
@@ -74,7 +75,7 @@ if ($_footerUserId > 0 && !$_footerIsAdmin && $_fActive !== 'chat' && function_e
 
 <!-- Floating Action Buttons (FAB): Chat & Pusat Bantuan -->
 <aside aria-label="Aksi Cepat" class="fixed bottom-6 right-6 z-50 flex flex-col items-center gap-3">
-    <?php if (!$_footerIsAdmin && $_fActive !== 'chat'): ?>
+    <?php if ($_footerUserId > 0 && !$_footerIsAdmin && !$_fOnLand && $_fActive !== 'chat'): ?>
         <a href="chat.php"
             id="loote-chat-fab"
             class="relative flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#272727] text-brand-yellow shadow-xl hover:shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
