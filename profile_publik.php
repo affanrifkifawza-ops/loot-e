@@ -356,22 +356,6 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
     <!-- Navbar Utama -->
     <?php require_once 'components/navbar.php'; ?>
 
-    <!-- Toast Notifikasi Demo (Chat Seller) -->
-    <div id="demo-toast" role="status" aria-live="polite"
-        class="fixed bottom-5 right-5 z-50 hidden max-w-sm bg-[#272727] text-white px-4 py-3 rounded-lg shadow-lg border border-white/10 flex items-start gap-3 transition-all duration-200">
-        <div class="w-8 h-8 rounded-full bg-brand-yellow/15 text-brand-yellow flex items-center justify-center shrink-0 mt-0.5">
-            <i class="ph-fill ph-chat-circle-dots text-lg" aria-hidden="true"></i>
-        </div>
-        <div class="text-xs leading-relaxed flex-1">
-            <p class="font-bold text-white">Mode Demo Chat Seller</p>
-            <p class="text-gray-300 mt-0.5">Fitur obrolan langsung dengan penjual sedang dalam tahap pengembangan.</p>
-        </div>
-        <button type="button" id="demo-toast-close" aria-label="Tutup notifikasi"
-            class="text-gray-400 hover:text-white transition p-0.5 cursor-pointer">
-            <i class="ph ph-x text-sm" aria-hidden="true"></i>
-        </button>
-    </div>
-
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8">
         <?php if (hasRole('admin')): ?>
             <div class="mb-4 px-4 py-3 rounded-lg bg-[#272727] text-white flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -492,12 +476,12 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
                                 <i class="ph ph-sliders-horizontal text-base" aria-hidden="true"></i>
                                 Kelola Katalog
                             </a>
-                        <?php else: ?>
-                            <button type="button" id="btn-chat-seller"
+                        <?php elseif (!hasRole('admin')): ?>
+                            <a href="chat.php?seller_id=<?= (int)$seller['id'] ?>" id="btn-chat-seller"
                                 class="w-full md:w-auto inline-flex items-center justify-center gap-2 bg-[#272727] hover:bg-black active:scale-[0.99] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 transition cursor-pointer">
                                 <i class="ph ph-chat-circle-dots text-base" aria-hidden="true"></i>
                                 Chat Seller
-                            </button>
+                            </a>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -851,32 +835,7 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
 
     <script>
         (function() {
-            // 1. Toast Demo Chat Seller
-            const btnChat = document.getElementById('btn-chat-seller');
-            const demoToast = document.getElementById('demo-toast');
-            const demoToastClose = document.getElementById('demo-toast-close');
-            let toastTimer = null;
-
-            function showDemoToast() {
-                if (!demoToast) return;
-                demoToast.classList.remove('hidden');
-                if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(() => {
-                    demoToast.classList.add('hidden');
-                }, 4000);
-            }
-
-            if (btnChat) {
-                btnChat.addEventListener('click', showDemoToast);
-            }
-            if (demoToastClose && demoToast) {
-                demoToastClose.addEventListener('click', () => {
-                    demoToast.classList.add('hidden');
-                    if (toastTimer) clearTimeout(toastTimer);
-                });
-            }
-
-            // 2. Navigasi Tab (Produk / Ulasan)
+            // 1. Navigasi Tab (Produk / Ulasan)
             const tabButtons = document.querySelectorAll('.tab-trigger');
             const panelProduk = document.getElementById('panel-produk');
             const panelUlasan = document.getElementById('panel-ulasan');

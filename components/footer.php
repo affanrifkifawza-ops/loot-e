@@ -3,12 +3,36 @@
 /**
  * components/footer.php - Komponen Footer Loot-E
  */
-$_footerUser = $currentUser ?? (isset($_SESSION['user_id']) ? true : false);
-$_fActive   = $navActivePage ?? '';
-$_fOnLand   = $_fActive === 'landing';
-$_fHome     = $_footerUser ? ($_fActive === 'home' ? '#' : 'index.php') : ($_fOnLand ? '#' : 'landingpage.php');
-$_fProd     = $_fOnLand ? '#products' : 'landingpage.php#products';
-$_fAbout    = $_fOnLand ? '#why-loote' : 'landingpage.php#why-loote';
+$_footerUser    = $currentUser ?? (isset($_SESSION['user_id']) ? true : false);
+$_footerUserId  = is_array($_footerUser) ? (int)($_footerUser['id'] ?? 0) : (int)($_SESSION['user_id'] ?? 0);
+$_footerIsAdmin = (is_array($_footerUser) && (($_footerUser['peran'] ?? 'user') === 'admin'))
+    || (($_SESSION['peran'] ?? 'user') === 'admin');
+$_fActive       = $navActivePage ?? '';
+$_fOnLand       = $_fActive === 'landing';
+$_fHome         = $_footerUser ? ($_fActive === 'home' ? '#' : 'index.php') : ($_fOnLand ? '#' : 'landingpage.php');
+$_fProd         = $_fOnLand ? '#products' : 'landingpage.php#products';
+$_fAbout        = $_fOnLand ? '#why-loote' : 'landingpage.php#why-loote';
+
+$_chatUnreadCount = 0;
+if ($_footerUserId > 0 && !$_footerIsAdmin && $_fActive !== 'chat' && function_exists('getDbConnection')) {
+    try {
+        $_fabDb = getDbConnection();
+        if ($_fabDb instanceof PDO) {
+            $_stmtUnread = $_fabDb->prepare("
+                SELECT COUNT(*)
+                FROM pesan m
+                INNER JOIN percakapan c ON c.id = m.id_percakapan
+                WHERE (c.id_pembeli = ? OR c.id_penjual = ?)
+                  AND m.id_pengirim != ?
+                  AND m.dibaca_at IS NULL
+            ");
+            $_stmtUnread->execute([$_footerUserId, $_footerUserId, $_footerUserId]);
+            $_chatUnreadCount = (int)$_stmtUnread->fetchColumn();
+        }
+    } catch (Throwable $e) {
+        $_chatUnreadCount = 0;
+    }
+}
 ?>
 <footer class="bg-[#272727] text-gray-300 py-12 px-6 md:px-12">
     <div
@@ -48,11 +72,26 @@ $_fAbout    = $_fOnLand ? '#why-loote' : 'landingpage.php#why-loote';
     </div>
 </footer>
 
-<!-- Floating Action Button (FAB) Bantuan -->
-<aside aria-label="Bantuan Cepat">
+<!-- Floating Action Buttons (FAB): Chat & Pusat Bantuan -->
+<aside aria-label="Aksi Cepat" class="fixed bottom-6 right-6 z-50 flex flex-col items-center gap-3">
+    <?php if (!$_footerIsAdmin && $_fActive !== 'chat'): ?>
+        <a href="chat.php"
+            id="loote-chat-fab"
+            class="relative flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#272727] text-brand-yellow shadow-xl hover:shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
+            title="Pesan / Chat Penjual"
+            aria-label="Buka Halaman Chat<?= $_chatUnreadCount > 0 ? ' (' . $_chatUnreadCount . ' pesan belum dibaca)' : '' ?>">
+            <i class="ph-fill ph-chat-circle-dots text-2xl sm:text-[26px] pointer-events-none select-none transition-transform group-hover:-rotate-6" aria-hidden="true"></i>
+            <?php if ($_chatUnreadCount > 0): ?>
+                <span class="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-brand-yellow text-[#272727] border-2 border-[#272727] text-[10px] font-extrabold leading-none flex items-center justify-center pointer-events-none">
+                    <?= $_chatUnreadCount > 99 ? '99+' : $_chatUnreadCount ?>
+                </span>
+            <?php endif; ?>
+        </a>
+    <?php endif; ?>
+
     <a href="help.php"
         id="loote-help-fab"
-        class="fixed bottom-6 right-6 z-50 flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full drop-shadow-xl hover:drop-shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
+        class="flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full drop-shadow-xl hover:drop-shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
         title="Pusat Bantuan Loot-E"
         aria-label="Buka Pusat Bantuan">
         <img src="assets/help.png" alt="Help" class="w-full h-full object-contain pointer-events-none select-none transition-transform group-hover:rotate-6" width="56" height="56" />
