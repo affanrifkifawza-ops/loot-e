@@ -6,6 +6,7 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=pengajuan_nego.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
 $userId = (int)$_SESSION['user_id'];

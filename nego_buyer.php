@@ -6,6 +6,7 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=nego_buyer.php");
     exit;
 }
+blockAdminAccess();
 
 $currentUser = getCurrentUser();
 $userId = (int)($currentUser['id'] ?? 0);

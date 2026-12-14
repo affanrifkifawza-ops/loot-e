@@ -44,6 +44,10 @@ try {
 
     // POST Handler: Ajukan Penawaran Harga (Negosiasi)
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'ajukan_nego') {
+        if (hasRole('admin')) {
+            header("Location: admin/produk.php");
+            exit;
+        }
         $postedToken = (string)($_POST['csrf_token'] ?? '');
         $reqProdId   = isset($_POST['produk_id']) && is_numeric($_POST['produk_id']) ? (int)$_POST['produk_id'] : 0;
         $nominal     = isset($_POST['nominal']) && is_numeric($_POST['nominal']) ? (int)$_POST['nominal'] : 0;
@@ -932,8 +936,23 @@ $fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
                     <?php endif; ?>
                 </div>
 
-                <!-- Grid Tombol Aksi / Guard BR-01 -->
-                <?php if ($isOwnProduct): ?>
+                <!-- Grid Tombol Aksi / Guard BR-01 & Mode Inspeksi Admin -->
+                <?php if (($currentUser['peran'] ?? 'user') === 'admin'): ?>
+                    <div class="bg-[#272727] text-white rounded-lg p-4 text-xs leading-relaxed space-y-2.5">
+                        <p class="font-bold flex items-center gap-1.5 text-brand-yellow">
+                            <i class="ph-bold ph-shield-check text-sm" aria-hidden="true"></i>
+                            <span>Mode Inspeksi Admin (Read-Only)</span>
+                        </p>
+                        <p class="text-gray-300">
+                            Akun admin tidak dapat membeli, menawar, atau mengajukan barter. Gunakan Panel Admin untuk moderasi atau takedown produk ini.
+                        </p>
+                        <a href="admin/produk.php?q=<?= urlencode((string)$produk['nama_produk']) ?>"
+                            class="inline-flex items-center justify-center gap-1.5 w-full min-h-[40px] rounded-lg bg-brand-yellow text-[#272727] font-bold hover:brightness-95 transition">
+                            <i class="ph-bold ph-sliders-horizontal text-sm" aria-hidden="true"></i>
+                            <span>Kelola Produk di Panel Admin</span>
+                        </a>
+                    </div>
+                <?php elseif ($isOwnProduct): ?>
                     <div class="bg-amber-50 border border-amber-200 rounded-lg p-3.5 text-xs text-amber-900 leading-relaxed">
                         <p class="font-bold flex items-center gap-1.5 mb-1">
                             <i class="ph-fill ph-storefront text-amber-600 text-sm" aria-hidden="true"></i>

@@ -373,6 +373,18 @@ $pageTitle = $seller ? ($sellerNama . ' | Profil Toko Loot-E') : 'Toko Tidak Dit
     </div>
 
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8">
+        <?php if (hasRole('admin')): ?>
+            <div class="mb-4 px-4 py-3 rounded-lg bg-[#272727] text-white flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span class="font-semibold flex items-center gap-2">
+                    <i class="ph-bold ph-shield-check text-brand-yellow text-base" aria-hidden="true"></i>
+                    <span>Mode Inspeksi Admin: Anda sedang melihat profil publik pengguna.</span>
+                </span>
+                <a href="admin/pengguna.php<?= $seller ? '?q=' . urlencode((string)$seller['nama']) : '' ?>"
+                    class="px-3 py-1.5 rounded-md bg-brand-yellow text-[#272727] font-bold hover:brightness-95 transition">
+                    Kelola Pengguna di Panel Admin
+                </a>
+            </div>
+        <?php endif; ?>
 
         <!-- Navigasi Balik -->
         <div class="mb-4">

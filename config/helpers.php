@@ -1737,6 +1737,98 @@ function ensureUlasanMultiItemSchema(PDO $db): void
 }
 
 /**
+ * Migrasi idempoten kolom pendukung Admin Panel pada tabel `pengguna`, `produk`, dan `pesanan`
+ * agar database lokal tim tetap berjalan aman tanpa wajib re-import `db_loote.sql`.
+ */
+function ensureAdminSchemaColumns(PDO $db): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+
+    try {
+        $penggunaCols = array_flip($db->query("SHOW COLUMNS FROM pengguna")->fetchAll(PDO::FETCH_COLUMN));
+        $addedStatusVerif = false;
+        if (!isset($penggunaCols['status_verifikasi'])) {
+            $db->exec("ALTER TABLE pengguna ADD COLUMN status_verifikasi ENUM('belum', 'menunggu', 'disetujui', 'ditolak') NOT NULL DEFAULT 'belum' COMMENT 'Status alur approval verifikasi seller oleh admin' AFTER is_verified");
+            $addedStatusVerif = true;
+        }
+        if (!isset($penggunaCols['catatan_verifikasi'])) {
+            $db->exec("ALTER TABLE pengguna ADD COLUMN catatan_verifikasi VARCHAR(255) DEFAULT NULL COMMENT 'Catatan/alasan admin saat menolak atau mencabut verifikasi seller' AFTER status_verifikasi");
+        }
+        if (!isset($penggunaCols['verifikasi_diajukan_at'])) {
+            $db->exec("ALTER TABLE pengguna ADD COLUMN verifikasi_diajukan_at DATETIME DEFAULT NULL COMMENT 'Waktu pengajuan verifikasi seller terakhir' AFTER catatan_verifikasi");
+        }
+        if (!isset($penggunaCols['status_akun'])) {
+            $db->exec("ALTER TABLE pengguna ADD COLUMN status_akun ENUM('aktif', 'nonaktif') NOT NULL DEFAULT 'aktif' COMMENT 'Status keaktifan akun (nonaktif = disuspend admin)' AFTER verifikasi_diajukan_at");
+        }
+        if (!isset($penggunaCols['alasan_suspend'])) {
+            $db->exec("ALTER TABLE pengguna ADD COLUMN alasan_suspend VARCHAR(255) DEFAULT NULL COMMENT 'Alasan penonaktifan akun oleh admin' AFTER status_akun");
+        }
+        if ($addedStatusVerif) {
+            $db->exec("UPDATE pengguna SET status_verifikasi = 'disetujui' WHERE is_verified = 1 AND status_verifikasi = 'belum'");
+        }
+
+        $produkCols = array_flip($db->query("SHOW COLUMNS FROM produk")->fetchAll(PDO::FETCH_COLUMN));
+        if (!isset($produkCols['dinonaktifkan_admin'])) {
+            $db->exec("ALTER TABLE produk ADD COLUMN dinonaktifkan_admin TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = Produk di-takedown oleh admin dan terkunci dari re-aktivasi seller' AFTER status_produk");
+        }
+        if (!isset($produkCols['alasan_moderasi'])) {
+            $db->exec("ALTER TABLE produk ADD COLUMN alasan_moderasi VARCHAR(255) DEFAULT NULL COMMENT 'Alasan moderasi/takedown produk oleh admin' AFTER dinonaktifkan_admin");
+        }
+
+        $pesananCols = array_flip($db->query("SHOW COLUMNS FROM pesanan")->fetchAll(PDO::FETCH_COLUMN));
+        $addedEscrow = false;
+        if (!isset($pesananCols['status_escrow'])) {
+            $db->exec("ALTER TABLE pesanan ADD COLUMN status_escrow ENUM('ditahan', 'siap_dicairkan', 'dicairkan', 'dikembalikan') NOT NULL DEFAULT 'ditahan' COMMENT 'Status dana rekber/escrow yang dikelola admin' AFTER status_pesanan");
+            $addedEscrow = true;
+        }
+        if (!isset($pesananCols['escrow_dicairkan_at'])) {
+            $db->exec("ALTER TABLE pesanan ADD COLUMN escrow_dicairkan_at DATETIME DEFAULT NULL COMMENT 'Waktu konfirmasi pencairan escrow oleh admin' AFTER status_escrow");
+        }
+        if (!isset($pesananCols['escrow_dicairkan_oleh'])) {
+            $db->exec("ALTER TABLE pesanan ADD COLUMN escrow_dicairkan_oleh INT DEFAULT NULL COMMENT 'ID admin yang mengonfirmasi pencairan escrow' AFTER escrow_dicairkan_at");
+        }
+        if (!isset($pesananCols['escrow_catatan'])) {
+            $db->exec("ALTER TABLE pesanan ADD COLUMN escrow_catatan VARCHAR(255) DEFAULT NULL COMMENT 'Referensi transfer atau catatan pencairan escrow' AFTER escrow_dicairkan_oleh");
+        }
+        if ($addedEscrow) {
+            $db->exec("UPDATE pesanan SET status_escrow = 'siap_dicairkan' WHERE status_pesanan = 'selesai' AND status_escrow = 'ditahan'");
+            $db->exec("UPDATE pesanan SET status_escrow = 'dikembalikan' WHERE status_pesanan = 'dibatalkan' AND status_escrow = 'ditahan'");
+        }
+    } catch (PDOException $e) {
+        // Lewati bila user DB tidak memiliki izin DDL
+    }
+}
+
+/**
+ * BR-03: Menutup otomatis seluruh sesi negosiasi dan barter aktif ('pending' / 'counter_offer')
+ * pada sebuah produk saat produk dinonaktifkan (oleh seller maupun admin).
+ */
+function tutupPenawaranAktifProduk(PDO $db, int $produkId): int
+{
+    if ($produkId <= 0) {
+        return 0;
+    }
+
+    ensureBarterSchemaColumns($db);
+    sinkronkanKadaluarsaBarter($db);
+
+    $stmtFailNego = $db->prepare("
+        UPDATE negosiasi
+        SET status = 'gagal'
+        WHERE id_produk = ? AND status IN ('pending', 'counter_offer')
+    ");
+    $stmtFailNego->execute([$produkId]);
+    $closedNego = $stmtFailNego->rowCount();
+
+    $closedBarter = gugurkanPenawaranKenaStokBarter($db, $produkId, 0);
+    return $closedNego + $closedBarter;
+}
+
+/**
  * Memvalidasi dan mengembalikan path relatif foto profil yang valid di `uploads/profil/`,
  * atau null jika kosong / tidak ditemukan di disk.
  */
@@ -2255,17 +2347,74 @@ function ambilDaftarNotifikasiUser(PDO $db, array $user, int $limitPerType = 20,
         }
     }
 
-    // 4. Notifikasi Sistem (Verifikasi Akun)
-    if ($isVerified) {
-        if ($createdAt === '') {
-            $stmtCreated = $db->prepare("SELECT created_at FROM pengguna WHERE id = ? LIMIT 1");
-            $stmtCreated->execute([$userId]);
-            $createdAt = (string)($stmtCreated->fetchColumn() ?: '');
-        }
+    // 4. Notifikasi Sistem (Verifikasi Akun & Moderasi Admin)
+    ensureAdminSchemaColumns($db);
+    $stmtUserMeta = $db->prepare("
+        SELECT is_verified, status_verifikasi, catatan_verifikasi, verifikasi_diajukan_at, created_at
+        FROM pengguna
+        WHERE id = ?
+        LIMIT 1
+    ");
+    $stmtUserMeta->execute([$userId]);
+    $userMeta = $stmtUserMeta->fetch() ?: [];
+
+    $statusVerif = (string)($userMeta['status_verifikasi'] ?? ($isVerified ? 'disetujui' : 'belum'));
+    $catatanVerif = trim((string)($userMeta['catatan_verifikasi'] ?? ''));
+    $verifTime = (string)($userMeta['verifikasi_diajukan_at'] ?: $userMeta['created_at'] ?: $createdAt);
+
+    if ($statusVerif === 'menunggu') {
+        $notifications[] = [
+            'id'             => 'sys-verif-pending',
+            'target_id'      => 0,
+            'sort_ts'        => strtotime($verifTime) ?: time(),
+            'is_unread'      => false,
+            'badge_label'    => 'Sistem',
+            'badge_variant'  => 'amber',
+            'subtitle'       => 'Verifikasi Sedang Ditinjau',
+            'title'          => 'Pengajuan verifikasi penjual sedang diperiksa admin.',
+            'meta_icon'      => '',
+            'meta_prefix'    => '',
+            'meta_highlight' => '',
+            'desc'           => 'Data NIK dan rekening pencairan kamu sudah diterima. Fitur jual produk akan aktif setelah disetujui admin.',
+            'time'           => formatTanggalNotif($verifTime),
+            'kategori'       => '',
+            'foto'           => '',
+            'thumb_icon'     => 'ph-clock-countdown',
+            'detail_href'    => 'verifikasi_akun.php',
+            'actions'        => [
+                ['type' => 'link', 'href' => 'verifikasi_akun.php', 'label' => 'Cek Status', 'style' => 'outline', 'icon' => 'ph-eye'],
+            ],
+        ];
+    } elseif ($statusVerif === 'ditolak') {
+        $notifications[] = [
+            'id'             => 'sys-verif-rejected',
+            'target_id'      => 0,
+            'sort_ts'        => strtotime($verifTime) ?: time(),
+            'is_unread'      => true,
+            'badge_label'    => 'Sistem',
+            'badge_variant'  => 'amber',
+            'subtitle'       => 'Verifikasi Ditolak',
+            'title'          => 'Pengajuan verifikasi penjual perlu diperbaiki.',
+            'meta_icon'      => '',
+            'meta_prefix'    => '',
+            'meta_highlight' => '',
+            'desc'           => $catatanVerif !== ''
+                ? ('Alasan penolakan: ' . $catatanVerif . '. Silakan perbaiki data dan ajukan ulang.')
+                : 'Pengajuan verifikasi kamu belum dapat disetujui. Silakan periksa kembali NIK dan info rekening lalu ajukan ulang.',
+            'time'           => formatTanggalNotif($verifTime),
+            'kategori'       => '',
+            'foto'           => '',
+            'thumb_icon'     => 'ph-warning-circle',
+            'detail_href'    => 'verifikasi_akun.php?state=form',
+            'actions'        => [
+                ['type' => 'link', 'href' => 'verifikasi_akun.php?state=form', 'label' => 'Ajukan Ulang', 'style' => 'yellow', 'icon' => 'ph-pencil-simple'],
+            ],
+        ];
+    } elseif ($isVerified || $statusVerif === 'disetujui') {
         $notifications[] = [
             'id'             => 'sys-verified',
             'target_id'      => 0,
-            'sort_ts'        => strtotime($createdAt) ?: 0,
+            'sort_ts'        => strtotime($verifTime) ?: 0,
             'is_unread'      => false,
             'badge_label'    => 'Sistem',
             'badge_variant'  => 'neutral',
@@ -2274,14 +2423,54 @@ function ambilDaftarNotifikasiUser(PDO $db, array $user, int $limitPerType = 20,
             'meta_icon'      => '',
             'meta_prefix'    => '',
             'meta_highlight' => '',
-            'desc'           => 'Akun Loot-E kamu telah berhasil diverifikasi. Kini kamu dapat bertransaksi, bernegosiasi, dan menggunakan seluruh fitur Loot-E.',
-            'time'           => formatTanggalNotif($createdAt),
+            'desc'           => 'Akun Loot-E kamu telah diverifikasi admin. Kini kamu dapat berjualan, bernegosiasi, dan menerima pencairan dana Escrow.',
+            'time'           => formatTanggalNotif($verifTime),
             'kategori'       => '',
             'foto'           => '',
             'thumb_icon'     => 'ph-shield-check',
             'detail_href'    => 'verifikasi_akun.php',
             'actions'        => [
                 ['type' => 'link', 'href' => 'verifikasi_akun.php', 'label' => 'Lihat', 'style' => 'outline', 'icon' => 'ph-eye'],
+            ],
+        ];
+    }
+
+    // 5. Notifikasi Moderasi Produk oleh Admin (khusus seller)
+    $stmtModProd = $db->prepare("
+        SELECT pr.id, pr.nama_produk, pr.foto, pr.alasan_moderasi, pr.created_at, kt.nama_kategori
+        FROM produk pr
+        LEFT JOIN kategori kt ON kt.id = pr.id_kategori
+        WHERE pr.id_penjual = ? AND pr.dinonaktifkan_admin = 1
+        ORDER BY pr.id DESC
+        LIMIT 5
+    ");
+    $stmtModProd->execute([$userId]);
+    foreach ($stmtModProd->fetchAll() as $mp) {
+        $fotoMp = (string)($mp['foto'] ?? '');
+        $katMp = (string)($mp['nama_kategori'] ?? '');
+        $alasanMp = trim((string)($mp['alasan_moderasi'] ?? ''));
+        $notifications[] = [
+            'id'             => 'mod-prod-' . (int)$mp['id'],
+            'target_id'      => (int)$mp['id'],
+            'sort_ts'        => strtotime((string)$mp['created_at']) ?: 0,
+            'is_unread'      => true,
+            'badge_label'    => 'Moderasi',
+            'badge_variant'  => 'amber',
+            'subtitle'       => 'Produk Dinonaktifkan Admin',
+            'title'          => 'Produk ' . $mp['nama_produk'] . ' dinonaktifkan oleh admin.',
+            'meta_icon'      => '',
+            'meta_prefix'    => '',
+            'meta_highlight' => '',
+            'desc'           => $alasanMp !== ''
+                ? ('Alasan moderasi: ' . $alasanMp . '.')
+                : 'Produk ini disembunyikan dari etalase oleh admin Loot-E.',
+            'time'           => formatTanggalNotif((string)$mp['created_at']),
+            'kategori'       => $katMp,
+            'foto'           => ($fotoMp !== '' && file_exists(__DIR__ . '/../' . $fotoMp)) ? $fotoMp : '',
+            'thumb_icon'     => 'ph-shield-warning',
+            'detail_href'    => 'katalog.php?tab=nonaktif',
+            'actions'        => [
+                ['type' => 'link', 'href' => 'katalog.php?tab=nonaktif', 'label' => 'Lihat Katalog', 'style' => 'dark', 'icon' => 'ph-package'],
             ],
         ];
     }

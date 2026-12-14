@@ -53,22 +53,9 @@ function isVerifiedSeller() {
 }
 
 /**
- * Middleware sederhana untuk membatasi akses halaman
+ * Hapus sesi login saat ini secara bersih.
  */
-function requireAuth($allowed_roles = []) {
-    if (!isLoggedIn()) {
-        header("Location: login.php");
-        exit;
-    }
-
-    if (!empty($allowed_roles) && !hasRole($allowed_roles)) {
-        http_response_code(403);
-        die("Akses ditolak. Anda tidak memiliki izin untuk mengakses halaman ini.");
-    }
-}
-
-// Logout jika diakses dengan query ?action=logout
-if (isset($_GET['action']) && $_GET['action'] === 'logout') {
+function clearAuthSession(): void {
     $_SESSION = [];
     if (ini_get("session.use_cookies")) {
         $params = session_get_cookie_params();
@@ -83,6 +70,101 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
         );
     }
     session_destroy();
+}
+
+/**
+ * Hitung prefix path relatif menuju root project (misal '../' saat dipanggil dari /admin/).
+ */
+function getAppRootPrefix(): string {
+    $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    return preg_match('#/admin/[^/]+$#', $script) ? '../' : '';
+}
+
+/**
+ * Sinkronkan status sesi user dengan database sekali per request:
+ * - Menendang akun yang disuspend admin (status_akun = 'nonaktif') secara langsung.
+ * - Menyegarkan peran & is_verified agar perubahan dari admin langsung berlaku.
+ */
+function syncAuthSessionStatus(): void {
+    static $synced = false;
+    if ($synced || !isLoggedIn()) {
+        return;
+    }
+    $synced = true;
+
+    try {
+        $db = getDbConnection();
+        ensureAdminSchemaColumns($db);
+        $stmt = $db->prepare("SELECT nama, email, peran, is_verified, status_akun, alasan_suspend, foto_profil FROM pengguna WHERE id = ? LIMIT 1");
+        $stmt->execute([(int)$_SESSION['user_id']]);
+        $row = $stmt->fetch();
+
+        if (!$row) {
+            clearAuthSession();
+            header("Location: " . getAppRootPrefix() . "login.php");
+            exit;
+        }
+
+        if (($row['status_akun'] ?? 'aktif') === 'nonaktif') {
+            $reason = trim((string)($row['alasan_suspend'] ?? ''));
+            clearAuthSession();
+            $query = '?suspended=1' . ($reason !== '' ? '&reason=' . rawurlencode($reason) : '');
+            header("Location: " . getAppRootPrefix() . "login.php" . $query);
+            exit;
+        }
+
+        $_SESSION['nama']        = (string)$row['nama'];
+        $_SESSION['email']       = (string)$row['email'];
+        $_SESSION['peran']       = (string)$row['peran'];
+        $_SESSION['is_verified'] = (int)$row['is_verified'];
+        $_SESSION['foto_profil'] = $row['foto_profil'] ?? null;
+    } catch (Throwable $e) {
+        // Biarkan sesi berjalan bila koneksi gagal sementara
+    }
+}
+
+/**
+ * Middleware sederhana untuk membatasi akses halaman
+ */
+function requireAuth($allowed_roles = []) {
+    if (!isLoggedIn()) {
+        header("Location: " . getAppRootPrefix() . "login.php");
+        exit;
+    }
+
+    syncAuthSessionStatus();
+
+    if (!empty($allowed_roles) && !hasRole($allowed_roles)) {
+        if (hasRole('admin')) {
+            header("Location: " . getAppRootPrefix() . "admin/index.php");
+            exit;
+        }
+        http_response_code(403);
+        die("Akses ditolak. Anda tidak memiliki izin untuk mengakses halaman ini.");
+    }
+}
+
+/**
+ * Isolasi akun admin: arahkan admin ke Panel Admin bila membuka alur transaksi/akun user biasa.
+ */
+function blockAdminAccess(): void {
+    if (isLoggedIn()) {
+        syncAuthSessionStatus();
+        if (hasRole('admin')) {
+            header("Location: " . getAppRootPrefix() . "admin/index.php");
+            exit;
+        }
+    }
+}
+
+// Logout jika diakses dengan query ?action=logout
+if (isset($_GET['action']) && $_GET['action'] === 'logout') {
+    clearAuthSession();
     header("Location: landingpage.php");
     exit;
+}
+
+// Sinkronisasi otomatis sesi aktif setiap kali auth.php dimuat
+if (isLoggedIn()) {
+    syncAuthSessionStatus();
 }

@@ -11,14 +11,23 @@ if (!in_array($redirectBase, $allowedRedirects, true)) {
 
 // Jika sudah login, langsung arahkan ke tujuan
 if (isLoggedIn()) {
-  header("Location: " . $redirect);
+  if (hasRole('admin') && file_exists(__DIR__ . '/admin/index.php')) {
+    header("Location: admin/index.php");
+  } else {
+    header("Location: " . $redirect);
+  }
   exit;
 }
 
 $error = "";
 $info = "";
 $fieldErrors = [];
-if ($redirect !== "index.php" && $_SERVER["REQUEST_METHOD"] !== "POST") {
+if (isset($_GET['suspended']) && $_GET['suspended'] === '1') {
+  $reasonParam = trim((string)($_GET['reason'] ?? ''));
+  $error = $reasonParam !== ''
+    ? ("Akun Anda sedang dinonaktifkan oleh admin. Alasan: " . $reasonParam)
+    : "Akun Anda sedang dinonaktifkan oleh admin. Hubungi dukungan Loot-E untuk informasi lebih lanjut.";
+} elseif ($redirect !== "index.php" && $_SERVER["REQUEST_METHOD"] !== "POST") {
   $info = "Silakan login terlebih dahulu untuk melanjutkan.";
 }
 
@@ -42,13 +51,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
       $db   = getDbConnection();
       ensureProfileSchemaColumns($db);
-      $stmt = $db->prepare("SELECT id, nama, email, password, peran, is_verified, foto_profil FROM pengguna WHERE email = ?");
+      ensureAdminSchemaColumns($db);
+      $stmt = $db->prepare("SELECT id, nama, email, password, peran, is_verified, status_akun, alasan_suspend, foto_profil FROM pengguna WHERE email = ?");
       $stmt->execute([$email]);
       $user = $stmt->fetch();
 
       if (!$user || !password_verify($password, $user['password'])) {
         $error = "Email atau kata sandi salah. Silakan periksa kembali.";
         $fieldErrors['password'] = "Email atau kata sandi tidak cocok.";
+      } elseif (($user['status_akun'] ?? 'aktif') === 'nonaktif') {
+        $alasanSuspend = trim((string)($user['alasan_suspend'] ?? ''));
+        $error = $alasanSuspend !== ''
+          ? ("Akun ini dinonaktifkan oleh admin. Alasan: " . $alasanSuspend)
+          : "Akun ini sedang dinonaktifkan oleh admin. Hubungi dukungan Loot-E untuk bantuan.";
       } else {
         session_regenerate_id(true);
         $_SESSION['user_id']     = (int)$user['id'];

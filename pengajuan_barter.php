@@ -6,6 +6,7 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=pengajuan_barter.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
 ensureBarterSchemaColumns($db);

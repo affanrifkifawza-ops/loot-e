@@ -5,6 +5,7 @@ if (!isLoggedIn()) {
     header("Location: login.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
 ensureProfileSchemaColumns($db);

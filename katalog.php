@@ -6,8 +6,10 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=katalog.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
+ensureAdminSchemaColumns($db);
 $userId = (int)$_SESSION['user_id'];
 
 $stmtUser = $db->prepare("
@@ -102,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Kunci baris produk milik seller (ownership guard)
         $stmtProd = $db->prepare("
-            SELECT id, nama_produk, foto, stok, status_produk
+            SELECT id, nama_produk, foto, stok, status_produk, dinonaktifkan_admin, alasan_moderasi
             FROM produk
             WHERE id = ? AND id_penjual = ?
             FOR UPDATE
@@ -187,7 +189,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ];
             }
         } elseif ($action === 'aktifkan') {
-            if ($prod['status_produk'] !== 'nonaktif') {
+            if ((int)($prod['dinonaktifkan_admin'] ?? 0) === 1) {
+                $db->rollBack();
+                $alasanMod = trim((string)($prod['alasan_moderasi'] ?? ''));
+                $_SESSION['katalog_flash'] = [
+                    'type'    => 'error',
+                    'message' => "Produk \"{$namaProduk}\" dinonaktifkan oleh admin dan tidak dapat diaktifkan mandiri." . ($alasanMod !== '' ? " Alasan: {$alasanMod}" : ''),
+                ];
+            } elseif ($prod['status_produk'] !== 'nonaktif') {
                 $db->rollBack();
                 $_SESSION['katalog_flash'] = [
                     'type'    => 'error',
@@ -358,6 +367,8 @@ try {
             p.stok,
             p.kondisi,
             p.status_produk,
+            p.dinonaktifkan_admin,
+            p.alasan_moderasi,
             p.created_at,
             k.nama_kategori,
             (
@@ -638,26 +649,40 @@ $filterTabs = [
                                             </a>
 
                                         <?php elseif ($statusKey === 'nonaktif'): ?>
-                                            <div class="grid grid-cols-2 gap-2">
-                                                <a href="upload_produk.php?id=<?= $prodId ?>"
-                                                    class="block text-center w-full bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-semibold py-2 rounded-[2px] transition">
-                                                    Edit
+                                            <?php $isAdminTakedown = ((int)($item['dinonaktifkan_admin'] ?? 0) === 1); ?>
+                                            <?php if ($isAdminTakedown): ?>
+                                                <div class="mb-2 px-2.5 py-2 rounded-[2px] bg-red-50 border border-red-200 text-[11px] text-red-800 leading-snug">
+                                                    <span class="font-bold block">Dinonaktifkan Admin</span>
+                                                    <?php if (!empty($item['alasan_moderasi'])): ?>
+                                                        <span><?= htmlspecialchars((string)$item['alasan_moderasi'], ENT_QUOTES, 'UTF-8') ?></span>
+                                                    <?php endif; ?>
+                                                </div>
+                                                <a href="<?= htmlspecialchars($detailHref, ENT_QUOTES, 'UTF-8') ?>"
+                                                    class="block text-center w-full bg-[#272727] hover:bg-black text-white text-xs font-semibold py-2 rounded-[2px] transition">
+                                                    Lihat Produk
                                                 </a>
-                                                <form method="POST" action="katalog.php" class="katalog-action-form">
-                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
-                                                    <input type="hidden" name="action" value="aktifkan" />
-                                                    <input type="hidden" name="produk_id" value="<?= $prodId ?>" />
-                                                    <input type="hidden" name="return_tab" value="<?= htmlspecialchars($initialTab, ENT_QUOTES, 'UTF-8') ?>" class="katalog-return-tab" />
-                                                    <button type="submit"
-                                                        class="w-full bg-[#D1D5DB] hover:bg-[#C4C9D0] active:scale-[0.99] text-[#272727] text-xs font-semibold py-2 rounded-[2px] transition cursor-pointer">
-                                                        Aktifkan
-                                                    </button>
-                                                </form>
-                                            </div>
-                                            <a href="<?= htmlspecialchars($detailHref, ENT_QUOTES, 'UTF-8') ?>"
-                                                class="block text-center w-full bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold py-2 rounded-[2px] transition">
-                                                Lihat Produk
-                                            </a>
+                                            <?php else: ?>
+                                                <div class="grid grid-cols-2 gap-2">
+                                                    <a href="upload_produk.php?id=<?= $prodId ?>"
+                                                        class="block text-center w-full bg-[#272727] hover:bg-black active:scale-[0.99] text-white text-xs font-semibold py-2 rounded-[2px] transition">
+                                                        Edit
+                                                    </a>
+                                                    <form method="POST" action="katalog.php" class="katalog-action-form">
+                                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
+                                                        <input type="hidden" name="action" value="aktifkan" />
+                                                        <input type="hidden" name="produk_id" value="<?= $prodId ?>" />
+                                                        <input type="hidden" name="return_tab" value="<?= htmlspecialchars($initialTab, ENT_QUOTES, 'UTF-8') ?>" class="katalog-return-tab" />
+                                                        <button type="submit"
+                                                            class="w-full bg-[#D1D5DB] hover:bg-[#C4C9D0] active:scale-[0.99] text-[#272727] text-xs font-semibold py-2 rounded-[2px] transition cursor-pointer">
+                                                            Aktifkan
+                                                        </button>
+                                                    </form>
+                                                </div>
+                                                <a href="<?= htmlspecialchars($detailHref, ENT_QUOTES, 'UTF-8') ?>"
+                                                    class="block text-center w-full bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold py-2 rounded-[2px] transition">
+                                                    Lihat Produk
+                                                </a>
+                                            <?php endif; ?>
 
                                         <?php elseif ($statusKey === 'draft'): ?>
                                             <a href="upload_produk.php?id=<?= $prodId ?>"

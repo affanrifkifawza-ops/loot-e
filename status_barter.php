@@ -115,6 +115,10 @@ if (
     $_SERVER['REQUEST_METHOD'] === 'POST'
     && in_array($_POST['action'] ?? '', ['ajukan_barter_baru', 'terima_barter', 'batalkan_penawaran', 'tolak_penawaran'], true)
 ) {
+    if (hasRole('admin')) {
+        header("Location: admin/transaksi.php?tab=tawaran");
+        exit;
+    }
     $action       = (string)$_POST['action'];
     $postedToken  = (string)($_POST['csrf_token'] ?? '');
     $reqBarterId  = isset($_POST['barter_id']) && is_numeric($_POST['barter_id']) ? (int)$_POST['barter_id'] : 0;
@@ -1117,6 +1121,18 @@ $tahapan = [
     <?php require_once 'components/navbar.php'; ?>
 
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-10 space-y-5">
+        <?php if (hasRole('admin')): ?>
+            <div class="px-4 py-3 rounded-lg bg-[#272727] text-white flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span class="font-semibold flex items-center gap-2">
+                    <i class="ph-bold ph-shield-check text-brand-yellow text-base" aria-hidden="true"></i>
+                    <span>Mode Inspeksi Admin (Read-Only): Anda memantau sesi barter pengguna.</span>
+                </span>
+                <a href="admin/transaksi.php?tab=tawaran"
+                    class="px-3 py-1.5 rounded-md bg-brand-yellow text-[#272727] font-bold hover:brightness-95 transition">
+                    Kembali ke Panel Admin
+                </a>
+            </div>
+        <?php endif; ?>
 
         <!-- Header & Navigasi Balik -->
         <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1">

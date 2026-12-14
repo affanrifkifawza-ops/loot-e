@@ -1,6 +1,7 @@
 <?php
 // upload_produk.php - Create, Edit & Lanjutkan Draft Produk Seller (Terintegrasi MySQL PDO)
 require_once "auth.php";
+blockAdminAccess();
 
 if (!isLoggedIn()) {
     $redirectTarget = "upload_produk.php" . (!empty($_SERVER['QUERY_STRING']) ? '?' . $_SERVER['QUERY_STRING'] : '');

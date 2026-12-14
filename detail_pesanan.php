@@ -1,5 +1,6 @@
 <?php
 require_once "auth.php";
+blockAdminAccess();
 require_once __DIR__ . "/includes/review_handler.php";
 
 $requestedOrderId = isset($_GET['id']) ? (int)$_GET['id'] : 0;

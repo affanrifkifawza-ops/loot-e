@@ -6,8 +6,10 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=pesanan.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
+ensureAdminSchemaColumns($db);
 ensureBarterSchemaColumns($db);
 sinkronkanKadaluarsaBarter($db);
 $userId = (int)$_SESSION['user_id'];
@@ -223,7 +225,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $stmtDone = $db->prepare("
                         UPDATE pesanan
-                        SET status_pesanan = 'selesai'
+                        SET status_pesanan = 'selesai',
+                            status_escrow = 'siap_dicairkan'
                         WHERE id = ? AND id_pembeli = ? AND status_pesanan = 'dikirim'
                     ");
                     $stmtDone->execute([$orderId, $userId]);
@@ -277,7 +280,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $stmtCancel = $db->prepare("
                     UPDATE pesanan
-                    SET status_pesanan = 'dibatalkan'
+                    SET status_pesanan = 'dibatalkan',
+                        status_escrow = 'dikembalikan'
                     WHERE id = ? AND id_pembeli = ?
                 ");
                 $stmtCancel->execute([$orderId, $userId]);
