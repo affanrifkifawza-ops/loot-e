@@ -40,6 +40,7 @@ $negoCooldownMin       = 0;
 
 try {
     $db = getDbConnection();
+    ensureProfileSchemaColumns($db);
 
     // POST Handler: Ajukan Penawaran Harga (Negosiasi)
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'ajukan_nego') {
@@ -220,7 +221,7 @@ try {
     }
 
     $sqlBase = "
-        SELECT p.*, k.nama_kategori, u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.is_verified AS penjual_verified
+        SELECT p.*, k.nama_kategori, u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.foto_profil AS foto_penjual, u.is_verified AS penjual_verified
         FROM produk p
         JOIN kategori k ON p.id_kategori = k.id
         JOIN pengguna u ON p.id_penjual = u.id
@@ -261,7 +262,7 @@ try {
         $stmtRel = $db->prepare("
             SELECT p.id, p.nama_produk, p.foto, p.harga, p.kondisi, p.stok,
                    p.bisa_nego, p.bisa_barter, k.nama_kategori,
-                   u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.is_verified AS penjual_verified,
+                   u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.foto_profil AS foto_penjual, u.is_verified AS penjual_verified,
                    (SELECT AVG(rating) FROM ulasan WHERE id_produk = p.id) AS avg_rating,
                    (SELECT COUNT(*) FROM ulasan WHERE id_produk = p.id) AS total_reviews
             FROM produk p
@@ -275,7 +276,7 @@ try {
         $relatedProducts = $stmtRel->fetchAll();
 
         $stmtRev = $db->prepare("
-            SELECT ul.id, ul.rating, ul.komentar, ul.foto_ulasan, ul.created_at, pb.nama AS nama_pembeli
+            SELECT ul.id, ul.rating, ul.komentar, ul.foto_ulasan, ul.created_at, pb.nama AS nama_pembeli, pb.foto_profil AS foto_pembeli
             FROM ulasan ul
             JOIN pesanan ps ON ul.id_pesanan = ps.id
             JOIN pengguna pb ON ps.id_pembeli = pb.id
@@ -457,6 +458,7 @@ $detailTargetTab = !empty($parsedDeskripsi['riwayat'])
     : (!empty($parsedDeskripsi['spesifikasi']) ? 'panel-spesifikasi' : 'panel-deskripsi');
 
 $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenjual), 0, 2) ?: 'LE');
+$fotoPenjual    = resolveFotoProfil($produk['foto_penjual'] ?? null);
 ?>
 <!DOCTYPE html>
 <html lang="id" class="scroll-smooth">
@@ -1039,8 +1041,14 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                 </h2>
 
                 <a href="profile_publik.php?id=<?= (int)$produk['id_penjual'] ?>" class="flex items-center gap-3 group rounded-lg -m-1.5 p-1.5 hover:bg-gray-50 transition">
-                    <div class="w-12 h-12 rounded-full bg-brand-dark text-brand-yellow flex items-center justify-center font-bold text-base shadow-xs shrink-0">
-                        <?= htmlspecialchars($inisialPenjual) ?>
+                    <div class="w-12 h-12 rounded-full bg-brand-dark text-brand-yellow flex items-center justify-center font-bold text-base shadow-xs shrink-0 overflow-hidden">
+                        <?php if ($fotoPenjual !== null): ?>
+                            <img src="<?= htmlspecialchars($fotoPenjual, ENT_QUOTES, 'UTF-8') ?>"
+                                alt="Foto profil <?= htmlspecialchars($namaPenjual, ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full h-full object-cover" />
+                        <?php else: ?>
+                            <?= htmlspecialchars($inisialPenjual, ENT_QUOTES, 'UTF-8') ?>
+                        <?php endif; ?>
                     </div>
                     <div class="min-w-0">
                         <h3 class="font-bold text-sm text-gray-900 group-hover:text-black group-hover:underline leading-tight truncate"><?= htmlspecialchars($namaPenjual) ?></h3>
@@ -1253,13 +1261,20 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                                 <?php foreach ($reviews as $rev): ?>
                                     <?php
                                     $inisialPembeli = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $rev['nama_pembeli']), 0, 1) ?: 'P');
+                                    $fotoPembeli    = resolveFotoProfil($rev['foto_pembeli'] ?? null);
                                     $bintang = (int)$rev['rating'];
                                     ?>
                                     <article class="border-t border-gray-100 pt-3.5 space-y-1.5">
                                         <div class="flex items-center justify-between gap-2">
                                             <div class="flex items-center gap-2.5">
-                                                <div class="w-8 h-8 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center font-bold text-xs shrink-0">
-                                                    <?= htmlspecialchars($inisialPembeli) ?>
+                                                <div class="w-8 h-8 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                                                    <?php if ($fotoPembeli !== null): ?>
+                                                        <img src="<?= htmlspecialchars($fotoPembeli, ENT_QUOTES, 'UTF-8') ?>"
+                                                            alt="Foto profil <?= htmlspecialchars($rev['nama_pembeli'], ENT_QUOTES, 'UTF-8') ?>"
+                                                            class="w-full h-full object-cover" />
+                                                    <?php else: ?>
+                                                        <?= htmlspecialchars($inisialPembeli, ENT_QUOTES, 'UTF-8') ?>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <div>
                                                     <span class="font-bold text-xs text-gray-900 block leading-tight"><?= htmlspecialchars($rev['nama_pembeli']) ?></span>
@@ -1366,12 +1381,19 @@ $inisialPenjual = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenj
                         <?php foreach (array_slice($reviews, 0, 2) as $rev): ?>
                             <?php
                             $inisialPembeli = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $rev['nama_pembeli']), 0, 1) ?: 'P');
+                            $fotoPembeli    = resolveFotoProfil($rev['foto_pembeli'] ?? null);
                             $bintang = (int)$rev['rating'];
                             ?>
                             <article class="border-t border-gray-100 pt-3.5 space-y-2">
                                 <div class="flex items-center gap-2.5">
-                                    <div class="w-8 h-8 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center font-bold text-xs shrink-0">
-                                        <?= htmlspecialchars($inisialPembeli) ?>
+                                    <div class="w-8 h-8 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                                        <?php if ($fotoPembeli !== null): ?>
+                                            <img src="<?= htmlspecialchars($fotoPembeli, ENT_QUOTES, 'UTF-8') ?>"
+                                                alt="Foto profil <?= htmlspecialchars($rev['nama_pembeli'], ENT_QUOTES, 'UTF-8') ?>"
+                                                class="w-full h-full object-cover" />
+                                        <?php else: ?>
+                                            <?= htmlspecialchars($inisialPembeli, ENT_QUOTES, 'UTF-8') ?>
+                                        <?php endif; ?>
                                     </div>
                                     <div>
                                         <span class="font-bold text-xs text-gray-900 block leading-tight"><?= htmlspecialchars($rev['nama_pembeli']) ?></span>

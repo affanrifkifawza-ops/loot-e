@@ -30,6 +30,7 @@ $penjualVerified = !empty($item['penjual_verified']);
 $kotaPenjual     = formatAlamatRingkas($item['alamat_penjual'] ?? '', true);
 $lokasiLabel     = $kotaPenjual !== '' ? $kotaPenjual : 'Penjual Terdaftar';
 $inisialPenjual  = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPenjualCard), 0, 1) ?: 'S');
+$fotoPenjualCard = resolveFotoProfil($item['foto_penjual'] ?? null);
 ?>
 <article class="loote-card bg-white border border-gray-200/80 p-2.5 sm:p-4 shadow-2xs flex flex-col group <?= htmlspecialchars($extraClass, ENT_QUOTES, 'UTF-8') ?>"<?= $dataAttrs ?>>
     <!-- Baris Atas: Badge Kondisi Lengkap & Kategori -->
@@ -117,8 +118,15 @@ $inisialPenjual  = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPen
 
         <div class="flex items-center justify-between gap-1.5 sm:gap-2 pt-2 sm:pt-2.5 text-xs">
             <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                <div class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center font-semibold text-[9px] sm:text-[10px] shrink-0">
-                    <?= htmlspecialchars($inisialPenjual, ENT_QUOTES, 'UTF-8') ?>
+                <div class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center font-semibold text-[9px] sm:text-[10px] shrink-0 overflow-hidden">
+                    <?php if ($fotoPenjualCard !== null): ?>
+                        <img src="<?= htmlspecialchars($fotoPenjualCard, ENT_QUOTES, 'UTF-8') ?>"
+                            alt="Foto profil <?= htmlspecialchars($namaPenjualCard, ENT_QUOTES, 'UTF-8') ?>"
+                            width="24" height="24" loading="lazy"
+                            class="w-full h-full object-cover" />
+                    <?php else: ?>
+                        <?= htmlspecialchars($inisialPenjual, ENT_QUOTES, 'UTF-8') ?>
+                    <?php endif; ?>
                 </div>
                 <div class="min-w-0">
                     <p class="font-semibold text-gray-800 text-[11px] sm:text-xs leading-none truncate">

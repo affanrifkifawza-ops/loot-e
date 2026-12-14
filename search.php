@@ -31,6 +31,7 @@ $activeCategoryName = '';
 
 try {
     $db = getDbConnection();
+    ensureProfileSchemaColumns($db);
 
     // Daftar kategori beserta jumlah produk yang tersedia (menyesuaikan kata kunci pencarian jika ada)
     if ($searchQuery !== '') {
@@ -117,7 +118,7 @@ try {
     // $perPage dan $offset sudah berupa integer
     $stmt = $db->prepare("
         SELECT p.*, k.nama_kategori, u.nama AS nama_penjual,
-               u.alamat AS alamat_penjual, u.is_verified AS penjual_verified,
+               u.alamat AS alamat_penjual, u.foto_profil AS foto_penjual, u.is_verified AS penjual_verified,
                (SELECT AVG(rating) FROM ulasan WHERE id_produk = p.id) AS avg_rating,
                (SELECT COUNT(*) FROM ulasan WHERE id_produk = p.id) AS total_reviews
         FROM produk p

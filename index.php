@@ -18,7 +18,7 @@ function ambilProdukBeranda(PDO $db, string $where, string $order, int $limit): 
         SELECT p.id, p.nama_produk, p.foto, p.harga, p.stok, p.kondisi,
                p.bisa_nego, p.bisa_barter, p.id_kategori, p.created_at,
                k.nama_kategori,
-               u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.is_verified AS penjual_verified,
+               u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.foto_profil AS foto_penjual, u.is_verified AS penjual_verified,
                (SELECT AVG(rating) FROM ulasan WHERE id_produk = p.id) AS avg_rating,
                (SELECT COUNT(*) FROM ulasan WHERE id_produk = p.id) AS total_reviews
         FROM produk p
@@ -41,6 +41,7 @@ $allProducts         = [];
 
 try {
     $db = getDbConnection();
+    ensureProfileSchemaColumns($db);
 
     $allCategories = $db->query("
         SELECT k.id, k.nama_kategori, COUNT(p.id) AS total_produk

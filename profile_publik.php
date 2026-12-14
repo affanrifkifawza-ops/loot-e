@@ -110,6 +110,7 @@ if ($sellerId > 0) {
                 k.nama_kategori,
                 u.nama AS nama_penjual,
                 u.alamat AS alamat_penjual,
+                u.foto_profil AS foto_penjual,
                 u.is_verified AS penjual_verified,
                 COALESCE(rev.avg_rating, 0) AS avg_rating,
                 COALESCE(rev.total_reviews, 0) AS total_reviews,

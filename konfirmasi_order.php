@@ -7,6 +7,7 @@ if (!isLoggedIn()) {
 }
 
 $db = getDbConnection();
+ensureProfileSchemaColumns($db);
 $userId = (int)$_SESSION['user_id'];
 
 $stmtUser = $db->prepare("
@@ -146,7 +147,7 @@ try {
         SELECT p.id, p.nama_produk, p.foto, p.harga, p.kondisi, p.stok,
                p.bisa_nego, p.bisa_barter,
                k.nama_kategori,
-               u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.is_verified AS penjual_verified,
+               u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.foto_profil AS foto_penjual, u.is_verified AS penjual_verified,
                (SELECT AVG(rating) FROM ulasan WHERE id_produk = p.id) AS avg_rating,
                (SELECT COUNT(*) FROM ulasan WHERE id_produk = p.id) AS total_reviews
         FROM produk p
