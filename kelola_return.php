@@ -6,8 +6,10 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=kelola_return.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
+ensureAdminSchemaColumns($db);
 $userId = (int)$_SESSION['user_id'];
 
 $stmtUser = $db->prepare("
@@ -199,6 +201,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 WHERE id = ?
             ");
             $stmtApprove->execute([$returnId]);
+
+            $stmtEscrowRefund = $db->prepare("
+                UPDATE pesanan
+                SET status_escrow = 'dikembalikan'
+                WHERE id = ?
+            ");
+            $stmtEscrowRefund->execute([(int)$retRow['id_pesanan']]);
 
             $db->commit();
             $_SESSION['kelola_return_flash'] = [

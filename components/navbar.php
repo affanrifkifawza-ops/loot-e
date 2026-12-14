@@ -4,6 +4,7 @@
 // Mobile (< 768px): Sticky penuh agar nyaman tanpa hover.
 // Halaman dengan hero full-bleed (index.php, categories.php) dapat mengatur $navOverlayHero = true sebelum require_once.
 $_navUser        = $currentUser ?? null;
+$_navIsAdmin     = $_navUser && (($_navUser['peran'] ?? 'user') === 'admin');
 $_navSearchValue = htmlspecialchars($navSearchQuery ?? '', ENT_QUOTES, 'UTF-8');
 $_navInitials    = $_navUser ? htmlspecialchars(strtoupper(substr($_navUser['nama'], 0, 2)), ENT_QUOTES, 'UTF-8') : '';
 $_navName        = $_navUser ? htmlspecialchars($_navUser['nama'], ENT_QUOTES, 'UTF-8') : '';
@@ -17,7 +18,7 @@ $_navNotifItems       = [];
 $_navNotifUnreadCount = 0;
 $_navNotifTotal       = 0;
 
-if ($_navUser && function_exists('getDbConnection') && function_exists('ambilDaftarNotifikasiUser')) {
+if ($_navUser && !$_navIsAdmin && function_exists('getDbConnection') && function_exists('ambilDaftarNotifikasiUser')) {
     try {
         $_navNotifDb = getDbConnection();
         if ($_navNotifDb instanceof PDO) {
@@ -257,7 +258,24 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
 
                 <!-- Aksi Kanan: Ikon + Trigger Profil -->
                 <div class="flex items-center gap-1 sm:gap-1.5 md:gap-1 shrink-0">
-                    <?php if ($_navUser): ?>
+                    <?php if ($_navUser && $_navIsAdmin): ?>
+                        <a href="admin/index.php"
+                            class="inline-flex items-center gap-1.5 text-xs bg-brand-yellow text-[#272727] px-3.5 py-2 rounded-full font-bold hover:brightness-95 transition shadow-sm whitespace-nowrap">
+                            <i class="ph-bold ph-shield-check text-sm" aria-hidden="true"></i>
+                            <span>Panel Admin</span>
+                        </a>
+                        <!-- Trigger Dropdown Profil Admin -->
+                        <div class="md:border-l md:border-gray-600/80 md:pl-2 md:ml-1 shrink-0" id="navbar-profile-wrapper">
+                            <button type="button" id="navbar-profile-toggle" data-nav-tip="Akun Admin" aria-label="Akun Admin"
+                                class="flex items-center gap-1 text-gray-300 rounded-full p-0.5 md:px-1.5 md:py-1 hover:bg-white/10 transition focus:outline-none cursor-pointer"
+                                aria-expanded="false" aria-haspopup="true" aria-controls="navbar-profile-menu">
+                                <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shadow-sm shrink-0 overflow-hidden">
+                                    <?= $_navInitials ?>
+                                </div>
+                                <i id="navbar-profile-caret" class="ph ph-caret-down text-xs text-current transition-transform duration-150" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    <?php elseif ($_navUser): ?>
                         <!-- Trigger Pop-up Notifikasi -->
                         <div class="shrink-0" id="navbar-notif-wrapper">
                             <button type="button" id="navbar-notif-toggle"
@@ -484,6 +502,24 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
             <div id="navbar-profile-menu"
                 class="hidden absolute right-4 md:right-3 top-full mt-2 w-56 bg-white text-gray-800 rounded-xl shadow-xl border border-gray-100 p-1.5 z-50"
                 role="menu" aria-labelledby="navbar-profile-toggle">
+                <?php if ($_navIsAdmin): ?>
+                    <div class="px-2.5 py-2">
+                        <p class="text-xs font-bold text-gray-900 truncate"><?= $_navName ?></p>
+                        <p class="text-[11px] text-gray-500">Administrator Loot-E</p>
+                    </div>
+                    <div class="border-t border-gray-100 my-1.5"></div>
+                    <a href="admin/index.php" role="menuitem"
+                        class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-semibold text-gray-800 hover:bg-gray-50 flex items-center gap-2.5 transition">
+                        <i class="ph ph-squares-four text-base text-gray-600" aria-hidden="true"></i>
+                        Buka Panel Admin
+                    </a>
+                    <div class="border-t border-gray-100 my-1.5"></div>
+                    <a href="auth.php?action=logout" role="menuitem"
+                        class="w-full px-2.5 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition">
+                        <i class="ph ph-sign-out text-base" aria-hidden="true"></i>
+                        Keluar
+                    </a>
+                <?php else: ?>
                 <a href="profile.php" role="menuitem"
                     class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition text-left group">
                     <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0 overflow-hidden">
@@ -522,6 +558,7 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
                     <i class="ph ph-sign-out text-base" aria-hidden="true"></i>
                     Keluar
                 </a>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
 

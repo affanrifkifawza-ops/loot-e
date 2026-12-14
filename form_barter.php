@@ -1,6 +1,7 @@
 <?php
 // form_barter.php - Halaman Pengajuan Barter (Terintegrasi Database MySQL PDO)
 require_once "auth.php";
+blockAdminAccess();
 
 $requestedId = isset($_GET['id']) && is_numeric($_GET['id'])
     ? (int)$_GET['id']

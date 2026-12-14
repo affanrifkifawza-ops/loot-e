@@ -3,6 +3,17 @@ require_once "auth.php";
 
 $isJsonRequest = isset($_GET['format']) && $_GET['format'] === 'json';
 
+if (isLoggedIn() && hasRole('admin')) {
+    if ($isJsonRequest) {
+        header('Content-Type: application/json; charset=utf-8');
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => 'Halaman notifikasi ini khusus pengguna biasa.']);
+        exit;
+    }
+    header("Location: admin/index.php");
+    exit;
+}
+
 // Pastikan pengguna sudah login
 if (!isLoggedIn()) {
     if ($isJsonRequest) {

@@ -1,5 +1,6 @@
 <?php
 require_once "auth.php";
+blockAdminAccess();
 require_once "config/helpers.php";
 
 $requestedId = isset($_GET['id']) ? (int)$_GET['id'] : 0;

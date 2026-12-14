@@ -6,6 +6,7 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=cart.php");
     exit;
 }
+blockAdminAccess();
 
 $currentUser = getCurrentUser();
 

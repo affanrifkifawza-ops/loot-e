@@ -6,13 +6,15 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=verifikasi_akun.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
+ensureAdminSchemaColumns($db);
 $userId = (int)$_SESSION['user_id'];
 
 // Sinkronkan data terbaru pengguna dari database (BR-04)
 $stmtUser = $db->prepare("
-    SELECT id, nama, email, peran, nik, no_hp, alamat, info_rekening, is_verified
+    SELECT id, nama, email, peran, nik, no_hp, alamat, info_rekening, is_verified, status_verifikasi, catatan_verifikasi, verifikasi_diajukan_at
     FROM pengguna
     WHERE id = ?
     LIMIT 1
@@ -32,6 +34,10 @@ $_SESSION['is_verified'] = (int)$userRow['is_verified'];
 
 $currentUser = getCurrentUser();
 $isVerified  = (int)$userRow['is_verified'] === 1;
+$statusVerif = (string)($userRow['status_verifikasi'] ?? ($isVerified ? 'disetujui' : 'belum'));
+$catatanVerif = trim((string)($userRow['catatan_verifikasi'] ?? ''));
+$isPendingVerif  = (!$isVerified && $statusVerif === 'menunggu');
+$isRejectedVerif = (!$isVerified && $statusVerif === 'ditolak');
 
 $navActivePage = 'verifikasi';
 $accountActiveMenu = 'verifikasi';
@@ -83,7 +89,7 @@ $forcedState = null;
 
 // Proses submit verifikasi akun (POST)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($isVerified) {
+    if ($isVerified || $isPendingVerif) {
         header("Location: verifikasi_akun.php");
         exit;
     }
@@ -182,15 +188,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $stmtUpdate = $db->prepare("
                         UPDATE pengguna
-                        SET nik = ?, info_rekening = ?, is_verified = 1
+                        SET nik = ?,
+                            info_rekening = ?,
+                            is_verified = 0,
+                            status_verifikasi = 'menunggu',
+                            catatan_verifikasi = NULL,
+                            verifikasi_diajukan_at = NOW()
                         WHERE id = ?
                     ");
                     $stmtUpdate->execute([$formValues['nik'], $infoRekeningJson, $userId]);
 
-                    $_SESSION['is_verified'] = 1;
+                    $_SESSION['is_verified'] = 0;
                     $_SESSION['verifikasi_flash'] = [
                         'type'    => 'success',
-                        'message' => 'Verifikasi akun berhasil. Akses fitur penjual Loot-E kini sudah aktif.',
+                        'message' => 'Pengajuan verifikasi akun berhasil dikirim. Tim admin Loot-E akan meninjau data NIK dan rekening kamu sebelum mengaktifkan akses penjual.',
                     ];
 
                     header("Location: verifikasi_akun.php");
@@ -370,7 +381,61 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                     </div>
                 <?php endif; ?>
 
-                <?php if (!$isVerified): ?>
+                <?php if (!$isVerified && $isPendingVerif): ?>
+                    <!-- ============================================================== -->
+                    <!-- STATE A0: PENGAJUAN SEDANG DITINJAU ADMIN                      -->
+                    <!-- ============================================================== -->
+                    <div class="mt-5 bg-white border border-gray-200/80 p-8 sm:p-10 rounded-[2px] shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+                        <div class="max-w-xl mx-auto text-center">
+                            <div class="w-14 h-14 mx-auto rounded-full bg-[#FFF8E1] border border-amber-300 flex items-center justify-center text-[#9A6B00]">
+                                <i class="ph-bold ph-clock-countdown text-2xl" aria-hidden="true"></i>
+                            </div>
+                            <span class="inline-flex items-center gap-1.5 mt-4 bg-[#FFF8E1] border border-amber-300 text-[#854D0E] text-[11px] font-bold px-2.5 py-1 rounded-[2px]">
+                                Status: Menunggu Persetujuan Admin
+                            </span>
+                            <h2 class="text-base sm:text-lg font-bold text-[#272727] mt-3">
+                                Pengajuan Verifikasi Sedang Ditinjau
+                            </h2>
+                            <p class="text-xs sm:text-[13px] text-gray-600 mt-2 leading-relaxed">
+                                Data NIK dan rekening pencairan kamu sudah masuk ke antrean peninjauan admin Loot-E. Setelah disetujui, menu Toko Saya dan fitur unggah produk akan otomatis aktif.
+                            </p>
+
+                            <div class="mt-6 text-left bg-[#FAFAFA] border border-gray-200 rounded-[2px] p-4 space-y-2 text-xs">
+                                <div class="flex justify-between gap-3">
+                                    <span class="text-gray-600">NIK KTP</span>
+                                    <span class="font-bold text-[#272727] tabular-nums"><?= htmlspecialchars((string)($userRow['nik'] ?? '-'), ENT_QUOTES, 'UTF-8') ?></span>
+                                </div>
+                                <div class="flex justify-between gap-3">
+                                    <span class="text-gray-600">Rekening Escrow</span>
+                                    <span class="font-bold text-[#272727] text-right">
+                                        <?= $existingRekening !== null
+                                            ? htmlspecialchars(trim($existingRekening['nama_bank'] . ' - ' . $existingRekening['nomor_rekening'] . ($existingRekening['nama_pemilik'] !== '' ? ' (a.n. ' . $existingRekening['nama_pemilik'] . ')' : '')), ENT_QUOTES, 'UTF-8')
+                                            : '-' ?>
+                                    </span>
+                                </div>
+                                <?php if (!empty($userRow['verifikasi_diajukan_at'])): ?>
+                                    <div class="flex justify-between gap-3">
+                                        <span class="text-gray-600">Waktu Pengajuan</span>
+                                        <span class="font-semibold text-[#272727]"><?= htmlspecialchars(formatTanggalNotif((string)$userRow['verifikasi_diajukan_at']), ENT_QUOTES, 'UTF-8') ?></span>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+
+                <?php elseif (!$isVerified): ?>
+                    <?php if ($isRejectedVerif): ?>
+                        <div role="alert" class="mt-4 bg-red-50 border border-red-200 text-red-900 px-4 py-3.5 rounded-[2px] flex items-start gap-2.5 text-xs">
+                            <i class="ph-bold ph-warning-circle text-red-600 text-base shrink-0 mt-0.5" aria-hidden="true"></i>
+                            <div class="leading-relaxed">
+                                <p class="font-bold">Pengajuan verifikasi sebelumnya ditolak oleh admin.</p>
+                                <?php if ($catatanVerif !== ''): ?>
+                                    <p class="mt-0.5">Alasan: <?= htmlspecialchars($catatanVerif, ENT_QUOTES, 'UTF-8') ?></p>
+                                <?php endif; ?>
+                                <p class="mt-1 text-red-800">Silakan perbaiki data NIK atau informasi rekening, lalu ajukan ulang verifikasi.</p>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                     <!-- ============================================================== -->
                     <!-- STATE A1: AKUN BELUM TERVERIFIKASI                             -->
                     <!-- ============================================================== -->
@@ -408,7 +473,7 @@ $initialUnverifiedState = (!$isVerified && ($forcedState === 'form' || (($_GET['
                             <button type="button" id="btn-mulai-verifikasi"
                                 class="inline-flex items-center justify-center gap-2 min-h-[44px] bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] font-bold text-xs sm:text-[13px] px-6 py-2.5 rounded-[2px] transition mt-6 cursor-pointer shadow-xs">
                                 <i class="ph-bold ph-shield-check text-base" aria-hidden="true"></i>
-                                <span>Verifikasi Akun Sekarang</span>
+                                <span><?= $isRejectedVerif ? 'Perbaiki & Ajukan Ulang' : 'Verifikasi Akun Sekarang' ?></span>
                             </button>
                         </div>
                     </div>

@@ -6,6 +6,7 @@ if (!isLoggedIn()) {
     header("Location: login.php?redirect=alamat_user.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
 $userId = (int)$_SESSION['user_id'];

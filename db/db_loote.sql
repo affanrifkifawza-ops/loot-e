@@ -47,6 +47,11 @@ CREATE TABLE `pengguna` (
   `foto_profil` VARCHAR(255) DEFAULT NULL COMMENT 'Path relatif foto profil di uploads/profil/',
   `info_rekening` TEXT DEFAULT NULL COMMENT 'JSON terstruktur rekening pencairan Escrow (Diisi saat verifikasi seller)',
   `is_verified` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = Boleh upload produk',
+  `status_verifikasi` ENUM('belum', 'menunggu', 'disetujui', 'ditolak') NOT NULL DEFAULT 'belum' COMMENT 'Status alur approval verifikasi seller oleh admin',
+  `catatan_verifikasi` VARCHAR(255) DEFAULT NULL COMMENT 'Catatan/alasan admin saat menolak atau mencabut verifikasi seller',
+  `verifikasi_diajukan_at` DATETIME DEFAULT NULL COMMENT 'Waktu pengajuan verifikasi seller terakhir',
+  `status_akun` ENUM('aktif', 'nonaktif') NOT NULL DEFAULT 'aktif' COMMENT 'Status keaktifan akun (nonaktif = disuspend admin)',
+  `alasan_suspend` VARCHAR(255) DEFAULT NULL COMMENT 'Alasan penonaktifan akun oleh admin',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_pengguna_email` (`email`),
@@ -78,6 +83,8 @@ CREATE TABLE `produk` (
   `bisa_nego` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = Centang Bisa Nego, 0 = Tidak',
   `bisa_barter` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = Centang Bisa Barter, 0 = Tidak',
   `status_produk` ENUM('tersedia', 'draft', 'nonaktif', 'habis') NOT NULL DEFAULT 'tersedia' COMMENT 'tersedia=tayang, draft=konsep, nonaktif=disembunyikan seller, habis=stok 0',
+  `dinonaktifkan_admin` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = Produk di-takedown oleh admin dan terkunci dari re-aktivasi seller',
+  `alasan_moderasi` VARCHAR(255) DEFAULT NULL COMMENT 'Alasan moderasi/takedown produk oleh admin',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_produk_penjual` (`id_penjual`),
@@ -236,6 +243,10 @@ CREATE TABLE `pesanan` (
   `catatan_penjual` TEXT DEFAULT NULL COMMENT 'Catatan opsional pembeli untuk penjual',
   `nomor_resi` VARCHAR(100) DEFAULT NULL COMMENT 'Diisi seller saat kirim barang',
   `status_pesanan` ENUM('menunggu_pembayaran', 'dibayar', 'dikirim', 'selesai', 'dibatalkan') NOT NULL DEFAULT 'menunggu_pembayaran',
+  `status_escrow` ENUM('ditahan', 'siap_dicairkan', 'dicairkan', 'dikembalikan') NOT NULL DEFAULT 'ditahan' COMMENT 'Status dana rekber/escrow yang dikelola admin',
+  `escrow_dicairkan_at` DATETIME DEFAULT NULL COMMENT 'Waktu konfirmasi pencairan escrow oleh admin',
+  `escrow_dicairkan_oleh` INT DEFAULT NULL COMMENT 'ID admin yang mengonfirmasi pencairan escrow',
+  `escrow_catatan` VARCHAR(255) DEFAULT NULL COMMENT 'Referensi transfer atau catatan pencairan escrow',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_pesanan_pembeli` (`id_pembeli`),
@@ -336,12 +347,12 @@ INSERT INTO `kategori` (`id`, `nama_kategori`) VALUES
 -- 3. Regular User   : rizky@gmail.com      | pass: password (is_verified = 0, wajib verifikasi dulu untuk jual)
 -- 4. Verified User  : ujang@gmail.com      | pass: password (is_verified = 1, seller uji coba barter M-to-N)
 -- 5. Verified Store : toko.demo@loote.com  | pass: password (is_verified = 1, siap jual-beli, katalog 20 produk)
-INSERT INTO `pengguna` (`id`, `nama`, `email`, `password`, `peran`, `nik`, `no_hp`, `alamat`, `deskripsi_toko`, `info_rekening`, `is_verified`) VALUES
-(1, 'Admin Loot-E', 'admin@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin', NULL, NULL, NULL, NULL, NULL, 0),
-(2, 'Loot-E Official Store', 'seller@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3174011505000001', '081234567890', 'Jl. Teknologi No. 10, Jakarta Selatan', NULL, '{"nama_bank":"BCA","nama_pemilik":"Loot-E Official Store","nomor_rekening":"1234567890"}', 1),
-(3, 'Rizky', 'rizky@gmail.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', NULL, NULL, NULL, NULL, NULL, 0),
-(4, 'ujang', 'ujang@gmail.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3273011208980002', '081398765432', 'Jl. Dago No. 45, Bandung', NULL, '{"nama_bank":"Mandiri","nama_pemilik":"ujang","nomor_rekening":"1300012345678"}', 1),
-(5, 'PixelForge Tech Store', 'toko.demo@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3275011405980007', '081298765432', '{"nama_penerima":"PixelForge Tech Store","provinsi":"Jawa Barat","kota":"Kota Bekasi","kecamatan":"Pondok Gede","kelurahan":"Jatibening Baru","kode_pos":"17412","alamat_lengkap":"Jl. Caman Raya No. 48, RT 04/RW 02","detail_tambahan":"Ruko warna abu-abu sebelah minimarket"}', 'Toko komponen PC, laptop, smartphone, dan aksesoris gaming pilihan. Semua barang sudah lolos cek fungsi, siap beli langsung, nego, maupun barter via Rekber Loot-E.', '{"nama_bank":"BCA","nama_pemilik":"PixelForge Tech Store","nomor_rekening":"8870123456"}', 1);
+INSERT INTO `pengguna` (`id`, `nama`, `email`, `password`, `peran`, `nik`, `no_hp`, `alamat`, `deskripsi_toko`, `info_rekening`, `is_verified`, `status_verifikasi`) VALUES
+(1, 'Admin Loot-E', 'admin@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin', NULL, NULL, NULL, NULL, NULL, 0, 'belum'),
+(2, 'Loot-E Official Store', 'seller@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3174011505000001', '081234567890', 'Jl. Teknologi No. 10, Jakarta Selatan', NULL, '{"nama_bank":"BCA","nama_pemilik":"Loot-E Official Store","nomor_rekening":"1234567890"}', 1, 'disetujui'),
+(3, 'Rizky', 'rizky@gmail.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', NULL, NULL, NULL, NULL, NULL, 0, 'belum'),
+(4, 'ujang', 'ujang@gmail.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3273011208980002', '081398765432', 'Jl. Dago No. 45, Bandung', NULL, '{"nama_bank":"Mandiri","nama_pemilik":"ujang","nomor_rekening":"1300012345678"}', 1, 'disetujui'),
+(5, 'PixelForge Tech Store', 'toko.demo@loote.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'user', '3275011405980007', '081298765432', '{"nama_penerima":"PixelForge Tech Store","provinsi":"Jawa Barat","kota":"Kota Bekasi","kecamatan":"Pondok Gede","kelurahan":"Jatibening Baru","kode_pos":"17412","alamat_lengkap":"Jl. Caman Raya No. 48, RT 04/RW 02","detail_tambahan":"Ruko warna abu-abu sebelah minimarket"}', 'Toko komponen PC, laptop, smartphone, dan aksesoris gaming pilihan. Semua barang sudah lolos cek fungsi, siap beli langsung, nego, maupun barter via Rekber Loot-E.', '{"nama_bank":"BCA","nama_pemilik":"PixelForge Tech Store","nomor_rekening":"8870123456"}', 1, 'disetujui');
 
 -- Produk contoh (milik user id = 2 / Loot-E Official Store, id = 4 / ujang, & id = 5 / PixelForge Tech Store)
 INSERT INTO `produk` (`id`, `id_penjual`, `id_kategori`, `nama_produk`, `foto`, `harga`, `stok`, `kondisi`, `deskripsi`, `bisa_nego`, `bisa_barter`, `status_produk`) VALUES

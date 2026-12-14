@@ -5,6 +5,7 @@ if (!isLoggedIn()) {
     header("Location: login.php");
     exit;
 }
+blockAdminAccess();
 
 $db = getDbConnection();
 $userId = (int)$_SESSION['user_id'];

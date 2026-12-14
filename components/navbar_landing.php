@@ -31,14 +31,26 @@ if (!function_exists('_navLandingClass')) {
 
     <!-- Login / Register & Toggle Mobile -->
     <div class="flex items-center gap-2 sm:gap-3">
-        <a href="login.php"
-            class="hidden md:inline-flex text-xs bg-brand-yellow text-brand-dark px-4 py-2 rounded-lg font-bold hover:bg-yellow-500 transition shadow-sm">
-            Login
-        </a>
-        <a href="register.php"
-            class="hidden md:inline-flex text-xs border border-gray-500 text-gray-300 hover:border-brand-yellow hover:text-brand-yellow px-4 py-2 rounded-lg font-medium transition">
-            Register
-        </a>
+        <?php if (function_exists('hasRole') && hasRole('admin')): ?>
+            <a href="admin/index.php"
+                class="hidden md:inline-flex items-center gap-1.5 text-xs bg-brand-yellow text-brand-dark px-4 py-2 rounded-lg font-bold hover:bg-yellow-500 transition shadow-sm">
+                <i class="ph-bold ph-shield-check text-sm" aria-hidden="true"></i>
+                <span>Panel Admin</span>
+            </a>
+            <a href="auth.php?action=logout"
+                class="hidden md:inline-flex text-xs border border-gray-500 text-gray-300 hover:border-red-400 hover:text-red-300 px-4 py-2 rounded-lg font-medium transition">
+                Keluar
+            </a>
+        <?php else: ?>
+            <a href="login.php"
+                class="hidden md:inline-flex text-xs bg-brand-yellow text-brand-dark px-4 py-2 rounded-lg font-bold hover:bg-yellow-500 transition shadow-sm">
+                Login
+            </a>
+            <a href="register.php"
+                class="hidden md:inline-flex text-xs border border-gray-500 text-gray-300 hover:border-brand-yellow hover:text-brand-yellow px-4 py-2 rounded-lg font-medium transition">
+                Register
+            </a>
+        <?php endif; ?>
 
         <button type="button" id="navbar-mobile-toggle"
             class="md:hidden flex items-center justify-center w-10 h-10 rounded-lg text-2xl text-gray-300 hover:text-white hover:bg-white/10 active:scale-95 transition focus:outline-none"
@@ -56,8 +68,13 @@ if (!function_exists('_navLandingClass')) {
         <a href="<?= $_hrefAbout ?>" class="<?= _navLandingClass('about', $_activePage) ?> py-2 px-2 rounded-lg hover:bg-white/5">About</a>
         <a href="help.php" class="<?= _navLandingClass('help', $_activePage) ?> py-2 px-2 rounded-lg hover:bg-white/5">Help</a>
         <div class="pt-3 mt-1 border-t border-gray-700/50 flex gap-2">
-            <a href="login.php" class="text-xs text-center flex-1 bg-brand-yellow text-brand-dark py-2.5 rounded-lg font-bold hover:brightness-95 transition">Login</a>
-            <a href="register.php" class="text-xs text-center flex-1 border border-gray-500 py-2.5 rounded-lg text-gray-300 hover:text-white transition">Register</a>
+            <?php if (function_exists('hasRole') && hasRole('admin')): ?>
+                <a href="admin/index.php" class="text-xs text-center flex-1 bg-brand-yellow text-brand-dark py-2.5 rounded-lg font-bold hover:brightness-95 transition">Panel Admin</a>
+                <a href="auth.php?action=logout" class="text-xs text-center flex-1 border border-gray-500 py-2.5 rounded-lg text-gray-300 hover:text-white transition">Keluar</a>
+            <?php else: ?>
+                <a href="login.php" class="text-xs text-center flex-1 bg-brand-yellow text-brand-dark py-2.5 rounded-lg font-bold hover:brightness-95 transition">Login</a>
+                <a href="register.php" class="text-xs text-center flex-1 border border-gray-500 py-2.5 rounded-lg text-gray-300 hover:text-white transition">Register</a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
