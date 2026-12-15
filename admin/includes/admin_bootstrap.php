@@ -1,7 +1,7 @@
 <?php
 // admin/includes/admin_bootstrap.php - Bootstrap & helper bersama seluruh halaman Admin Panel Loot-E
 
-require_once __DIR__ . '/../../auth.php';
+require_once __DIR__ . '/../../includes/auth.php';
 requireAuth(['admin']);
 
 $db = getDbConnection();

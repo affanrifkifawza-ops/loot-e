@@ -38,7 +38,7 @@ function checkerCatalog(): array
         JOIN kategori kt ON kt.id=p.id_kategori JOIN pengguna u ON u.id=p.id_penjual
         WHERE k.id_pembeli=? AND k.kuantitas>0 ORDER BY k.id");
     $stmt->execute([$user['id']]);
-    $map=['gpu'=>'gpu','cpu'=>'cpu','ram'=>'ram','motherboard'=>'board','cpu cooler'=>'cooler','power supply'=>'psu','storage'=>'storage','casing'=>'case'];
+    $map=['gpu'=>'gpu','cpu'=>'cpu','ram'=>'ram','motherboard'=>'board','cpu cooler'=>'cooler','power supply'=>'psu','storage'=>'storage','casing'=>'case','pc case'=>'case'];
     $cart=$listings=[];
     foreach ($stmt as $row) {
         $category=$map[strtolower(trim($row['nama_kategori']))] ?? null;

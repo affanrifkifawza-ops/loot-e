@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once dirname(__DIR__,2).'/auth.php';
+require_once dirname(__DIR__,2).'/includes/auth.php';
 header('Cache-Control: private, no-store');
 $api=in_array(basename($_SERVER['SCRIPT_NAME']),['check.php','cart-action.php'],true);
 if (!isLoggedIn()) {

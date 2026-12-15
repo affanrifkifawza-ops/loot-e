@@ -13,53 +13,56 @@ function ensureChatSchema(PDO $db): void
     }
     $ensured = true;
 
-    $db->exec("
-        CREATE TABLE IF NOT EXISTS `percakapan` (
-          `id` INT NOT NULL AUTO_INCREMENT,
-          `id_pembeli` INT NOT NULL,
-          `id_penjual` INT NOT NULL,
-          `id_produk` INT DEFAULT NULL,
-          `last_message` VARCHAR(500) DEFAULT NULL,
-          `last_message_at` TIMESTAMP NULL DEFAULT NULL,
-          `last_seen_pembeli` DATETIME DEFAULT NULL,
-          `last_seen_penjual` DATETIME DEFAULT NULL,
-          `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-          PRIMARY KEY (`id`),
-          UNIQUE KEY `uq_percakapan_pair` (`id_pembeli`, `id_penjual`),
-          KEY `idx_percakapan_pembeli` (`id_pembeli`, `last_message_at`),
-          KEY `idx_percakapan_penjual` (`id_penjual`, `last_message_at`),
-          KEY `idx_percakapan_produk` (`id_produk`),
-          CONSTRAINT `fk_percakapan_pembeli` FOREIGN KEY (`id_pembeli`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-          CONSTRAINT `fk_percakapan_penjual` FOREIGN KEY (`id_penjual`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-          CONSTRAINT `fk_percakapan_produk` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-    ");
+    try {
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS `percakapan` (
+              `id` INT NOT NULL AUTO_INCREMENT,
+              `id_pembeli` INT NOT NULL,
+              `id_penjual` INT NOT NULL,
+              `id_produk` INT DEFAULT NULL,
+              `last_message` VARCHAR(500) DEFAULT NULL,
+              `last_message_at` TIMESTAMP NULL DEFAULT NULL,
+              `last_seen_pembeli` DATETIME DEFAULT NULL,
+              `last_seen_penjual` DATETIME DEFAULT NULL,
+              `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uq_percakapan_pair` (`id_pembeli`, `id_penjual`),
+              KEY `idx_percakapan_pembeli` (`id_pembeli`, `last_message_at`),
+              KEY `idx_percakapan_penjual` (`id_penjual`, `last_message_at`),
+              KEY `idx_percakapan_produk` (`id_produk`),
+              CONSTRAINT `fk_percakapan_pembeli` FOREIGN KEY (`id_pembeli`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_percakapan_penjual` FOREIGN KEY (`id_penjual`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_percakapan_produk` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
 
-    $db->exec("
-        CREATE TABLE IF NOT EXISTS `pesan` (
-          `id` INT NOT NULL AUTO_INCREMENT,
-          `id_percakapan` INT NOT NULL,
-          `id_pengirim` INT NOT NULL,
-          `isi_pesan` TEXT NOT NULL,
-          `lampiran_path` VARCHAR(255) DEFAULT NULL,
-          `lampiran_nama` VARCHAR(255) DEFAULT NULL,
-          `lampiran_tipe` ENUM('gambar', 'file') DEFAULT NULL,
-          `is_bot` TINYINT(1) NOT NULL DEFAULT 0,
-          `dibaca_at` DATETIME DEFAULT NULL,
-          `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          PRIMARY KEY (`id`),
-          KEY `idx_pesan_percakapan_id` (`id_percakapan`, `id`),
-          KEY `idx_pesan_unread` (`id_percakapan`, `id_pengirim`, `dibaca_at`),
-          CONSTRAINT `fk_pesan_percakapan` FOREIGN KEY (`id_percakapan`) REFERENCES `percakapan` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
-          CONSTRAINT `fk_pesan_pengirim` FOREIGN KEY (`id_pengirim`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-    ");
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS `pesan` (
+              `id` INT NOT NULL AUTO_INCREMENT,
+              `id_percakapan` INT NOT NULL,
+              `id_pengirim` INT NOT NULL,
+              `isi_pesan` TEXT NOT NULL,
+              `lampiran_path` VARCHAR(255) DEFAULT NULL,
+              `lampiran_nama` VARCHAR(255) DEFAULT NULL,
+              `lampiran_tipe` ENUM('gambar', 'file') DEFAULT NULL,
+              `is_bot` TINYINT(1) NOT NULL DEFAULT 0,
+              `dibaca_at` DATETIME DEFAULT NULL,
+              `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              KEY `idx_pesan_percakapan_id` (`id_percakapan`, `id`),
+              KEY `idx_pesan_unread` (`id_percakapan`, `id_pengirim`, `dibaca_at`),
+              CONSTRAINT `fk_pesan_percakapan` FOREIGN KEY (`id_percakapan`) REFERENCES `percakapan` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_pesan_pengirim` FOREIGN KEY (`id_pengirim`) REFERENCES `pengguna` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
 
-    // Migrasi otomatis kolom is_bot untuk database yang sudah terlanjur dibuat sebelumnya
-    $colCheck = $db->query("SHOW COLUMNS FROM `pesan` LIKE 'is_bot'");
-    if ($colCheck && !$colCheck->fetch()) {
-        $db->exec("ALTER TABLE `pesan` ADD COLUMN `is_bot` TINYINT(1) NOT NULL DEFAULT 0 AFTER `lampiran_tipe`");
+        $colCheck = $db->query("SHOW COLUMNS FROM `pesan` LIKE 'is_bot'");
+        if ($colCheck && !$colCheck->fetch()) {
+            $db->exec("ALTER TABLE `pesan` ADD COLUMN `is_bot` TINYINT(1) NOT NULL DEFAULT 0 AFTER `lampiran_tipe`");
+        }
+    } catch (PDOException $e) {
+        // Lewati bila user DB produksi tidak diberi hak DDL (skema sudah tersedia di db_loote.sql)
     }
 }
 
