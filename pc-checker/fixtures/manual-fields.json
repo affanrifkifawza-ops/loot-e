@@ -1,0 +1,519 @@
+{
+ "cpu": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "select",
+   "options": [
+    "Intel",
+    "AMD",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "socket",
+   "label": "Socket CPU",
+   "type": "select",
+   "options": [
+    "AM3+",
+    "AM4",
+    "AM5",
+    "LGA1155",
+    "LGA1150",
+    "LGA1151",
+    "LGA1200",
+    "LGA1700",
+    "LGA1851",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "cores",
+   "label": "Jumlah core",
+   "type": "int"
+  },
+  {
+   "key": "threads",
+   "label": "Jumlah thread",
+   "type": "int"
+  },
+  {
+   "key": "power",
+   "label": "Daya prosesor (W)",
+   "type": "number"
+  },
+  {
+   "key": "powerBasis",
+   "label": "Acuan daya",
+   "type": "select",
+   "options": [
+    "TDP",
+    "Daya dasar",
+    "Batas daya maksimum",
+    "Lainnya"
+   ]
+  }
+ ],
+ "board": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "text"
+  },
+  {
+   "key": "socket",
+   "label": "Socket CPU",
+   "type": "select",
+   "options": [
+    "AM3+",
+    "AM4",
+    "AM5",
+    "LGA1155",
+    "LGA1150",
+    "LGA1151",
+    "LGA1200",
+    "LGA1700",
+    "LGA1851",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "ddr",
+   "label": "Generasi RAM",
+   "type": "select",
+   "options": [
+    "DDR3",
+    "DDR4",
+    "DDR5",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "slots",
+   "label": "Slot RAM",
+   "type": "int"
+  },
+  {
+   "key": "capacity",
+   "label": "Kapasitas RAM maksimum (GB)",
+   "type": "int"
+  },
+  {
+   "key": "chipset",
+   "label": "Chipset",
+   "type": "text"
+  },
+  {
+   "key": "form",
+   "label": "Form factor",
+   "type": "select",
+   "options": [
+    "Mini-ITX",
+    "Micro-ATX",
+    "ATX",
+    "E-ATX",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "sataPorts",
+   "label": "Jumlah port SATA",
+   "type": "int"
+  },
+  {
+   "key": "m2Slots",
+   "label": "Jumlah slot M.2",
+   "type": "int"
+  },
+  {
+   "key": "m2Protocols",
+   "label": "Protokol M.2",
+   "type": "multi",
+   "options": [
+    "SATA",
+    "NVMe",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "bios",
+   "label": "Versi BIOS",
+   "type": "text"
+  }
+ ],
+ "gpu": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "text"
+  },
+  {
+   "key": "chip",
+   "label": "Chip GPU (misalnya RTX 3060)",
+   "type": "text"
+  },
+  {
+   "key": "vram",
+   "label": "VRAM (GB)",
+   "type": "number"
+  },
+  {
+   "key": "pcie",
+   "label": "Antarmuka PCIe",
+   "type": "text"
+  },
+  {
+   "key": "length",
+   "label": "Panjang kartu (mm)",
+   "type": "number"
+  },
+  {
+   "key": "thickness",
+   "label": "Ketebalan (slot)",
+   "type": "number"
+  },
+  {
+   "key": "gpuWatts",
+   "label": "Daya GPU (W)",
+   "type": "number"
+  },
+  {
+   "key": "gpuPlug0",
+   "label": "Jumlah PCIe 6-pin",
+   "type": "int"
+  },
+  {
+   "key": "gpuPlug1",
+   "label": "Jumlah PCIe 6+2-pin",
+   "type": "int"
+  },
+  {
+   "key": "gpuPlug2",
+   "label": "Jumlah 12VHPWR",
+   "type": "int"
+  },
+  {
+   "key": "gpuPlug3",
+   "label": "Jumlah 12V-2x6",
+   "type": "int"
+  },
+  {
+   "key": "recommendedPsu",
+   "label": "Rekomendasi PSU (W)",
+   "type": "int"
+  }
+ ],
+ "ram": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "text"
+  },
+  {
+   "key": "ddr",
+   "label": "Generasi RAM",
+   "type": "select",
+   "options": [
+    "DDR3",
+    "DDR4",
+    "DDR5",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "moduleGB",
+   "label": "Kapasitas per modul (GB)",
+   "type": "int"
+  },
+  {
+   "key": "sticks",
+   "label": "Modul per kit",
+   "type": "int"
+  },
+  {
+   "key": "speed",
+   "label": "Kecepatan (MT/s)",
+   "type": "int"
+  },
+  {
+   "key": "form",
+   "label": "Form factor",
+   "type": "select",
+   "options": [
+    "DIMM",
+    "SO-DIMM",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "ecc",
+   "label": "Jenis ECC",
+   "type": "select",
+   "options": [
+    "ECC",
+    "Non-ECC"
+   ]
+  }
+ ],
+ "psu": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "text"
+  },
+  {
+   "key": "watts",
+   "label": "Daya nominal (W)",
+   "type": "int"
+  },
+  {
+   "key": "form",
+   "label": "Form factor PSU",
+   "type": "select",
+   "options": [
+    "ATX",
+    "SFX",
+    "SFX-L",
+    "TFX",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "efficiency",
+   "label": "Sertifikasi efisiensi",
+   "type": "text"
+  },
+  {
+   "key": "plug0",
+   "label": "Jumlah 24-pin motherboard",
+   "type": "int"
+  },
+  {
+   "key": "plug1",
+   "label": "Jumlah EPS 4+4-pin CPU",
+   "type": "int"
+  },
+  {
+   "key": "plug2",
+   "label": "Jumlah PCIe 6-pin",
+   "type": "int"
+  },
+  {
+   "key": "plug3",
+   "label": "Jumlah PCIe 6+2-pin",
+   "type": "int"
+  },
+  {
+   "key": "plug4",
+   "label": "Jumlah 12VHPWR",
+   "type": "int"
+  },
+  {
+   "key": "plug5",
+   "label": "Jumlah 12V-2x6",
+   "type": "int"
+  },
+  {
+   "key": "plug6",
+   "label": "Jumlah SATA Power",
+   "type": "int"
+  }
+ ],
+ "storage": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "text"
+  },
+  {
+   "key": "drive",
+   "label": "Jenis drive",
+   "type": "select",
+   "options": [
+    "SSD",
+    "HDD"
+   ]
+  },
+  {
+   "key": "bus",
+   "label": "Protokol",
+   "type": "select",
+   "options": [
+    "SATA",
+    "NVMe",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "size",
+   "label": "Kapasitas penyimpanan",
+   "type": "number"
+  },
+  {
+   "key": "unit",
+   "label": "Satuan",
+   "type": "select",
+   "options": [
+    "GB",
+    "TB"
+   ]
+  },
+  {
+   "key": "form",
+   "label": "Bentuk drive",
+   "type": "select",
+   "options": [
+    "2,5 inci",
+    "3,5 inci",
+    "M.2",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "m2Size",
+   "label": "Ukuran M.2",
+   "type": "select",
+   "options": [
+    "2230",
+    "2242",
+    "2260",
+    "2280",
+    "22110",
+    "Lainnya"
+   ],
+   "when": [
+    "form",
+    "M.2"
+   ]
+  }
+ ],
+ "cooler": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "text"
+  },
+  {
+   "key": "cooling",
+   "label": "Jenis pendingin",
+   "type": "select",
+   "options": [
+    "Udara",
+    "Cair"
+   ]
+  },
+  {
+   "key": "sockets",
+   "label": "Socket yang didukung",
+   "type": "multi",
+   "options": [
+    "AM3+",
+    "AM4",
+    "AM5",
+    "LGA1155",
+    "LGA1150",
+    "LGA1151",
+    "LGA1200",
+    "LGA1700",
+    "LGA1851",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "height",
+   "label": "Tinggi cooler (mm)",
+   "type": "number",
+   "when": [
+    "cooling",
+    "Udara"
+   ]
+  },
+  {
+   "key": "radiator",
+   "label": "Ukuran radiator (mm)",
+   "type": "int",
+   "when": [
+    "cooling",
+    "Cair"
+   ]
+  },
+  {
+   "key": "bracket",
+   "label": "Braket pemasangan",
+   "type": "text"
+  }
+ ],
+ "case": [
+  {
+   "key": "brand",
+   "label": "Merek",
+   "type": "text"
+  },
+  {
+   "key": "forms",
+   "label": "Ukuran motherboard yang didukung",
+   "type": "multi",
+   "options": [
+    "Mini-ITX",
+    "Micro-ATX",
+    "ATX",
+    "E-ATX",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "gpuClearance",
+   "label": "Panjang GPU maksimum (mm)",
+   "type": "number"
+  },
+  {
+   "key": "coolerClearance",
+   "label": "Tinggi cooler maksimum (mm)",
+   "type": "number"
+  },
+  {
+   "key": "psuForms",
+   "label": "Form factor PSU",
+   "type": "multi",
+   "options": [
+    "ATX",
+    "SFX",
+    "SFX-L",
+    "TFX",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "radiators",
+   "label": "Ukuran radiator (mm)",
+   "type": "multi",
+   "options": [
+    "120",
+    "140",
+    "240",
+    "280",
+    "360",
+    "420",
+    "480",
+    "Lainnya"
+   ]
+  },
+  {
+   "key": "positions",
+   "label": "Posisi radiator",
+   "type": "multi",
+   "options": [
+    "Depan",
+    "Atas",
+    "Samping",
+    "Belakang",
+    "Bawah"
+   ]
+  },
+  {
+   "key": "bays",
+   "label": "Dudukan drive (jumlah dan bentuk)",
+   "type": "text"
+  }
+ ]
+}

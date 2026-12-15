@@ -1,1 +1,23 @@
+# Konfigurasi lokal & rahasia environment
+.env
+.env.*
+config/config.local.php
+
+# Unggahan pengguna (tetap lacak .htaccess pengaman di dalam uploads/)
+uploads/*
+!uploads/.htaccess
+
+# Cache metrik font runtime Dompdf (jika pernah tergenerasi di lokal)
+assets/fonts/installed-fonts.json
+assets/fonts/*.ufm
+assets/fonts/*.ufm.json
+assets/fonts/plus_jakarta_sans_*
+
+# Editor, OS, & berkas log sementara
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.bak

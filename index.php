@@ -1,332 +1,132 @@
-﻿<?php
-// index.php - Beranda Loot-E
-require_once "auth.php";
+<?php
+/**
+ * index.php - Front-Controller Router Loot-E
+ *
+ * Seluruh halaman UI dan endpoint root dikelompokkan rapi di dalam `pages/` dan `api/`
+ * sambil mempertahankan 100% kompatibilitas URL lama (`/checkout.php`, `/detail_produk.php`, dll.).
+ */
+declare(strict_types=1);
 
-// Jika belum login, arahkan ke landing page
-if (!isLoggedIn()) {
-    header("Location: landing.php");
+if (!defined('LOOTE_ROOT')) {
+    define('LOOTE_ROOT', __DIR__);
+}
+
+if (getcwd() !== LOOTE_ROOT) {
+    @chdir(LOOTE_ROOT);
+}
+
+$_looteIncludePath = get_include_path();
+if (!str_starts_with($_looteIncludePath, LOOTE_ROOT . PATH_SEPARATOR)) {
+    set_include_path(LOOTE_ROOT . PATH_SEPARATOR . $_looteIncludePath);
+}
+unset($_looteIncludePath);
+
+$scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
+$baseDirUrl = (PHP_SAPI === 'cli-server')
+    ? ''
+    : rtrim(str_replace('\\', '/', dirname($scriptName)), '/.');
+$reqPath    = rawurldecode(str_replace('\\', '/', (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/')));
+
+if ($baseDirUrl !== '' && str_starts_with($reqPath, $baseDirUrl . '/')) {
+    $relPath = substr($reqPath, strlen($baseDirUrl) + 1);
+} elseif ($baseDirUrl !== '' && $reqPath === $baseDirUrl) {
+    $relPath = '';
+} else {
+    $relPath = ltrim($reqPath, '/');
+}
+
+// Dukungan untuk PHP Built-in Server (`php -S localhost:8000 index.php`)
+if (PHP_SAPI === 'cli-server' && $relPath !== '' && $relPath !== 'index.php') {
+    if (preg_match('#^(?:config|db|includes|docs|vendor|pages|api|admin/includes|pc-checker/(?:lib|tests|fixtures))(?:/|$)#i', $relPath)
+        || preg_match('#(?:^\.|^composer\.(?:json|lock)$|\.(?:sql|md|ufm|log|bak|ini)$)#i', basename($relPath))
+        || preg_match('#^uploads/.*\.(?:php\d*|phtml|phar|cgi|pl|py|sh)$#i', $relPath)
+    ) {
+        http_response_code(403);
+        exit('403 Forbidden');
+    }
+    $candidateFs = LOOTE_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relPath);
+    if (is_file($candidateFs)) {
+        return false;
+    }
+}
+
+$routes = [
+    // Public & Discovery
+    'index.php'            => 'pages/public/home.php',
+    'landingpage.php'      => 'pages/public/landingpage.php',
+    'categories.php'       => 'pages/public/categories.php',
+    'search.php'           => 'pages/public/search.php',
+    'detail_produk.php'    => 'pages/public/detail_produk.php',
+    'profile_publik.php'   => 'pages/public/profile_publik.php',
+    'help.php'             => 'pages/public/help.php',
+    'pc-checker.php'       => 'pc-checker/index.php',
+
+    // Authentication
+    'login.php'            => 'pages/auth/login.php',
+    'register.php'         => 'pages/auth/register.php',
+    'auth.php'             => 'includes/auth.php',
+
+    // Account & Profile
+    'profile.php'          => 'pages/account/profile.php',
+    'edit_profile.php'     => 'pages/account/edit_profile.php',
+    'alamat_user.php'      => 'pages/account/alamat_user.php',
+    'keamanan_akun.php'    => 'pages/account/keamanan_akun.php',
+    'verifikasi_akun.php'  => 'pages/account/verifikasi_akun.php',
+    'notifikasi_page.php'  => 'pages/account/notifikasi_page.php',
+
+    // Buyer Cart, Checkout, Orders & Returns
+    'cart.php'             => 'pages/buyer/cart.php',
+    'checkout.php'         => 'pages/buyer/checkout.php',
+    'konfirmasi_order.php' => 'pages/buyer/konfirmasi_order.php',
+    'pesanan.php'          => 'pages/buyer/pesanan.php',
+    'detail_pesanan.php'   => 'pages/buyer/detail_pesanan.php',
+    'lacak_pesanan.php'    => 'pages/buyer/lacak_pesanan.php',
+    'aju_pengembalian.php' => 'pages/buyer/aju_pengembalian.php',
+
+    // Seller Storefront, Orders & Returns
+    'dashboard_seller.php' => 'pages/seller/dashboard_seller.php',
+    'katalog.php'          => 'pages/seller/katalog.php',
+    'upload_produk.php'    => 'pages/seller/upload_produk.php',
+    'pengiriman_saya.php'  => 'pages/seller/pengiriman_saya.php',
+    'kelola_return.php'    => 'pages/seller/kelola_return.php',
+    'detail_return.php'    => 'pages/seller/detail_return.php',
+
+    // Negotiation
+    'nego_buyer.php'       => 'pages/nego/nego_buyer.php',
+    'pengajuan_nego.php'   => 'pages/nego/pengajuan_nego.php',
+    'status_negosiasi.php' => 'pages/nego/status_negosiasi.php',
+
+    // Barter M-to-N
+    'form_barter.php'      => 'pages/barter/form_barter.php',
+    'barter_buyer.php'     => 'pages/barter/barter_buyer.php',
+    'pengajuan_barter.php' => 'pages/barter/pengajuan_barter.php',
+    'status_barter.php'    => 'pages/barter/status_barter.php',
+
+    // Chat & JSON API
+    'chat.php'             => 'pages/chat/chat.php',
+    'chat_api.php'         => 'api/chat_api.php',
+];
+
+$routeKey = ($relPath === '') ? 'index.php' : $relPath;
+
+if (!isset($routes[$routeKey])) {
+    http_response_code(404);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>404 Halaman Tidak Ditemukan - Loot-E</title></head>'
+       . '<body style="font-family:system-ui,sans-serif;background:#F4F5F7;color:#272727;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0">'
+       . '<div style="background:#fff;border:1px solid #E5E7EB;border-radius:8px;padding:32px;max-width:420px;text-align:center">'
+       . '<h1 style="margin:0 0 8px;font-size:24px">404 - Halaman Tidak Ditemukan</h1>'
+       . '<p style="margin:0 0 20px;font-size:14px;color:#6B7280">Halaman yang Anda cari tidak tersedia atau telah dipindahkan.</p>'
+       . '<a href="index.php" style="display:inline-block;background:#FFC914;color:#272727;font-weight:700;font-size:14px;padding:10px 20px;border-radius:6px;text-decoration:none">Kembali ke Beranda</a>'
+       . '</div></body></html>';
     exit;
 }
 
-$db          = getDbConnection();
-$currentUser = getCurrentUser();
-// Ambil Kategori dari Database
-$categories = [];
-try {
-    $stmtKat = $db->query("SELECT * FROM kategori ORDER BY id ASC");
-    $categories = $stmtKat->fetchAll();
-} catch (PDOException $e) {
-    $categories = [];
-}
+// Normalisasi SCRIPT_NAME & PHP_SELF agar komponen aktif (navbar, sidebar, footer, pc-checker) tetap identik
+$virtualScript = ($baseDirUrl === '' ? '' : $baseDirUrl) . '/' . $routeKey;
+$_SERVER['SCRIPT_NAME'] = $virtualScript;
+$_SERVER['PHP_SELF']    = $virtualScript;
 
-// Icon mapping untuk kategori
-$categoryIcons = [
-    'GPU'        => 'ph-graphics-card',
-    'CPU'        => 'ph-cpu',
-    'RAM'        => 'ph-memory',
-    'Laptop'     => 'ph-laptop',
-    'Phone'      => 'ph-device-mobile',
-    'Smartphone' => 'ph-device-mobile',
-    'Monitor'    => 'ph-monitor',
-    'Headphones' => 'ph-headphones',
-    'Audio'      => 'ph-speaker-high',
-    'Aksesoris'  => 'ph-mouse',
-    'More'       => 'ph-dots-three'
-];
+unset($scriptName, $baseDirUrl, $reqPath, $relPath, $virtualScript);
 
-// Ambil Produk dari Database
-$products = [];
-try {
-    $stmtProd = $db->query("
-        SELECT p.*, k.nama_kategori, u.nama AS nama_penjual
-        FROM produk p
-        LEFT JOIN kategori k ON p.id_kategori = k.id
-        LEFT JOIN pengguna u ON p.id_penjual = u.id
-        ORDER BY p.id_kategori ASC
-    ");
-    $products = $stmtProd->fetchAll();
-} catch (PDOException $e) {
-    $products = [];
-}
-?>
-<!doctype html>
-<html lang="id">
-
-<head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Loot-E | Find Better, Trade Smarter</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet" />
-    <script src="https://unpkg.com/@phosphor-icons/web"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ["Inter", "sans-serif"],
-                    },
-                    colors: {
-                        brand: {
-                            yellow: "#F5B700",
-                            dark: "#303135",
-                            footer: "#383838",
-                            bg: "#F8F9FA",
-                        },
-                    },
-                },
-            },
-        };
-    </script>
-    <link rel="stylesheet" href="style.css" />
-</head>
-
-<body class="bg-[#F4F5F7] font-sans text-gray-800">
-    <!-- Navbar -->
-    <?php $navActivePage = 'home'; require_once 'components/navbar.php'; ?>
-
-    <!-- Hero Section -->
-    <section
-        class="relative max-w-7xl mx-auto px-6 md:px-12 py-12 sm:py-16 md:py-20 grid md:grid-cols-2 gap-8 md:gap-10 items-center overflow-hidden">
-        <!-- Background Image khusus tampilan Mobile -->
-        <div class="absolute inset-0 md:hidden pointer-events-none -z-0 overflow-hidden">
-            <img src="./assets/image.png" alt="Electronics Background"
-                class="w-full h-full object-cover object-center opacity-25 filter blur-[0.5px]" />
-            <div class="absolute inset-0 bg-gradient-to-b from-[#F4F5F7]/70 via-[#F4F5F7]/85 to-[#F4F5F7]"></div>
-        </div>
-
-        <div class="relative z-10">
-            <p class="text-brand-yellow font-bold text-xs mb-2 md:mb-3 uppercase tracking-wider">
-                Electronic Marketplace
-            </p>
-            <h1 class="text-4xl sm:text-5xl md:text-6xl font-extrabold text-gray-900 leading-tight mb-4 md:mb-5">
-                Find Better.<br />
-                <span class="text-brand-yellow">Trade Smarter.</span>
-            </h1>
-            <p class="text-gray-600 mb-6 md:mb-8 max-w-md leading-relaxed text-sm md:text-base">
-                Marketplace elektronik untuk mencari, membeli, menegosiasikan, dan
-                menukar perangkat elektronik dengan lebih mudah, terpercaya, dan aman.
-            </p>
-            <div class="relative max-w-md shadow-lg rounded-full">
-                <i class="ph ph-magnifying-glass absolute left-5 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
-                <input type="text" placeholder="Cari CPU, GPU, Laptop, monitor, dll ..."
-                    class="w-full pl-12 pr-14 py-3.5 rounded-full border border-transparent focus:outline-none focus:border-brand-yellow focus:ring-2 focus:ring-brand-yellow/50 bg-white text-sm" />
-                <button
-                    class="absolute right-2 top-1/2 -translate-y-1/2 bg-brand-yellow text-white h-9 w-9 rounded-full flex items-center justify-center hover:bg-yellow-500 transition shadow-md">
-                    <i class="ph ph-arrow-right font-bold"></i>
-                </button>
-            </div>
-        </div>
-
-        <!-- Kolom Gambar khusus Desktop -->
-        <div class="relative hidden md:flex justify-center md:justify-end z-10">
-            <img src="./assets/image.png" alt="Electronics" class="w-full max-w-4xl" />
-        </div>
-    </section>
-
-    <!-- Explore Categories -->
-    <section id="categories" class="max-w-7xl mx-auto px-6 md:px-12 py-10">
-        <div class="flex justify-between items-end mb-6">
-            <h2 class="text-xl md:text-2xl font-bold text-gray-900">
-                Explore Categories
-            </h2>
-            <a href="#categories"
-                class="text-sm text-gray-500 hover:text-brand-yellow flex items-center gap-1 transition font-medium">
-                <?= count($categories) ?> Kategori Tersedia <i class="ph ph-arrow-right"></i>
-            </a>
-        </div>
-        <div class="grid grid-cols-4 md:grid-cols-8 gap-3 md:gap-4">
-            <?php foreach ($categories as $cat): ?>
-                <?php
-                $catTitle = $cat['nama_kategori'];
-                $icon = $categoryIcons[$catTitle] ?? 'ph-tag';
-                ?>
-                <a href="#products"
-                    class="bg-white p-3 rounded-2xl shadow-sm hover:shadow-md hover:border-brand-yellow/50 transition flex flex-col items-center justify-center gap-2 group border border-gray-100">
-                    <div
-                        class="h-14 w-14 bg-gray-50 rounded-xl flex items-center justify-center group-hover:bg-brand-yellow/15 transition">
-                        <i class="ph <?= $icon ?> text-2xl text-gray-700 group-hover:text-brand-yellow transition"></i>
-                    </div>
-                    <span class="text-xs font-semibold text-gray-700"><?= htmlspecialchars($catTitle) ?></span>
-                </a>
-            <?php endforeach; ?>
-        </div>
-    </section>
-
-    <!-- Popular Products (Dinamis dari Database MySQL) -->
-    <section id="products" class="max-w-7xl mx-auto px-6 md:px-12 py-10">
-        <div class="flex justify-between items-end mb-6">
-            <div>
-                <h2 class="text-xl md:text-2xl font-bold text-gray-900">
-                    Popular Products
-                </h2>
-                <p class="text-xs text-gray-500 mt-1">Daftar produk elektronik terbaru terhubung langsung ke database</p>
-            </div>
-            <a href="#products"
-                class="text-sm text-gray-500 hover:text-brand-yellow flex items-center gap-1 transition font-medium">
-                Total: <?= count($products) ?> Produk <i class="ph ph-arrow-right"></i>
-            </a>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5">
-            <?php if (!empty($products)): ?>
-                <?php foreach ($products as $prod): ?>
-                    <?php
-                    $kat = $prod['nama_kategori'] ?? 'Elektronik';
-                    $icon = $categoryIcons[$kat] ?? 'ph-device-mobile';
-                    ?>
-                    <div
-                        class="bg-white p-4 shadow-sm hover:shadow-md transition flex flex-col group cursor-pointer border border-gray-100">
-                        <div class="h-36 mb-4 bg-gray-50 flex items-center justify-center overflow-hidden relative border border-gray-100">
-                            <div class="w-16 h-16 rounded-2xl bg-brand-yellow/10 flex items-center justify-center group-hover:scale-110 transition duration-300">
-                                <i class="ph <?= $icon ?> text-4xl text-brand-dark group-hover:text-brand-yellow transition"></i>
-                            </div>
-                            <span class="absolute top-2.5 right-2.5 text-[10px] font-semibold bg-white/90 backdrop-blur-sm px-2 py-0.5 rounded-full shadow-sm text-gray-600 border border-gray-200">
-                                <?= htmlspecialchars($prod['kondisi'] ?? 'Tersedia') ?>
-                            </span>
-                        </div>
-                        <h3 class="font-bold text-sm text-gray-900 mb-1 line-clamp-1 group-hover:text-brand-yellow transition">
-                            <?= htmlspecialchars($prod['nama_produk']) ?>
-                        </h3>
-                        <p class="text-xs text-gray-400 mb-2">
-                            <?= htmlspecialchars($kat) ?> &bull; Stok: <?= htmlspecialchars($prod['stok']) ?> unit
-                        </p>
-                        <p class="font-extrabold text-base text-gray-900 mb-2">
-                            Rp <?= number_format($prod['harga'], 0, ',', '.') ?>
-                        </p>
-                        <div class="flex items-center gap-1 mb-3">
-                            <i class="ph-fill ph-star text-brand-yellow text-xs"></i>
-                            <span class="text-xs font-semibold text-gray-700">4.9</span>
-                            <span class="text-xs text-gray-400">(Ulasan)</span>
-                        </div>
-                        <div
-                            class="flex items-center justify-between text-[11px] font-medium text-gray-600 bg-gray-50 w-full px-2.5 py-1.5 rounded-lg mt-auto border border-gray-100">
-                            <div class="flex items-center gap-1">
-                                <i class="ph-fill ph-shield-check text-green-500 text-sm"></i>
-                                <span class="truncate max-w-[130px]"><?= htmlspecialchars($prod['nama_penjual'] ?? 'Trusted Seller') ?></span>
-                            </div>
-                            <span class="text-brand-yellow font-bold text-xs group-hover:translate-x-0.5 transition">Beli &rarr;</span>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-            <?php else: ?>
-                <div class="col-span-full py-12 text-center text-gray-500">
-                    <p>Belum ada produk yang tersedia di database saat ini.</p>
-                </div>
-            <?php endif; ?>
-        </div>
-    </section>
-
-    <!-- Why Loot-E -->
-    <section id="why-loote" class="max-w-7xl mx-auto px-6 md:px-12 py-10">
-        <div class="bg-white p-8 md:p-12 shadow-sm border border-gray-100">
-            <h2 class="text-2xl font-bold text-gray-900 mb-2">
-                Why Loot-<span class="text-brand-yellow">E</span>?
-            </h2>
-            <p class="text-gray-500 text-sm mb-10 max-w-md">
-                Kami hadir dengan fitur lengkap yang dirancang untuk memberikan
-                pengalaman transaksi elektronik terbaik
-            </p>
-
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-8">
-                <div>
-                    <i class="ph-fill ph-chart-bar text-4xl text-brand-yellow mb-4"></i>
-                    <h4 class="font-bold text-sm text-gray-900 mb-2">
-                        Market Price Reference
-                    </h4>
-                    <p class="text-xs text-gray-500 leading-relaxed">
-                        Ketahui harga pasar terbaru sebelum membeli.
-                    </p>
-                </div>
-                <div>
-                    <i class="ph-fill ph-check-circle text-4xl text-brand-yellow mb-4"></i>
-                    <h4 class="font-bold text-sm text-gray-900 mb-2">
-                        Product Condition & History
-                    </h4>
-                    <p class="text-xs text-gray-500 leading-relaxed">
-                        Lihat kondisi detail dan riwayat produk.
-                    </p>
-                </div>
-                <div>
-                    <i class="ph-fill ph-user-circle text-4xl text-brand-yellow mb-4"></i>
-                    <h4 class="font-bold text-sm text-gray-900 mb-2">
-                        Seller Performance
-                    </h4>
-                    <p class="text-xs text-gray-500 leading-relaxed">
-                        Cek rating dan aktivitas seller sebelum transaksi.
-                    </p>
-                </div>
-                <div>
-                    <i class="ph-fill ph-lightning text-4xl text-brand-yellow mb-4"></i>
-                    <h4 class="font-bold text-sm text-gray-900 mb-2">Buy Now</h4>
-                    <p class="text-xs text-gray-500 leading-relaxed">
-                        Transaksi cepat dengan harga tetap.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- CTA Section -->
-    <section class="max-w-7xl mx-auto px-6 md:px-12 py-10 mb-10">
-        <div
-            class="bg-[#303135] p-8 md:p-12 flex flex-col md:flex-row items-center justify-between shadow-2xl relative overflow-hidden">
-            <div class="relative z-10 w-full md:w-2/3">
-                <p class="text-brand-yellow font-bold text-sm mb-2">
-                    Ready to Upgrade?
-                </p>
-                <h2 class="text-2xl md:text-3xl font-bold text-white mb-4 leading-snug">
-                    Temukan Perangkat Elektronik<br />Impianmu di Loot-<span class="text-brand-yellow">E</span>
-                </h2>
-                <p class="text-gray-400 text-sm max-w-md">
-                    Jelajahi ribuan produk elektronik dari berbagai seller terpercaya
-                    dengan harga terbaik.
-                </p>
-            </div>
-            <div class="mt-8 md:mt-0 relative z-10 w-full md:w-auto text-right">
-                <a href="#products"
-                    class="bg-brand-yellow hover:bg-yellow-500 text-[#303135] font-bold py-3.5 px-6 transition inline-flex items-center justify-center gap-2 w-full md:w-auto shadow-lg">
-                    Explore Products <i class="ph ph-arrow-right font-bold"></i>
-                </a>
-            </div>
-        </div>
-    </section>
-
-    <!-- Footer -->
-    <footer class="bg-[#262628] text-gray-400 py-12 px-6 md:px-12">
-        <div
-            class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-8 mb-8 border-b border-gray-700 pb-8">
-            <div class="text-center md:text-left">
-                <div class="flex items-center justify-center md:justify-start gap-2 mb-2">
-                    <span class="font-bold text-2xl text-white tracking-wide">LOOT-<span
-                            class="text-brand-yellow">E</span></span>
-                </div>
-                <p class="text-xs">Find Better, Trade Smarter.</p>
-            </div>
-            <div class="flex flex-wrap justify-center gap-6 text-sm">
-                <a href="index.php" class="hover:text-brand-yellow transition">Home</a>
-                <a href="categories.php" class="hover:text-brand-yellow transition">Categories</a>
-                <a href="#products" class="hover:text-brand-yellow transition">Products</a>
-                <a href="#why-loote" class="hover:text-brand-yellow transition">About</a>
-            </div>
-            <div class="flex gap-4">
-                <a href="#" class="hover:text-white transition"><i class="ph-fill ph-youtube-logo text-2xl"></i></a>
-                <a href="#" class="hover:text-white transition"><i class="ph-fill ph-facebook-logo text-2xl"></i></a>
-                <a href="#" class="hover:text-white transition"><i class="ph-fill ph-instagram-logo text-2xl"></i></a>
-                <a href="#" class="hover:text-white transition"><i class="ph-fill ph-discord-logo text-2xl"></i></a>
-            </div>
-        </div>
-        <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between text-xs">
-            <p>&copy; <?= date('Y') ?> Loot-E. All rights reserved.</p>
-            <div class="flex gap-4 mt-4 md:mt-0">
-                <a href="#" class="hover:text-white transition">Privacy</a>
-                <a href="#" class="hover:text-white transition">Terms</a>
-            </div>
-        </div>
-    </footer>
-
-</body>
-
-</html>
+require LOOTE_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $routes[$routeKey]);

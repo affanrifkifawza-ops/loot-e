@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 70">
+<defs><linearGradient id="steel" x2=".25" y2="1"><stop stop-color="#686a69"/><stop offset=".42" stop-color="#383a39"/><stop offset="1" stop-color="#222423"/></linearGradient><pattern id="pins" width="3" height="7" patternUnits="userSpaceOnUse"><rect width="2" height="7" fill="#d2b86c"/></pattern></defs>
+<style>.mark{display:none}.mark:target{display:block}</style>
+<path d="M8 18h203v30l-3 1v5h-6v6H17v-6H9v-7l-3-1z" fill="#46473f"/><path d="M18 53h78v6H18zm83 0h100v6H101z" fill="url(#pins)"/>
+<path d="m6 16 9 1 5-5h23l4 4h19l4-5h77l5 5h18l5-5h23l5 6h9v30l-10 4H15L6 45z" fill="url(#steel)" stroke="#212321" stroke-width="2"/>
+<path d="m13 19 6 1 4-4h15l11 11h82l14-12h5m-10 31 19-23h9l-19 23zm18 0 21-27h10l-21 27zm16 0 19-23h7l-18 23z" fill="#525452" stroke="#757775" stroke-width=".7"/>
+<path d="M14 44h120l8-10M24 19l6 6h17" fill="none" stroke="#a0a29e" stroke-width="1.2"/>
+<g fill="#e6e7e3" font-family="Arial,sans-serif" font-size="12" font-weight="bold" font-style="italic"><text class="mark" id="beast" x="23" y="39">FURY</text><text class="mark" id="lpx" x="23" y="39">VENGEANCE</text><text class="mark" id="flare" x="23" y="39">FLARE X5</text></g></svg>

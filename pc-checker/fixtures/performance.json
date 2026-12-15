@@ -1,0 +1,26 @@
+[
+  {
+    "cpu": "r3600",
+    "gpu": "rx580",
+    "resolution": "1080p",
+    "game": "Assassin’s Creed Odyssey",
+    "settings": "Medium",
+    "classification": "Potensi GPU Bottleneck",
+    "observation": "Pada RX 580, mengganti Ryzen 5 2600 dengan 3600 memberi perbedaan kecil dibanding saat memakai GPU yang lebih cepat.",
+    "explanation": "Pada skenario ini GPU cenderung membatasi laju gambar. Mengganti CPU saja belum tentu memberi peningkatan.",
+    "source": "https://www.techspot.com/review/1968-ryzen-3600-vs-2600-gaming-scaling/",
+    "limitations": "Berlaku untuk game dan preset yang diuji. Varian kartu RX 580, driver, RAM dan versi game dapat mengubah hasil."
+  },
+  {
+    "cpu": "r3600",
+    "gpu": "rx580",
+    "resolution": "1440p",
+    "game": "World War Z",
+    "settings": "Ultra",
+    "classification": "Potensi GPU Bottleneck",
+    "observation": "Pada RX 580, empat konfigurasi CPU dalam pengujian menghasilkan performa serupa. Peneliti mengidentifikasi batas GPU.",
+    "explanation": "Pada skenario ini GPU cenderung membatasi laju gambar. Mengganti CPU saja belum tentu memberi peningkatan.",
+    "source": "https://www.techspot.com/review/1968-ryzen-3600-vs-2600-gaming-scaling/",
+    "limitations": "Berlaku untuk game dan preset yang diuji. Varian kartu RX 580, driver, RAM dan versi game dapat mengubah hasil."
+  }
+]
