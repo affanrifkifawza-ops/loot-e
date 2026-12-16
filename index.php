@@ -112,7 +112,7 @@ $routeKey = ($relPath === '') ? 'index.php' : $relPath;
 if (!isset($routes[$routeKey])) {
     http_response_code(404);
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>404 Halaman Tidak Ditemukan - Loot-E</title></head>'
+    echo '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>404 Halaman Tidak Ditemukan - Loot-E</title><link rel="icon" type="image/png" href="assets/logo.png"><link rel="apple-touch-icon" href="assets/logo.png"></head>'
        . '<body style="font-family:system-ui,sans-serif;background:#F4F5F7;color:#272727;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0">'
        . '<div style="background:#fff;border:1px solid #E5E7EB;border-radius:8px;padding:32px;max-width:420px;text-align:center">'
        . '<h1 style="margin:0 0 8px;font-size:24px">404 - Halaman Tidak Ditemukan</h1>'
