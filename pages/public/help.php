@@ -13,6 +13,8 @@ $navActivePage = 'help';
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Pusat bantuan Loot-E untuk akun, belanja, pesanan, pembayaran, barter, dan penjualan." />
     <title>Pusat Bantuan | Loot-E</title>
+    <link rel="icon" type="image/png" href="assets/logo.png">
+    <link rel="apple-touch-icon" href="assets/logo.png">
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />

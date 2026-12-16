@@ -520,44 +520,44 @@ $_navNotifLatestTs   = !empty($_navNotifItems) ? max(array_map(static fn(array $
                         Keluar
                     </a>
                 <?php else: ?>
-                <a href="profile.php" role="menuitem"
-                    class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition text-left group">
-                    <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0 overflow-hidden">
-                        <?php if ($_navFotoProfil !== null): ?>
-                            <img src="<?= htmlspecialchars($_navFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
-                                alt="Foto profil <?= $_navName ?>"
-                                class="w-full h-full object-cover" />
-                        <?php else: ?>
-                            <?= $_navInitials ?>
-                        <?php endif; ?>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <p class="text-xs font-semibold text-gray-900 truncate"><?= $_navName ?></p>
-                        <p class="text-[11px] text-gray-500 group-hover:text-gray-700 transition">Lihat profil</p>
-                    </div>
-                    <i class="ph ph-caret-right text-xs text-gray-400 group-hover:text-gray-700 group-hover:translate-x-0.5 transition shrink-0" aria-hidden="true"></i>
-                </a>
+                    <a href="profile.php" role="menuitem"
+                        class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition text-left group">
+                        <div class="w-8 h-8 rounded-full bg-brand-yellow text-brand-dark flex items-center justify-center font-semibold text-xs uppercase shrink-0 overflow-hidden">
+                            <?php if ($_navFotoProfil !== null): ?>
+                                <img src="<?= htmlspecialchars($_navFotoProfil, ENT_QUOTES, 'UTF-8') ?>"
+                                    alt="Foto profil <?= $_navName ?>"
+                                    class="w-full h-full object-cover" />
+                            <?php else: ?>
+                                <?= $_navInitials ?>
+                            <?php endif; ?>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-semibold text-gray-900 truncate"><?= $_navName ?></p>
+                            <p class="text-[11px] text-gray-500 group-hover:text-gray-700 transition">Lihat profil</p>
+                        </div>
+                        <i class="ph ph-caret-right text-xs text-gray-400 group-hover:text-gray-700 group-hover:translate-x-0.5 transition shrink-0" aria-hidden="true"></i>
+                    </a>
 
-                <div class="border-t border-gray-100 my-1.5"></div>
+                    <div class="border-t border-gray-100 my-1.5"></div>
 
-                <a href="dashboard_seller.php" role="menuitem"
-                    class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition">
-                    <i class="ph ph-storefront text-base text-gray-500" aria-hidden="true"></i>
-                    Toko Saya
-                </a>
-                <a href="pesanan.php" role="menuitem"
-                    class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition">
-                    <i class="ph ph-receipt text-base text-gray-500" aria-hidden="true"></i>
-                    Pesanan Saya
-                </a>
+                    <a href="dashboard_seller.php" role="menuitem"
+                        class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition">
+                        <i class="ph ph-storefront text-base text-gray-500" aria-hidden="true"></i>
+                        Toko Saya
+                    </a>
+                    <a href="pesanan.php" role="menuitem"
+                        class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition">
+                        <i class="ph ph-receipt text-base text-gray-500" aria-hidden="true"></i>
+                        Pesanan Saya
+                    </a>
 
-                <div class="border-t border-gray-100 my-1.5"></div>
+                    <div class="border-t border-gray-100 my-1.5"></div>
 
-                <a href="auth.php?action=logout" role="menuitem"
-                    class="w-full px-2.5 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition">
-                    <i class="ph ph-sign-out text-base" aria-hidden="true"></i>
-                    Keluar
-                </a>
+                    <a href="auth.php?action=logout" role="menuitem"
+                        class="w-full px-2.5 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition">
+                        <i class="ph ph-sign-out text-base" aria-hidden="true"></i>
+                        Keluar
+                    </a>
                 <?php endif; ?>
             </div>
         <?php endif; ?>

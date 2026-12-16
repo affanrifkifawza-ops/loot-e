@@ -342,6 +342,8 @@ $buktiCountLabel = $buktiCount === 0
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Detail Pengajuan Return <?= htmlspecialchars($returnItem['kode'], ENT_QUOTES, 'UTF-8') ?> | Loot-E</title>
+    <link rel="icon" type="image/png" href="assets/logo.png">
+    <link rel="apple-touch-icon" href="assets/logo.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

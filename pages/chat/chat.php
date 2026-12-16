@@ -105,6 +105,8 @@ if (!empty($initialMessages)) {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Loot-E | Pesan</title>
+    <link rel="icon" type="image/png" href="assets/logo.png">
+    <link rel="apple-touch-icon" href="assets/logo.png">
     <meta name="description"
         content="Terhubung langsung dengan penjual di Loot-E untuk mengetahui informasi produk dan pesananmu." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />

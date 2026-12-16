@@ -17,6 +17,8 @@ $categories = CHECKER_CATEGORIES;
 <!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Loot-E Anti-Bottleneck</title>
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="apple-touch-icon" href="assets/logo.png">
 <link rel="preload" href="pc-checker/assets/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="pc-checker/assets/checker.css?v=<?= hash_file('sha256', __DIR__.'/assets/checker.css') ?>"><script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.tailwindcss.com"></script>
