@@ -445,7 +445,6 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                             <span class="text-[10px] font-bold tracking-wider text-brand-dark uppercase bg-brand-yellow py-0.5 px-2 inline-block">
                                 FITUR UNGGULAN
                             </span>
-                            <span class="text-[11px] font-normal text-gray-300">Segera Hadir</span>
                         </div>
                         <h2 class="font-hd text-lg sm:text-[22px] font-bold text-white leading-snug">
                             Anti-Bottleneck: Cek Keseimbangan Setup
