@@ -1036,11 +1036,6 @@ $hasAnyOrders = !empty($orders);
                                                 <strong>Pesanan telah tiba di lokasi tujuan.</strong> Pastikan kamu sudah memeriksa kondisi barang sebelum menerima pesanan.
                                             </span>
                                         </div>
-                                        <button type="button"
-                                            data-demo-toast="Demo: Halaman Notifikasi rincian pengiriman <?= htmlspecialchars($order['order_code'], ENT_QUOTES, 'UTF-8') ?> belum tersedia saat ini."
-                                            class="text-[11px] font-bold text-emerald-800 hover:underline shrink-0 cursor-pointer">
-                                            Lihat Notifikasi
-                                        </button>
                                     </div>
                                 <?php endif; ?>
 
@@ -1662,9 +1657,9 @@ $hasAnyOrders = !empty($orders);
                                 if (totalItems > 0 && remainingCount === 0) {
                                     const avg = reviewedCount > 0 ? Math.round((ratingSum / reviewedCount) * 10) / 10 : 0;
                                     const avgText = Number.isInteger(avg) ? String(avg) : avg.toFixed(1);
-                                    const badgeText = totalItems > 1
-                                        ? ('Sudah Diulas (' + reviewedCount + '/' + totalItems + ' · ' + avgText + '/5)')
-                                        : ('Sudah Diulas (' + firstRating + '/5)');
+                                    const badgeText = totalItems > 1 ?
+                                        ('Sudah Diulas (' + reviewedCount + '/' + totalItems + ' · ' + avgText + '/5)') :
+                                        ('Sudah Diulas (' + firstRating + '/5)');
                                     const badge = document.createElement('span');
                                     badge.setAttribute('data-review-badge', '');
                                     badge.className = 'inline-flex items-center justify-center gap-1.5 bg-[#FFFBEB] border border-amber-200 text-[#92400E] text-xs font-bold px-3.5 py-2 rounded-[2px]';
