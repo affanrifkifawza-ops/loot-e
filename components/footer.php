@@ -59,8 +59,8 @@ if ($_footerUserId > 0 && !$_footerIsAdmin && $_fActive !== 'chat' && function_e
         </div>
         <div class="flex gap-4">
             <a href="https://youtu.be/Aq5WXmQQooo" class="hover:text-white transition" aria-label="YouTube"><i class="ph-fill ph-youtube-logo text-2xl"></i></a>
-            <a href="#" class="hover:text-white transition" aria-label="Facebook"><i class="ph-fill ph-facebook-logo text-2xl"></i></a>
-            <a href="#" class="hover:text-white transition" aria-label="Instagram"><i class="ph-fill ph-instagram-logo text-2xl"></i></a>
+            <a href="https://www.facebook.com/share/r/1DnJHjRP6z/" class="hover:text-white transition" aria-label="Facebook"><i class="ph-fill ph-facebook-logo text-2xl"></i></a>
+            <a href="https://www.instagram.com/p/CGh4a0iASGS/" class="hover:text-white transition" aria-label="Instagram"><i class="ph-fill ph-instagram-logo text-2xl"></i></a>
             <a href="#" class="hover:text-white transition" aria-label="Discord"><i class="ph-fill ph-discord-logo text-2xl"></i></a>
         </div>
     </div>
