@@ -64,6 +64,7 @@ $routes = [
     // Authentication
     'login.php'            => 'pages/auth/login.php',
     'register.php'         => 'pages/auth/register.php',
+    'lupa_password.php'    => 'pages/auth/lupa_password.php',
     'auth.php'             => 'includes/auth.php',
 
     // Account & Profile
