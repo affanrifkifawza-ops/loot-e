@@ -196,17 +196,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <i class="ph ph-warning-circle text-base flex-shrink-0 text-red-500" aria-hidden="true"></i>
               <span class="error-text"><?= htmlspecialchars($fieldErrors['email'] ?? '', ENT_QUOTES, 'UTF-8') ?></span>
             </p>
-            <div class="flex justify-end mt-1.5">
+          </div>
+
+          <!-- Input Kata Sandi -->
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <label for="password" class="block text-xs font-semibold text-[#272727]">Kata Sandi</label>
               <a href="lupa_password.php<?= $redirect !== 'index.php' ? '?redirect=' . urlencode($redirect) : '' ?>"
                 class="inline-flex items-center py-0.5 text-xs font-semibold text-gray-600 hover:text-[#FFC914] transition">
                 Lupa Kata Sandi?
               </a>
             </div>
-          </div>
-
-          <!-- Input Kata Sandi -->
-          <div>
-            <label for="password" class="block text-xs font-semibold text-[#272727] mb-1.5">Kata Sandi</label>
             <div class="relative">
               <input type="password" id="password" name="password" placeholder="Masukkan kata sandi" required
                 autocomplete="current-password"
