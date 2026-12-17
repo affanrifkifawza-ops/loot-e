@@ -499,6 +499,15 @@ $resetEmailUrl = 'lupa_password.php?reset=1' . ($redirect !== 'index.php' ? '&re
           if (btnIcon) btnIcon.classList.add('hidden');
           if (btnLoading) btnLoading.classList.remove('hidden');
         });
+
+        window.addEventListener('pageshow', (e) => {
+          if (e.persisted) {
+            submitBtn.disabled = false;
+            if (btnText) btnText.textContent = 'Lanjutkan';
+            if (btnIcon) btnIcon.classList.remove('hidden');
+            if (btnLoading) btnLoading.classList.add('hidden');
+          }
+        });
       }
 
       // Validasi Tahap 2: Ganti Kata Sandi
@@ -570,6 +579,9 @@ $resetEmailUrl = 'lupa_password.php?reset=1' . ($redirect !== 'index.php' ? '&re
           if (pwdVal.length >= 8) {
             confirmMatch.classList.remove('hidden');
             confirmMatch.classList.add('flex');
+          } else {
+            confirmMatch.classList.add('hidden');
+            confirmMatch.classList.remove('flex');
           }
           return true;
         }
@@ -620,6 +632,14 @@ $resetEmailUrl = 'lupa_password.php?reset=1' . ($redirect !== 'index.php' ? '&re
           submitBtn.disabled = true;
           if (btnText) btnText.textContent = 'Menyimpan...';
           if (btnLoading) btnLoading.classList.remove('hidden');
+        });
+
+        window.addEventListener('pageshow', (e) => {
+          if (e.persisted) {
+            submitBtn.disabled = false;
+            if (btnText) btnText.textContent = 'Simpan';
+            if (btnLoading) btnLoading.classList.add('hidden');
+          }
         });
       }
     })();
