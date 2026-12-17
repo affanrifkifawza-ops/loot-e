@@ -291,7 +291,7 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
 
     $stmtItems = $db->prepare("
         SELECT dp.id_produk, dp.kuantitas, dp.harga_satuan,
-               p.nama_produk, p.foto, p.kondisi, p.harga AS harga_produk,
+               p.id_penjual, p.nama_produk, p.foto, p.kondisi, p.harga AS harga_produk,
                k.nama_kategori,
                u.nama AS nama_penjual, u.alamat AS alamat_penjual, u.is_verified AS penjual_verified
         FROM detail_pesanan dp
@@ -308,6 +308,8 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
     $subtotal = 0;
     $totalUnits = 0;
     $sellerPrimary = 'Penjual Loot-E';
+    $sellerPrimaryId = 0;
+    $primaryProductId = 0;
     $sellerAddrRaw = '';
 
     foreach ($itemRows as $idx => $ir) {
@@ -319,6 +321,8 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
 
         if ($idx === 0) {
             $sellerPrimary = trim((string)($ir['nama_penjual'] ?? '')) ?: 'Penjual Loot-E';
+            $sellerPrimaryId = (int)($ir['id_penjual'] ?? 0);
+            $primaryProductId = (int)($ir['id_produk'] ?? 0);
             $sellerAddrRaw = trim((string)($ir['alamat_penjual'] ?? ''));
         }
 
@@ -674,6 +678,8 @@ function buildOrderDetailPayload(PDO $db, array $orderRow, array $buyerRow): arr
             'metode_icon'      => $metodeIcon,
         ],
         'seller_primary'         => $sellerPrimary,
+        'seller_primary_id'      => $sellerPrimaryId,
+        'primary_product_id'     => $primaryProductId,
         'barter_waiting_partner' => !empty($barterLockInfo['locked']),
         'return_request'         => null,
         'reviews'                => (object)[],
@@ -2106,20 +2112,30 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                         <?php endif; ?>
 
                         <?php if (!$isSellerMode): ?>
-                            <button type="button" id="btn-contact-seller"
+                            <?php
+                            $sellerChatQuery = [];
+                            if (!empty($orderDetail['seller_primary_id'])) {
+                                $sellerChatQuery['seller_id'] = (int)$orderDetail['seller_primary_id'];
+                            }
+                            if (!empty($orderDetail['primary_product_id'])) {
+                                $sellerChatQuery['product_id'] = (int)$orderDetail['primary_product_id'];
+                            }
+                            $sellerChatHref = 'chat.php' . (!empty($sellerChatQuery) ? '?' . http_build_query($sellerChatQuery) : '');
+                            ?>
+                            <a href="<?= htmlspecialchars($sellerChatHref, ENT_QUOTES, 'UTF-8') ?>" id="btn-contact-seller"
                                 class="w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer">
                                 <i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i>
                                 <span>Hubungi Penjual</span>
-                            </button>
+                            </a>
                         <?php endif; ?>
                     </div>
 
                     <div class="mt-3.5 pt-3 border-t border-gray-100">
-                        <button type="button" id="btn-report-issue"
-                            class="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-500 hover:text-red-600 transition cursor-pointer">
+                        <a href="help.php" id="btn-report-issue"
+                            class="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-500 hover:text-red-600 transition">
                             <i class="ph ph-flag text-xs" aria-hidden="true"></i>
                             <span>Laporkan Masalah Pesanan</span>
-                        </button>
+                        </a>
                     </div>
 
                     <div id="detail-review-note"
@@ -2829,12 +2845,21 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                         el.statusActions.appendChild(linkTrack);
                     }
 
-                    const btnChat = document.createElement('button');
-                    btnChat.type = 'button';
-                    btnChat.id = 'btn-contact-seller';
-                    btnChat.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
-                    btnChat.innerHTML = '<i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i><span>Hubungi Penjual</span>';
-                    el.statusActions.appendChild(btnChat);
+                    if (!(<?= $isSellerMode ? 'true' : 'false' ?>)) {
+                        const chatParams = new URLSearchParams();
+                        if (Number(detail.seller_primary_id) > 0) {
+                            chatParams.set('seller_id', String(detail.seller_primary_id));
+                        }
+                        if (Number(detail.primary_product_id) > 0) {
+                            chatParams.set('product_id', String(detail.primary_product_id));
+                        }
+                        const btnChat = document.createElement('a');
+                        btnChat.href = 'chat.php' + (chatParams.toString() ? '?' + chatParams.toString() : '');
+                        btnChat.id = 'btn-contact-seller';
+                        btnChat.className = 'w-full min-h-[42px] inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 active:scale-[0.99] text-[#272727] border border-gray-200 text-xs font-bold px-4 py-2.5 rounded-[2px] transition cursor-pointer';
+                        btnChat.innerHTML = '<i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i><span>Hubungi Penjual</span>';
+                        el.statusActions.appendChild(btnChat);
+                    }
                 }
             }
 
@@ -2896,10 +2921,6 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
             document.addEventListener('click', function(e) {
                 if (e.target.closest('#btn-open-receive-modal')) {
                     openReceiveModal();
-                    return;
-                }
-                if (e.target.closest('#btn-contact-seller')) {
-                    showToast('Demo: Fitur chat langsung dengan penjual ' + (currentDetail.seller_primary || 'Penjual') + ' belum tersedia saat ini.', 'info');
                     return;
                 }
                 if (e.target.closest('[data-action-review]')) {
@@ -2976,12 +2997,6 @@ $paymentBadgeClass = match ($orderDetail['payment']['badge']) {
                     if (currentDetail && typeof window.openInvoiceModal === 'function') {
                         window.openInvoiceModal(currentDetail);
                     }
-                });
-            }
-
-            if (el.reportBtn) {
-                el.reportBtn.addEventListener('click', function() {
-                    showToast('Demo: Fitur Laporkan Masalah Pesanan untuk ' + currentDetail.order_code + ' belum tersedia saat ini.', 'info');
                 });
             }
 

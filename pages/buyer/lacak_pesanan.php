@@ -278,8 +278,8 @@ function buildTrackingPayload(PDO $db, array $orderRow, array $buyerRow): array
     $nowTs = time();
 
     $stmtSeller = $db->prepare("
-        SELECT u.nama AS seller_name, u.alamat AS seller_alamat, u.no_hp AS seller_phone,
-               p.nama_produk
+        SELECT u.id AS seller_id, u.nama AS seller_name, u.alamat AS seller_alamat, u.no_hp AS seller_phone,
+               p.id AS product_id, p.nama_produk
         FROM detail_pesanan dp
         JOIN produk p ON dp.id_produk = p.id
         JOIN pengguna u ON p.id_penjual = u.id
@@ -290,6 +290,8 @@ function buildTrackingPayload(PDO $db, array $orderRow, array $buyerRow): array
     $stmtSeller->execute([$oid]);
     $sellerRow = $stmtSeller->fetch() ?: [];
 
+    $sellerId = (int)($sellerRow['seller_id'] ?? 0);
+    $productId = (int)($sellerRow['product_id'] ?? 0);
     $sellerName = trim((string)($sellerRow['seller_name'] ?? 'Penjual Loot-E'));
     $sellerPhone = trim((string)($sellerRow['seller_phone'] ?? ''));
     $sellerAddrRaw = trim((string)($sellerRow['seller_alamat'] ?? ''));
@@ -568,6 +570,8 @@ function buildTrackingPayload(PDO $db, array $orderRow, array $buyerRow): array
         'updated_time'    => date('H:i', $updatedTs) . ' WIB',
         'can_cancel'      => $canCancel,
         'cancel_reason'   => is_array($cancelMeta) && !empty($cancelMeta['reason']) ? (string)$cancelMeta['reason'] : '',
+        'seller_id'       => $sellerId,
+        'product_id'      => $productId,
         'seller_name'     => $sellerName,
         'seller_phone'    => $sellerPhone,
         'origin_title'    => 'Drop Point ' . $courierMeta['short'] . ' / Toko: ' . $sellerName,
@@ -1078,11 +1082,23 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
                             <?php endif; ?>
                         </div>
 
-                        <button type="button" id="btn-contact-seller"
-                            class="inline-flex items-center justify-center gap-2 min-h-[40px] bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
-                            <i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i>
-                            <span>Hubungi Penjual</span>
-                        </button>
+                        <?php if (!$isSellerMode): ?>
+                            <?php
+                            $sellerChatQuery = [];
+                            if (!empty($initialShipment['seller_id'])) {
+                                $sellerChatQuery['seller_id'] = (int)$initialShipment['seller_id'];
+                            }
+                            if (!empty($initialShipment['product_id'])) {
+                                $sellerChatQuery['product_id'] = (int)$initialShipment['product_id'];
+                            }
+                            $sellerChatHref = 'chat.php' . (!empty($sellerChatQuery) ? '?' . http_build_query($sellerChatQuery) : '');
+                            ?>
+                            <a href="<?= htmlspecialchars($sellerChatHref, ENT_QUOTES, 'UTF-8') ?>" id="btn-contact-seller"
+                                class="inline-flex items-center justify-center gap-2 min-h-[40px] bg-brand-yellow hover:brightness-95 active:scale-[0.99] text-[#272727] text-xs font-bold px-4 py-2 rounded-[2px] transition cursor-pointer">
+                                <i class="ph-bold ph-chat-centered-text text-sm" aria-hidden="true"></i>
+                                <span>Hubungi Penjual</span>
+                            </a>
+                        <?php endif; ?>
                     </div>
                 </article>
 
@@ -2178,14 +2194,6 @@ $statusBadgeClass = match ($initialShipment['status_key']) {
                         return;
                     }
                     copyText(currentShipment.resi, 'Nomor Resi');
-                });
-            }
-
-            // Aksi Hubungi Penjual (Toast Demo)
-            if (el.contactBtn) {
-                el.contactBtn.addEventListener('click', function () {
-                    const seller = currentShipment ? currentShipment.seller_name : 'Penjual';
-                    showToast('Demo: Fitur chat langsung dengan penjual ' + seller + ' belum tersedia saat ini.', 'info');
                 });
             }
 
