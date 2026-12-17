@@ -232,7 +232,7 @@ $resetEmailUrl = 'lupa_password.php?reset=1' . ($redirect !== 'index.php' ? '&re
         <p class="text-xs sm:text-sm text-gray-600 flex items-center gap-1">
           <span class="hidden sm:inline">Belum punya akun?</span>
           <a href="register.php<?= htmlspecialchars($redirectQuery, ENT_QUOTES, 'UTF-8') ?>"
-            class="inline-flex items-center min-h-[44px] px-1 font-bold text-[#272727] underline decoration-[#272727]/60 hover:decoration-[#FFC914] decoration-2 underline-offset-4 transition">
+            class="inline-flex items-center min-h-[44px] px-1 font-bold text-[#272727] hover:text-[#FFC914] transition">
             Daftar
           </a>
         </p>
@@ -288,14 +288,6 @@ $resetEmailUrl = 'lupa_password.php?reset=1' . ($redirect !== 'index.php' ? '&re
               </button>
             </div>
           </form>
-
-          <div class="mt-5 text-center">
-            <a href="login.php<?= htmlspecialchars($redirectQuery, ENT_QUOTES, 'UTF-8') ?>"
-              class="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 text-xs font-semibold text-gray-600 hover:text-[#272727] transition">
-              <i class="ph ph-arrow-left text-sm" aria-hidden="true"></i>
-              <span>Kembali ke halaman Masuk</span>
-            </a>
-          </div>
         <?php else: ?>
           <div class="text-center mb-6">
             <h1 class="text-2xl sm:text-[28px] font-extrabold text-[#272727] tracking-tight leading-snug">
@@ -313,7 +305,7 @@ $resetEmailUrl = 'lupa_password.php?reset=1' . ($redirect !== 'index.php' ? '&re
               <span class="font-semibold text-[#272727] truncate"><?= htmlspecialchars($targetEmail, ENT_QUOTES, 'UTF-8') ?></span>
             </div>
             <a href="<?= htmlspecialchars($resetEmailUrl, ENT_QUOTES, 'UTF-8') ?>"
-              class="shrink-0 font-semibold text-gray-600 hover:text-[#272727] underline decoration-[#272727]/60 hover:decoration-[#FFC914] decoration-2 underline-offset-4 transition">
+              class="shrink-0 font-semibold text-gray-600 hover:text-[#FFC914] transition">
               Ganti email
             </a>
           </div>
@@ -391,6 +383,14 @@ $resetEmailUrl = 'lupa_password.php?reset=1' . ($redirect !== 'index.php' ? '&re
             </div>
           </form>
         <?php endif; ?>
+
+        <div class="mt-5 text-center">
+          <a href="login.php<?= htmlspecialchars($redirectQuery, ENT_QUOTES, 'UTF-8') ?>"
+            class="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 text-xs font-semibold text-gray-600 hover:text-[#FFC914] transition">
+            <i class="ph ph-arrow-left text-sm" aria-hidden="true"></i>
+            <span>Kembali ke halaman Masuk</span>
+          </a>
+        </div>
       </main>
 
       <!-- Footer Panel Kiri -->

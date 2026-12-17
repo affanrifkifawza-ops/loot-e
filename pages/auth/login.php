@@ -147,7 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <p class="text-xs sm:text-sm text-gray-600 flex items-center gap-1">
           <span class="hidden sm:inline">Belum punya akun?</span>
           <a href="register.php<?= $redirect !== 'index.php' ? '?redirect=' . urlencode($redirect) : '' ?>"
-            class="inline-flex items-center min-h-[44px] px-1 font-bold text-[#272727] underline decoration-[#272727]/60 hover:decoration-[#FFC914] decoration-2 underline-offset-4 transition">
+            class="inline-flex items-center min-h-[44px] px-1 font-bold text-[#272727] hover:text-[#FFC914] transition">
             Daftar
           </a>
         </p>
@@ -198,7 +198,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </p>
             <div class="flex justify-end mt-1.5">
               <a href="lupa_password.php<?= $redirect !== 'index.php' ? '?redirect=' . urlencode($redirect) : '' ?>"
-                class="inline-flex items-center py-0.5 text-xs font-semibold text-gray-600 hover:text-[#272727] underline decoration-[#272727]/60 hover:decoration-[#FFC914] decoration-2 underline-offset-4 transition">
+                class="inline-flex items-center py-0.5 text-xs font-semibold text-gray-600 hover:text-[#FFC914] transition">
                 Lupa Kata Sandi?
               </a>
             </div>

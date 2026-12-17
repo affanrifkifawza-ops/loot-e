@@ -160,7 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <p class="text-xs sm:text-sm text-gray-600 flex items-center gap-1">
           <span class="hidden sm:inline">Sudah punya akun?</span>
           <a href="login.php<?= $redirect !== 'index.php' ? '?redirect=' . urlencode($redirect) : '' ?>"
-            class="inline-flex items-center min-h-[44px] px-1 font-bold text-[#272727] underline decoration-[#272727]/60 hover:decoration-[#FFC914] decoration-2 underline-offset-4 transition">
+            class="inline-flex items-center min-h-[44px] px-1 font-bold text-[#272727] hover:text-[#FFC914] transition">
             Masuk
           </a>
         </p>
@@ -280,7 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <input type="checkbox" id="terms" name="terms" required checked
                 class="w-4 h-4 rounded border-gray-300 accent-[#272727] cursor-pointer shrink-0" />
               <span class="leading-snug">Saya menyetujui
-                <a href="help.php" class="font-semibold text-[#272727] underline decoration-[#272727]/60 hover:decoration-[#FFC914] decoration-2 underline-offset-4 hover:text-black transition">Syarat &amp; Ketentuan</a>
+                <a href="help.php" class="font-semibold text-[#272727] hover:text-[#FFC914] transition">Syarat &amp; Ketentuan</a>
                 Loot-E</span>
             </label>
             <p id="terms-error" class="<?= isset($fieldErrors['terms']) ? 'flex' : 'hidden' ?> items-center gap-1.5 text-xs text-red-600 font-medium mt-1" role="alert">
