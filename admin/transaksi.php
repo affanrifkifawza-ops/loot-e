@@ -259,15 +259,15 @@ try {
         }
         if ($searchQ !== '') {
             $cleanId = preg_replace('/\D+/', '', $searchQ);
-            $likeVal = '%' . $searchQ . '%';
+            $likeVal = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQ) . '%';
             if ($cleanId !== '' && ctype_digit($searchQ)) {
-                $where[]  = "(ps.id = ? OR pb.nama LIKE ? OR COALESCE(pj.nama, '') LIKE ? OR COALESCE(ps.nomor_resi, '') LIKE ?)";
+                $where[]  = "(ps.id = ? OR pb.nama LIKE ? ESCAPE '!' OR COALESCE(pj.nama, '') LIKE ? ESCAPE '!' OR COALESCE(ps.nomor_resi, '') LIKE ? ESCAPE '!')";
                 $params[] = (int)$cleanId;
                 $params[] = $likeVal;
                 $params[] = $likeVal;
                 $params[] = $likeVal;
             } else {
-                $where[]  = "(pb.nama LIKE ? OR COALESCE(pj.nama, '') LIKE ? OR COALESCE(pr.nama_produk, '') LIKE ? OR COALESCE(ps.nomor_resi, '') LIKE ?)";
+                $where[]  = "(pb.nama LIKE ? ESCAPE '!' OR COALESCE(pj.nama, '') LIKE ? ESCAPE '!' OR COALESCE(pr.nama_produk, '') LIKE ? ESCAPE '!' OR COALESCE(ps.nomor_resi, '') LIKE ? ESCAPE '!')";
                 $params[] = $likeVal;
                 $params[] = $likeVal;
                 $params[] = $likeVal;

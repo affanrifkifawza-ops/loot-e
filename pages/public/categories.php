@@ -17,8 +17,8 @@ $searchQuery = trim($_GET['q'] ?? '');
 // Kategori yang masuk grup "PC Components"; kategori lain (termasuk yang baru ditambah) masuk "Elektronik Lainnya"
 $pcComponentNames = ['gpu', 'cpu', 'ram', 'motherboard', 'storage', 'power supply', 'pc case', 'cpu cooler'];
 
-$stmt = getDbConnection()->prepare("SELECT id, nama_kategori FROM kategori WHERE nama_kategori LIKE ? ORDER BY id");
-$stmt->execute(['%' . $searchQuery . '%']);
+$stmt = getDbConnection()->prepare("SELECT id, nama_kategori FROM kategori WHERE nama_kategori LIKE ? ESCAPE '!' ORDER BY id");
+$stmt->execute(['%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQuery) . '%']);
 
 $pcComponents = $otherElectronics = [];
 foreach ($stmt->fetchAll() as $cat) {

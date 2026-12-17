@@ -81,8 +81,8 @@ try {
         $params[] = $ratingFilter;
     }
     if ($searchQ !== '') {
-        $where[]  = "(COALESCE(u.komentar, '') LIKE ? OR pr.nama_produk LIKE ? OR pb.nama LIKE ? OR pj.nama LIKE ?)";
-        $likeVal  = '%' . $searchQ . '%';
+        $where[]  = "(COALESCE(u.komentar, '') LIKE ? ESCAPE '!' OR pr.nama_produk LIKE ? ESCAPE '!' OR pb.nama LIKE ? ESCAPE '!' OR pj.nama LIKE ? ESCAPE '!')";
+        $likeVal  = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQ) . '%';
         $params[] = $likeVal;
         $params[] = $likeVal;
         $params[] = $likeVal;

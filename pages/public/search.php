@@ -35,7 +35,8 @@ try {
 
     // Daftar kategori beserta jumlah produk yang tersedia (menyesuaikan kata kunci pencarian jika ada)
     if ($searchQuery !== '') {
-        $catTerm = "%" . $searchQuery . "%";
+        $escapedSearch = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQuery);
+        $catTerm = "%" . $escapedSearch . "%";
         $stmtCat = $db->prepare("
             SELECT k.id, k.nama_kategori, COUNT(p.id) AS total_produk
             FROM kategori k
@@ -43,7 +44,7 @@ try {
                 ON k.id = p.id_kategori
                AND p.status_produk = 'tersedia'
                AND p.stok > 0
-               AND (p.nama_produk LIKE ? OR k.nama_kategori LIKE ?)
+               AND (p.nama_produk LIKE ? ESCAPE '!' OR k.nama_kategori LIKE ? ESCAPE '!')
             GROUP BY k.id, k.nama_kategori
             ORDER BY k.id ASC
         ");
@@ -73,8 +74,8 @@ try {
     $params = [];
 
     if ($searchQuery !== '') {
-        $where[] = "(p.nama_produk LIKE ? OR k.nama_kategori LIKE ?)";
-        $term = "%" . $searchQuery . "%";
+        $where[] = "(p.nama_produk LIKE ? ESCAPE '!' OR k.nama_kategori LIKE ? ESCAPE '!')";
+        $term = "%" . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQuery) . "%";
         array_push($params, $term, $term);
     }
     if ($kategoriFilter) {

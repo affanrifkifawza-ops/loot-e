@@ -199,8 +199,8 @@ try {
     }
 
     if ($searchQ !== '') {
-        $where[]  = "(u.nama LIKE ? OR u.email LIKE ? OR COALESCE(u.nik, '') LIKE ?)";
-        $likeVal  = '%' . $searchQ . '%';
+        $where[]  = "(u.nama LIKE ? ESCAPE '!' OR u.email LIKE ? ESCAPE '!' OR COALESCE(u.nik, '') LIKE ? ESCAPE '!')";
+        $likeVal  = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQ) . '%';
         $params[] = $likeVal;
         $params[] = $likeVal;
         $params[] = $likeVal;

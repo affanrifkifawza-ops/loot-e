@@ -151,8 +151,8 @@ try {
     }
 
     if ($searchQ !== '') {
-        $where[]  = "(pr.nama_produk LIKE ? OR u.nama LIKE ? OR u.email LIKE ?)";
-        $likeVal  = '%' . $searchQ . '%';
+        $where[]  = "(pr.nama_produk LIKE ? ESCAPE '!' OR u.nama LIKE ? ESCAPE '!' OR u.email LIKE ? ESCAPE '!')";
+        $likeVal  = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQ) . '%';
         $params[] = $likeVal;
         $params[] = $likeVal;
         $params[] = $likeVal;
