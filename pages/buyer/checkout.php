@@ -1552,9 +1552,9 @@ if ($hasBuyerAddress) {
 
                     <p class="text-[11px] text-gray-500 text-center mt-3 leading-relaxed">
                         Dengan melanjutkan, kamu menyetujui
-                        <a href="help.php" class="text-gray-700 font-medium hover:underline">
+                        <button type="button" data-open-legal-modal="terms" class="text-gray-700 font-medium hover:underline cursor-pointer">
                             Syarat &amp; Ketentuan Transaksi Loot-E
-                        </a>
+                        </button>
                     </p>
                 </div>
 

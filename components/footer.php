@@ -67,11 +67,13 @@ if ($_footerUserId > 0 && !$_footerIsAdmin && $_fActive !== 'chat' && function_e
     <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between text-xs">
         <p>&copy; <?= date('Y') ?> Loot-E. All rights reserved.</p>
         <div class="flex gap-4 mt-4 md:mt-0">
-            <a href="#" class="hover:text-white transition">Privacy</a>
-            <a href="#" class="hover:text-white transition">Terms</a>
+            <button type="button" data-open-legal-modal="privacy" class="hover:text-white transition cursor-pointer">Privacy</button>
+            <button type="button" data-open-legal-modal="terms" class="hover:text-white transition cursor-pointer">Terms</button>
         </div>
     </div>
 </footer>
+
+<?php require_once __DIR__ . '/modal_kebijakan.php'; ?>
 
 <!-- Floating Action Buttons (FAB): Chat & Pusat Bantuan -->
 <aside aria-label="Aksi Cepat" class="fixed bottom-6 right-6 z-50 flex flex-col items-center gap-3">

@@ -221,7 +221,7 @@ function chatTouchPresence(PDO $db, int $userId): void
  * Cari atau buat percakapan antara user login dan lawan bicara (dengan opsi konteks produk).
  * Menerapkan BR-01: tidak boleh membuat percakapan dengan diri sendiri.
  */
-function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUserId, ?int $productId = null, bool $fromStore = false): array
+function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUserId, ?int $productId = null, bool $fromStore = false, bool $asSeller = false): array
 {
     if ($otherUserId <= 0 || $otherUserId === $currentUserId) {
         return ['ok' => false, 'error' => 'Tidak dapat memulai percakapan dengan akun sendiri.'];
@@ -235,12 +235,13 @@ function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUser
         return ['ok' => false, 'error' => 'Pengguna tujuan tidak ditemukan.'];
     }
 
-    // Validasi produk jika diberikan (pastikan benar milik penjual tujuan)
+    // Validasi produk jika diberikan (milik penjual terkait)
     $validProductId = null;
     $prodRow        = null;
+    $productOwnerId = $asSeller ? $currentUserId : $otherUserId;
     if (!$fromStore && $productId !== null && $productId > 0) {
         $stmtProd = $db->prepare("SELECT id, id_penjual, nama_produk, harga FROM produk WHERE id = ? AND id_penjual = ? LIMIT 1");
-        $stmtProd->execute([$productId, $otherUserId]);
+        $stmtProd->execute([$productId, $productOwnerId]);
         $prodRow = $stmtProd->fetch() ?: null;
         if ($prodRow) {
             $validProductId = (int)$prodRow['id'];
@@ -267,7 +268,12 @@ function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUser
         $stmtCount->execute([$convId]);
         $msgCount = (int)$stmtCount->fetchColumn();
 
-        if ($fromStore) {
+        if ($asSeller) {
+            if ($validProductId !== null && $existingProdId !== $validProductId) {
+                $stmtUpd = $db->prepare("UPDATE percakapan SET id_produk = ? WHERE id = ?");
+                $stmtUpd->execute([$validProductId, $convId]);
+            }
+        } elseif ($fromStore) {
             // Dari profile_publik.php (Chat Umum Toko): lepaskan konteks produk lama agar banner produk tidak tampil
             if ($existingProdId !== 0) {
                 $stmtClr = $db->prepare("UPDATE percakapan SET id_produk = NULL WHERE id = ?");
@@ -290,6 +296,17 @@ function chatGetOrCreateConversation(PDO $db, int $currentUserId, int $otherUser
         }
 
         return ['ok' => true, 'id' => $convId];
+    }
+
+    if ($asSeller) {
+        $stmtInsert = $db->prepare("
+            INSERT INTO percakapan (id_pembeli, id_penjual, id_produk, last_seen_penjual)
+            VALUES (?, ?, ?, NOW())
+        ");
+        $stmtInsert->execute([$otherUserId, $currentUserId, $validProductId]);
+        $newConvId = (int)$db->lastInsertId();
+
+        return ['ok' => true, 'id' => $newConvId];
     }
 
     $stmtInsert = $db->prepare("

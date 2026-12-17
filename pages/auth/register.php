@@ -280,7 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <input type="checkbox" id="terms" name="terms" required checked
                 class="w-4 h-4 rounded border-gray-300 accent-[#272727] cursor-pointer shrink-0" />
               <span class="leading-snug">Saya menyetujui
-                <a href="help.php" class="font-semibold text-[#272727] hover:text-[#FFC914] transition">Syarat &amp; Ketentuan</a>
+                <button type="button" data-open-legal-modal="terms" class="font-semibold text-[#272727] hover:text-[#FFC914] transition cursor-pointer">Syarat &amp; Ketentuan</button>
                 Loot-E</span>
             </label>
             <p id="terms-error" class="<?= isset($fieldErrors['terms']) ? 'flex' : 'hidden' ?> items-center gap-1.5 text-xs text-red-600 font-medium mt-1" role="alert">
@@ -584,6 +584,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       });
     })();
   </script>
+  <?php require_once LOOTE_ROOT . '/components/modal_kebijakan.php'; ?>
 </body>
 
 </html>

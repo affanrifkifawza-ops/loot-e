@@ -207,6 +207,7 @@ $stmtDetail = $db->prepare("
         pg.alasan_tolak,
         pg.created_at,
         ps.tipe_transaksi,
+        dp.id_produk,
         dp.kuantitas,
         dp.harga_satuan,
         p.id_penjual,
@@ -256,6 +257,8 @@ $alasanTolakDb = trim((string)($detailRow['alasan_tolak'] ?? ''));
 
 $returnItem = [
     'id'            => (int)$detailRow['id'],
+    'id_pembeli'    => (int)$detailRow['id_pembeli'],
+    'id_produk'     => (int)$detailRow['id_produk'],
     'kode'          => '#RET-' . str_pad((string)$detailRow['id'], 3, '0', STR_PAD_LEFT),
     'nomor_pesanan' => formatNomorPesananReturn((int)$detailRow['id_pesanan'], (string)$detailRow['tipe_transaksi']),
     'tanggal_penuh' => formatTanggalDetailReturn((string)$detailRow['created_at']),
@@ -555,11 +558,18 @@ $buktiCountLabel = $buktiCount === 0
                                 <i class="ph ph-user text-sm text-[#52525B] shrink-0" aria-hidden="true"></i>
                                 <span><?= htmlspecialchars((string)$returnItem['pembeli_nama'], ENT_QUOTES, 'UTF-8') ?></span>
                             </p>
-                            <button type="button" id="btn-chat-pembeli"
+                            <?php
+                            $buyerChatQuery = ['buyer_id' => (int)$returnItem['id_pembeli']];
+                            if (!empty($returnItem['id_produk'])) {
+                                $buyerChatQuery['product_id'] = (int)$returnItem['id_produk'];
+                            }
+                            $buyerChatHref = 'chat.php?' . http_build_query($buyerChatQuery);
+                            ?>
+                            <a href="<?= htmlspecialchars($buyerChatHref, ENT_QUOTES, 'UTF-8') ?>" id="btn-chat-pembeli"
                                 class="mt-2.5 w-full min-h-[44px] sm:min-h-[38px] px-4 py-2 bg-[#FAFAFA] hover:bg-gray-100 active:scale-[0.99] text-[#272727] border border-gray-300 text-xs font-semibold rounded-[2px] inline-flex items-center justify-center gap-1.5 transition">
                                 <i class="ph ph-chat-circle-dots text-sm text-[#52525B] shrink-0" aria-hidden="true"></i>
                                 <span>Chat Pembeli</span>
-                            </button>
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -877,7 +887,6 @@ $buktiCountLabel = $buktiCount === 0
 
             const btnOpenSetujui = document.getElementById('btn-open-setujui');
             const btnOpenTolak = document.getElementById('btn-open-tolak');
-            const btnChatPembeli = document.getElementById('btn-chat-pembeli');
             const formTolak = document.getElementById('form-tolak-return');
             const inputAlasanTolak = document.getElementById('input-alasan-tolak');
             const tolakHelper = document.getElementById('tolak-return-helper');
@@ -938,12 +947,6 @@ $buktiCountLabel = $buktiCount === 0
                         setTolakErrorState(true);
                         if (inputAlasanTolak) inputAlasanTolak.focus();
                     }
-                });
-            }
-
-            if (btnChatPembeli) {
-                btnChatPembeli.addEventListener('click', function() {
-                    showToast('Fitur Chat Pembeli belum tersedia saat ini.');
                 });
             }
 

@@ -23,11 +23,20 @@ chatTouchPresence($db, $userId);
 $chatNotice      = null;
 $requestedConvId = (int)($_GET['id'] ?? 0);
 $reqSellerId     = (int)($_GET['seller_id'] ?? 0);
+$reqBuyerId      = (int)($_GET['buyer_id'] ?? 0);
 $reqProductId    = (int)($_GET['product_id'] ?? 0);
 $reqFromStore    = (($_GET['from'] ?? '') === 'store') && $reqProductId <= 0;
 
-// Dukung buka langsung chat dari produk (detail_produk.php) atau profil toko (profile_publik.php)
-if ($reqSellerId > 0 || $reqProductId > 0) {
+// Dukung buka langsung chat dari penjual ke pembeli (misal dari detail_return.php)
+if ($reqBuyerId > 0) {
+    $startRes = chatGetOrCreateConversation($db, $userId, $reqBuyerId, $reqProductId > 0 ? $reqProductId : null, false, true);
+    if ($startRes['ok']) {
+        $requestedConvId = (int)$startRes['id'];
+    } else {
+        $chatNotice = (string)$startRes['error'];
+    }
+} elseif ($reqSellerId > 0 || $reqProductId > 0) {
+    // Dukung buka langsung chat dari produk (detail_produk.php) atau profil toko (profile_publik.php)
     if ($reqSellerId <= 0 && $reqProductId > 0) {
         $stmtProd = $db->prepare("SELECT id_penjual FROM produk WHERE id = ? LIMIT 1");
         $stmtProd->execute([$reqProductId]);
@@ -194,10 +203,6 @@ if (!empty($initialMessages)) {
                 <!-- Judul Sidebar -->
                 <div class="px-5 pt-5 pb-3 flex items-center justify-between">
                     <h2 class="text-[15px] font-bold text-[#272727]">Percakapan</h2>
-                    <button type="button" id="chat-refresh-btn" aria-label="Segarkan percakapan" title="Segarkan percakapan"
-                        class="w-7 h-7 rounded-md flex items-center justify-center text-gray-500 hover:text-[#272727] hover:bg-gray-100 transition cursor-pointer">
-                        <i class="ph-bold ph-dots-three text-lg" aria-hidden="true"></i>
-                    </button>
                 </div>
 
                 <!-- Input Cari Percakapan -->
@@ -343,10 +348,6 @@ if (!empty($initialMessages)) {
                                 <i class="ph ph-storefront text-sm text-gray-600" aria-hidden="true"></i>
                                 <span>Lihat Toko</span>
                             </a>
-                            <button type="button" aria-label="Menu percakapan"
-                                class="w-8 h-8 rounded-md flex items-center justify-center text-gray-500 hover:text-[#272727] hover:bg-gray-100 transition cursor-pointer">
-                                <i class="ph-bold ph-dots-three-vertical text-base" aria-hidden="true"></i>
-                            </button>
                         </div>
                     </div>
 
@@ -623,7 +624,6 @@ if (!empty($initialMessages)) {
             const filterTabs = document.querySelectorAll('.chat-filter-tab');
             const convListEl = document.getElementById('chat-conversation-list');
             const listEmptyEl = document.getElementById('chat-list-empty');
-            const refreshBtn = document.getElementById('chat-refresh-btn');
 
             const roomEmptyEl = document.getElementById('chat-room-empty');
             const roomActiveEl = document.getElementById('chat-room-active');
@@ -1106,12 +1106,6 @@ if (!empty($initialMessages)) {
 
             if (searchInput) {
                 searchInput.addEventListener('input', renderConversationList);
-            }
-
-            if (refreshBtn) {
-                refreshBtn.addEventListener('click', function() {
-                    pollUpdates();
-                });
             }
 
             async function sendChatMessage(rawText, isQuickReply) {
