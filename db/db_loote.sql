@@ -10,27 +10,6 @@ SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- ----------------------------------------------------------
--- Hapus tabel lama jika sudah ada (agar aman saat re-import)
--- ----------------------------------------------------------
-DROP TABLE IF EXISTS `pesan`;
-DROP TABLE IF EXISTS `percakapan`;
-DROP TABLE IF EXISTS `pengembalian_bukti`;
-DROP TABLE IF EXISTS `pengembalian`;
-DROP TABLE IF EXISTS `ulasan`;
-DROP TABLE IF EXISTS `detail_pesanan`;
-DROP TABLE IF EXISTS `pesanan`;
-DROP TABLE IF EXISTS `riwayat_barter`;
-DROP TABLE IF EXISTS `barter_item`;
-DROP TABLE IF EXISTS `barter`;
-DROP TABLE IF EXISTS `riwayat_negosiasi`;
-DROP TABLE IF EXISTS `negosiasi`;
-DROP TABLE IF EXISTS `keranjang`;
-DROP TABLE IF EXISTS `produk_foto`;
-DROP TABLE IF EXISTS `produk`;
-DROP TABLE IF EXISTS `kategori`;
-DROP TABLE IF EXISTS `pengguna`;
-
--- ----------------------------------------------------------
 -- 1. Table `pengguna`
 -- ----------------------------------------------------------
 CREATE TABLE `pengguna` (

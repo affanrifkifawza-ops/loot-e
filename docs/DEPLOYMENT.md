@@ -19,25 +19,21 @@ Dokumen ini memuat daftar periksa teknis sebelum menggabungkan branch `develop` 
 ## 2. Langkah Deployment
 
 ### Langkah 1: Siapkan Database
-1. Buat database baru dan user MySQL khusus aplikasi (cukup hak akses `SELECT, INSERT, UPDATE, DELETE`; hak DDL `ALTER/CREATE` tidak wajib di produksi karena seluruh 15 tabel sudah lengkap di `db/db_loote.sql`).
-2. Impor `db/db_loote.sql` (sesuaikan nama database pada baris `CREATE DATABASE` / `USE` bila hosting menetapkan prefix nama DB).
+1. Buat database baru dan user MySQL khusus aplikasi (cukup hak akses `SELECT, INSERT, UPDATE, DELETE`; hak DDL `ALTER/CREATE` tidak wajib di produksi karena seluruh 17 tabel sudah lengkap di `db/db_loote.sql`).
+2. Pilih database tersebut di phpMyAdmin lalu impor `db/db_loote.sql`.
 3. **Keamanan Data Awal:** Segera hapus akun demo seeder (`seller@loote.com`, `rizky@gmail.com`, `ujang@gmail.com`, `toko.demo@loote.com`) dan **ganti email serta password `admin@loote.com`** dengan password kuat sebelum produksi dibuka ke publik!
 
-### Langkah 2: Konfigurasi Koneksi Produksi (`config/config.local.php`)
-Jangan mengedit kredensial produksi langsung di `config/koneksi.php` agar tidak ter-commit ke Git. Salin `config/config.local.example.php` menjadi `config/config.local.php` (otomatis diabaikan oleh `.gitignore`):
+### Langkah 2: Konfigurasi Koneksi Produksi (`config/koneksi.php`)
+Sesuaikan langsung variabel koneksi di bagian atas `config/koneksi.php` pada server hosting:
 
 ```php
-<?php
-return [
-    'app_env' => 'production', // Mematikan display_errors di layar publik
-    'db_host' => '127.0.0.1',
-    'db_port' => 3306,
-    'db_name' => 'nama_db_produksi',
-    'db_user' => 'user_db_produksi',
-    'db_pass' => 'password_kuat_produksi',
-];
+$appEnv   = 'production'; // Mematikan display_errors di layar publik
+$host     = 'localhost';  // Atau hostname MySQL dari panel hosting
+$port     = 3306;
+$database = 'nama_db_produksi';
+$user     = 'user_db_produksi';
+$password = 'password_kuat_produksi';
 ```
-*(Alternatif Container/PaaS: setel variabel environment `LOOTE_APP_ENV`, `LOOTE_DB_HOST`, `LOOTE_DB_PORT`, `LOOTE_DB_NAME`, `LOOTE_DB_USER`, `LOOTE_DB_PASS`).*
 
 ### Langkah 3: Izin Direktori `uploads/` & Cache PDF
 1. Pastikan folder `uploads/` beserta subfoldernya (`produk/`, `profil/`, `ulasan/`, `pengembalian/`, `chat/`) dapat ditulis oleh user PHP/Web Server (`chmod 755` atau `775`, kepemilikan `www-data`).

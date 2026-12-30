@@ -33,7 +33,7 @@ Loot-E menggunakan **Front-Controller Router ringan (`index.php` + `.htaccess`)*
 ### Modul Backend (`includes/` & `config/`)
 
 - `includes/auth.php`: Inisialisasi `LOOTE_ROOT`, session cookie aman, sinkronisasi status akun/suspend, guard `requireAuth()` / `blockAdminAccess()`, dan `sanitizeInternalRedirect()`.
-- `config/koneksi.php`: Koneksi PDO MySQL dengan dukungan override `config/config.local.php` & variabel environment `LOOTE_DB_*`.
+- `config/koneksi.php`: Koneksi PDO MySQL terpusat (`$host`, `$database`, `$user`, `$password`, `$appEnv`).
 - `config/helpers.php`: Facade pemuat seluruh helper domain di `includes/`.
 - `includes/format_helper.php`: Format Rupiah, ikon kategori, badge kondisi, serta parser JSON `produk.deskripsi`, `pengguna.alamat`, dan `pengguna.info_rekening`.
 - `includes/schema_helper.php`: Guard migrasi skema idempoten lintas versi database lokal.

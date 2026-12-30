@@ -41,8 +41,8 @@ loot-e/
 
 1. Letakkan repositori di dalam web root (contoh: `c:\laragon\www\loot-e`).
 2. Pastikan layanan **Apache/Nginx** dan **MySQL/MariaDB** aktif.
-3. Impor berkas `db/db_loote.sql` melalui phpMyAdmin atau CLI MySQL (`db_loote` otomatis dibuat).
-4. *(Opsional)* Jika kredensial MySQL lokal berbeda dari `localhost` / `root` / password kosong, salin `config/config.local.example.php` menjadi `config/config.local.php` dan sesuaikan nilainya.
+3. Buat database `db_loote` lalu impor berkas `db/db_loote.sql` melalui phpMyAdmin atau CLI MySQL.
+4. *(Opsional)* Jika kredensial MySQL lokal berbeda dari `localhost` / `root` / password kosong, sesuaikan langsung di `config/koneksi.php`.
 5. Buka `http://localhost/loot-e/landingpage.php` di browser.
 
 ## Akun Seeder (Khusus Pengembangan Lokal)
