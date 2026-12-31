@@ -876,12 +876,6 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
         </section>
     </main>
 
-    <!-- Back to Top Button (muncul setelah scroll > 500px, di atas FAB Help) -->
-    <button type="button" id="btn-back-to-top" aria-label="Kembali ke atas halaman"
-        class="fixed bottom-20 right-4 sm:bottom-24 sm:right-6 z-40 w-11 h-11 rounded-full bg-[#272727] text-white border border-gray-600 shadow-lg hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition-all duration-200 opacity-0 pointer-events-none translate-y-2">
-        <i class="ph-bold ph-arrow-up text-base" aria-hidden="true"></i>
-    </button>
-
     <!-- Footer -->
     <?php require_once 'components/footer.php'; ?>
 
@@ -1336,6 +1330,7 @@ $sellerCtaLabel         = $isVerifiedUser ? 'Jual Produk Sekarang' : 'Mulai Jual
                     const show = (window.scrollY || window.pageYOffset || 0) > 500;
                     backTopBtn.classList.toggle('opacity-0', !show);
                     backTopBtn.classList.toggle('pointer-events-none', !show);
+                    backTopBtn.classList.toggle('pointer-events-auto', show);
                     backTopBtn.classList.toggle('translate-y-2', !show);
                 }, { passive: true });
 

@@ -75,12 +75,19 @@ if ($_footerUserId > 0 && !$_footerIsAdmin && $_fActive !== 'chat' && function_e
 
 <?php require_once __DIR__ . '/modal_kebijakan.php'; ?>
 
-<!-- Floating Action Buttons (FAB): Chat & Pusat Bantuan -->
-<aside aria-label="Aksi Cepat" class="fixed bottom-6 right-6 z-50 flex flex-col items-center gap-3">
+<!-- Floating Action Buttons (FAB): Back to Top, Chat & Pusat Bantuan -->
+<aside aria-label="Aksi Cepat" class="fixed bottom-6 right-6 z-50 flex flex-col items-center gap-3 pointer-events-none">
+    <?php if ($_fActive === 'home'): ?>
+        <button type="button" id="btn-back-to-top" aria-label="Kembali ke atas halaman"
+            class="w-11 h-11 rounded-full bg-[#272727] text-white border border-gray-600 shadow-lg hover:border-brand-yellow hover:text-brand-yellow flex items-center justify-center transition-all duration-200 opacity-0 pointer-events-none translate-y-2 cursor-pointer">
+            <i class="ph-bold ph-arrow-up text-base" aria-hidden="true"></i>
+        </button>
+    <?php endif; ?>
+
     <?php if ($_footerUserId > 0 && !$_footerIsAdmin && !$_fOnLand && $_fActive !== 'chat'): ?>
         <a href="chat.php"
             id="loote-chat-fab"
-            class="relative flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#272727] text-brand-yellow shadow-xl hover:shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
+            class="pointer-events-auto relative flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#272727] text-brand-yellow shadow-xl hover:shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
             title="Pesan / Chat Penjual"
             aria-label="Buka Halaman Chat<?= $_chatUnreadCount > 0 ? ' (' . $_chatUnreadCount . ' pesan belum dibaca)' : '' ?>">
             <i class="ph-fill ph-chat-circle-dots text-2xl sm:text-[26px] pointer-events-none select-none transition-transform group-hover:-rotate-6" aria-hidden="true"></i>
@@ -94,7 +101,7 @@ if ($_footerUserId > 0 && !$_footerIsAdmin && $_fActive !== 'chat' && function_e
 
     <a href="help.php"
         id="loote-help-fab"
-        class="flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full drop-shadow-xl hover:drop-shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
+        class="pointer-events-auto flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full drop-shadow-xl hover:drop-shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-brand-yellow/40 group"
         title="Pusat Bantuan Loot-E"
         aria-label="Buka Pusat Bantuan">
         <img src="assets/help.png" alt="Help" class="w-full h-full object-contain pointer-events-none select-none transition-transform group-hover:rotate-6" width="56" height="56" />
