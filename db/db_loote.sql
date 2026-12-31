@@ -1,9 +1,3 @@
--- ==========================================================
--- Loot-E Database Schema & Initial Data (Deploy-Ready)
--- Pilih database tujuan terlebih dahulu di phpMyAdmin / MySQL
--- sebelum mengimpor berkas ini (tanpa CREATE DATABASE / USE).
--- ==========================================================
-
 SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
 SET time_zone = "+07:00";
 SET NAMES utf8mb4;
